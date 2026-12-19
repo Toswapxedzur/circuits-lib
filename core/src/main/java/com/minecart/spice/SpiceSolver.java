@@ -11,7 +11,6 @@ import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -70,7 +69,7 @@ public final class SpiceSolver {
     public static Result solve(Collection<CircuitNode> nodes, Collection<CircuitEdge> edges,
                                Collection<CircuitComponent> components, double dt) {
         NgSpice ng = NgSpice.get();
-        if (ng == null || ng.isFatal()) return Result.UNSUPPORTED;
+        if (ng == null) return Result.UNSUPPORTED;
         Netlist net;
         try {
             net = build(nodes, edges, components, dt);
@@ -84,6 +83,15 @@ public final class SpiceSolver {
             return Result.OK;
         }
 
+        // All levels share one native circuit and plot. Hold the same lock as the JNA
+        // entry points until the last vector has been read, including capacitor charge.
+        synchronized (ng) {
+            if (ng.isFatal()) return Result.UNSUPPORTED;
+            return runTransient(ng, net, dt);
+        }
+    }
+
+    private static Result runTransient(NgSpice ng, Netlist net, double dt) {
         if (!ng.loadCircuit(net.lines) || !ng.command("run")) {
             log.warn("ngspice solve failed: {}", ng.drainErrors());
             return Result.FAILED;
@@ -108,8 +116,6 @@ public final class SpiceSolver {
             Informations.CapacitorInfo info = e.getKey().get();
             e.getKey().setSolvedCharge(info.getCapacitance() * (va - vb));
         }
-        // Voltages of nodes with no edge at all: ngspice never saw them; they are their own ground.
-        for (CircuitNode n : nodes) if (!net.nodeNames.containsKey(n)) n.getVoltage().setValue(0.0);
         return Result.OK;
     }
 
@@ -138,12 +144,12 @@ public final class SpiceSolver {
 
         List<String> body = new ArrayList<>();
         int idx = 0;
-        boolean anyDevice = false;
         // First pass: ammeter names, so controlled sources can reference their sensing ammeter.
         for (CircuitEdge e : edges) {
             if (!e.isConnected()) continue;
             net.ammeters.put(e, "vm" + (idx++));
         }
+        if (net.ammeters.isEmpty()) return null;
         for (CircuitEdge e : edges) {
             if (!e.isConnected()) continue;
             String s = net.nodeNames.get(e.getStart()), t = net.nodeNames.get(e.getEnd());
@@ -161,9 +167,7 @@ public final class SpiceSolver {
                 // Every ordinary device emits its own SPICE model (Wire/Resistor/Battery/Capacitor/Diode …).
                 e.emitSpice(new SpiceContext(body, net, e, s, t, vm));
             }
-            anyDevice = true;
         }
-        if (!anyDevice) return null;
 
         net.lines.add("circuitslib tick");
         net.lines.addAll(body);

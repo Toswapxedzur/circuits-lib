@@ -1,8 +1,9 @@
-# CircuitsLib — Kotlin/Gradle library
+# CircuitsLib — Java 21 / Gradle
 
 > 🤖 **AI protocol:** Read `programme/package-info.md` + `../package-info.md` first. Update this file when the project changes. Never delete without owner consent.
 
 - **Type:** Java 21 Gradle multi-module (`physics`, `core`, `protocol`, `client`, `server`, `display`). Snap-Circuits style educational circuit sandbox: 2D + 3D (libGDX) editors over an electrical core (`core/…/logic/ServerCircuit`).
-- **Electrical solver (2026-09-05):** ngspice via JNA (`core/…/spice/NgSpice`, `SpiceSolver`) — one adaptive, error-controlled transient per tick, capacitor charge carried as `ic`, so error is bounded per tick and does not grow with time. Needs `libngspice` (`brew install ngspice`; or set `NGSPICE_LIB=<dir>`). Falls back to the built-in EJML linear solver when the library is missing or `-Dcircuitslib.solver=ejml`. Unsupported element types also fall back (only Wire/Resistor/Battery/Capacitor/Diode/BJTransistor are mapped).
-- **Git:** `main` → `https://github.com/Toswapxedzur/CircuitsLib.git` (pushed 2026-09-05).
+- **Electrical solver** — Both editors use ngspice via JNA. Each tick runs a transient and carries capacitor charge into the next tick. The loader checks `NGSPICE_LIB`, the [bundled native library](core/src/main/resources/package-info.md), then the system installation. Missing libraries, unsupported elements and failed solves zero node voltages and branch currents for that tick.
+- **Build and test** — Run `./gradlew build` with JDK 21. All six modules use JUnit Jupiter.
+- **Repository** — [Toswapxedzur/circuits-lib](https://github.com/Toswapxedzur/circuits-lib). Use the assigned checkout and branch for changes.
 - **Agent context:** `AGENTS.md` points to `~/Desktop/agentic/`; `.claude/settings.json` and `.codex/hooks.json` use the shared context hook. Canonical project memory is `~/Desktop/agentic/project-memory/CircuitsLib/INDEX.md`, with exact long specifications in its indexed archive.

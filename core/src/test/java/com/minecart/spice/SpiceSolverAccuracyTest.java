@@ -9,6 +9,11 @@ import com.minecart.registry.AllComponents;
 import com.minecart.variant.Informations;
 import org.junit.jupiter.api.Test;
 
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -67,5 +72,37 @@ class SpiceSolverAccuracyTest {
         assertEquals(i, r1.getCurrent().getValue(), 1e-9);
         assertEquals(i, r2.getCurrent().getValue(), 1e-9);
         assertEquals(12.0 * 200.0 / 300.0, mid.getVoltage().getValue() - bottom.getVoltage().getValue(), 1e-9);
+    }
+
+    @Test
+    void concurrentLevelsKeepTheirOwnVoltagesAndCurrents() throws Exception {
+        assumeTrue(ServerCircuit.SPICE_BACKEND, "ngspice backend not active");
+        CyclicBarrier start = new CyclicBarrier(2);
+        var low = checkLoop(start, 3.0);
+        var high = checkLoop(start, 12.0);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var lowResult = pool.submit(low);
+            var highResult = pool.submit(high);
+            lowResult.get(15, TimeUnit.SECONDS);
+            highResult.get(15, TimeUnit.SECONDS);
+        }
+    }
+
+    private static Callable<Void> checkLoop(CyclicBarrier start, double volts) {
+        ServerLevel level = new ServerLevel();
+        ServerWorld world = level.createWorld();
+        CircuitNode a = world.createNode(AllComponents.CONNECTION);
+        CircuitNode b = world.createNode(AllComponents.CONNECTION);
+        world.connect(AllComponents.BATTERY, a, b, new Informations.BatteryInfo(volts, 1e-9));
+        var load = world.connect(AllComponents.RESISTOR, a, b, new Informations.ResistorInfo(100.0));
+        return () -> {
+            start.await(5, TimeUnit.SECONDS);
+            for (int i = 0; i < 50; i++) {
+                level.tick();
+                assertEquals(volts, a.getVoltage().getValue() - b.getVoltage().getValue(), 1e-9);
+                assertEquals(volts / 100.0, load.getCurrent().getValue(), 1e-9);
+            }
+            return null;
+        };
     }
 }

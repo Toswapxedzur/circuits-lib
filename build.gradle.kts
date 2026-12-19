@@ -20,6 +20,7 @@ subprojects{
 
     dependencies{
         testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
+        testRuntimeOnly("org.junit.platform:junit-platform-launcher")
         // Source: https://mvnrepository.com/artifact/com.google.code.gson/gson
         implementation("com.google.code.gson:gson:2.13.2")
         // Source: https://mvnrepository.com/artifact/com.google.guava/guava

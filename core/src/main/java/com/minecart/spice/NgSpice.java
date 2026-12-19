@@ -19,8 +19,9 @@ import java.util.Locale;
  * Thin, process-wide binding to the ngspice shared library ({@code libngspice}, "sharedspice" API).
  *
  * <p>ngspice keeps global state and is not re-entrant, so this class is a singleton and every entry
- * point is {@code synchronized}. The native library is located in this order: the {@code NGSPICE_LIB}
- * environment variable (a directory, for dev overrides); the copy <b>bundled in the jar</b> for the
+ * point is {@code synchronized}. Callers must hold the instance monitor across a complete
+ * load/run/read sequence to keep the plot stable. The native library is located in this order:
+ * the {@code NGSPICE_LIB} override directory, the copy <b>bundled in the jar</b> for the
  * current platform ({@code /<os-arch>/libngspice.*} in resources), extracted to a temp file and loaded
  * by path so the app is self-contained; then a system install (Homebrew/Linux). ngspice is the sole
  * electrical solver — there is no fallback — so if none of these load, {@link #available()} is false
