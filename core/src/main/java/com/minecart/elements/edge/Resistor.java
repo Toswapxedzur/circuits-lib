@@ -82,13 +82,6 @@ public class Resistor extends CircuitEdge implements ElectricalVariate<ResistorI
 
     protected void handleResistance(Actions.SetResistanceAction action) {
         info.setResistance(action.getValue());
-        // Replicate the new resistance to every client mirror this tick. Without this, the action
-        // mutates server state but the standard delta sync never sees the change (resistance lives
-        // in ResistorInfo, not in the generic ElementInfo map saveInfos() walks), so the panel-save
-        // path used to leave the client showing stale values until a full reload.
-        if (getWorld() != null) {
-            getWorld().getLevel().notifyElementChanged(this);
-        }
     }
 
     /**

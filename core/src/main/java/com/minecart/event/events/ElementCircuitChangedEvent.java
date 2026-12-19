@@ -5,12 +5,8 @@ import com.minecart.foundation.World;
 import com.minecart.logic.CircuitElement;
 
 /**
- * Fired when a {@link CircuitElement}'s {@link CircuitElement#getCircuit() owning circuit} silently changes
- * via {@link Circuit#mergeInto(Circuit)} (edge insertion fuses two circuits) or
- * {@link Circuit#seperate(com.minecart.logic.CircuitNode, com.minecart.logic.CircuitNode, com.minecart.logic.CircuitEdge, Circuit)
- * Circuit.seperate} (edge removal cleaves one into two). These structural moves don't go through the
- * insert/remove pipeline, so the replication listener wouldn't otherwise know that the element has shifted
- * circuits — and the client mirror would diverge.
+ * Fired when a circuit merge or endpoint change moves an element between circuits without
+ * an insert/remove pair. Disconnecting a wire preserves ownership of the remaining elements.
  *
  * <p>Server-side replication wires this event to emit a {@code CHANGE} op carrying
  * {@code sourceCircuitId = oldCircuit.getId()} so the client can move the element between its circuit

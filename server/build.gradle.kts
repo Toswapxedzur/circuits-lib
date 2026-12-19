@@ -9,6 +9,7 @@ application {
 dependencies {
     implementation(project(":core"))
     implementation(project(":protocol"))
+    testImplementation(project(":client"))
 
     // Source: https://mvnrepository.com/artifact/io.netty/netty-common
     implementation("io.netty:netty-common:4.2.12.Final")

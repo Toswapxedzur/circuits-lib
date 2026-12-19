@@ -95,7 +95,8 @@ public class Informations {
 
         @Override
         public void load(CompoundTag tag) {
-            connection = tag.getInt(TAG_CONNECTION);
+            // Older junctions omitted this field. Zero is an explicit limit, not a missing value.
+            if (tag.get(TAG_CONNECTION) != null) connection = tag.getInt(TAG_CONNECTION);
         }
 
         public int getConnection() {

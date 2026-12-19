@@ -2,6 +2,7 @@ package com.minecart.logic;
 
 import com.minecart.event.events.CircuitElementEndpointChangeEvent;
 import com.minecart.event.events.CircuitLifecycleEvent;
+import com.minecart.event.events.ElementCircuitChangedEvent;
 import com.minecart.event.events.ElementEvent;
 import com.minecart.event.events.ElementInfoInjectEvent;
 import com.minecart.event.events.ServerTickEvent;
@@ -221,7 +222,7 @@ public class ServerWorld extends World {
     protected <T extends CircuitEdge> T connectInternal(
             CircuitElementType<T> type, CircuitNode node1, CircuitNode node2, boolean allowUnusual) {
         if (node1.getWorld() != this || node2.getWorld() != this) {
-            throw new IllegalArgumentException("Can't coonect node that doesn't belong to the current ServerWorld");
+            throw new IllegalArgumentException("Can't connect node that doesn't belong to the current ServerWorld");
         }
         if (node1 == node2) {
             throw new IllegalArgumentException("connect cannot create a self-loop");
@@ -393,8 +394,8 @@ public class ServerWorld extends World {
      *     <li>Detaching from a former endpoint never splits the old circuit: disconnected subgraphs
      *         are left in one circuit for persistence / replication stability, and {@link ServerCircuit}
      *         grounds one reference node per connected component so the solve stays well-posed.</li>
-     *     <li>If the new endpoints sit in different circuits than each other, the smaller side is merged
-     *         into the larger via {@link Circuit#mergeInto}, firing rebind events.</li>
+     *     <li>If the new endpoints sit in different circuits than each other, the end circuit is merged
+     *         into the start circuit via {@link Circuit#mergeInto}, firing rebind events.</li>
      *     <li>The edge itself is moved to whichever circuit its new endpoints share.</li>
      *     <li>{@link CircuitElementEndpointChangeEvent} is posted; the listener catches it and marks the
      *         edge as {@code changed} so the resulting CHANGE op carries the new endpoint UUIDs in
@@ -439,67 +440,32 @@ public class ServerWorld extends World {
         // disconnected subgraphs may remain in one circuit for persistence/replication stability.
         ServerCircuit startCircuit = (ServerCircuit) newStart.getCircuit();
         ServerCircuit endCircuit = (ServerCircuit) newEnd.getCircuit();
-        ServerCircuit edgeNewCircuit;
-        if (startCircuit == endCircuit) {
-            edgeNewCircuit = startCircuit;
-        } else {
-            // Merge endCircuit into startCircuit. Direction is arbitrary; choosing one consistently
-            // keeps element-id ordering deterministic across runs which helps tests.
+        if (startCircuit != endCircuit) {
             endCircuit.mergeInto(startCircuit);
             removeCircuit(endCircuit);
-            edgeNewCircuit = startCircuit;
         }
 
-        if (edgeCircuit != edgeNewCircuit) {
+        // A merge may already have moved this edge and notified listeners. Only an edge
+        // coming from a third circuit needs a separate transfer and a new ground pass there.
+        if (edge.getCircuit() != startCircuit) {
             edgeCircuit.edges().remove(edge);
-            edgeNewCircuit.addEdge(edge);
-            post(new com.minecart.event.events.ElementCircuitChangedEvent(this, edge, edgeCircuit, edgeNewCircuit));
+            edgeCircuit.markDirty();
+            startCircuit.addEdge(edge);
+            post(new ElementCircuitChangedEvent(this, edge, edgeCircuit, startCircuit));
         }
-        edgeNewCircuit.markDirty();
+        startCircuit.markDirty();
 
         post(new CircuitElementEndpointChangeEvent(this, edge, oldStart, oldEnd, newStart, newEnd));
         getLevel().notifyElementChanged(edge);
 
-        if (edgeCircuit != edgeNewCircuit
-                && edgeCircuit.nodes().isEmpty()
-                && edgeCircuit.edges().isEmpty()
-                && edgeCircuit.components().isEmpty()) {
-            removeCircuit(edgeCircuit);
-        }
         return true;
     }
 
     /**
-     * Convenience server-side combine. Used directly by tests and editor flows that prefer a single
-     * call over assembling the same sequence of {@link #changeEdgeEndpoint} / {@link CircuitComponent#replacePort}
-     * / {@link #destroy(CircuitNode)} steps. The wire protocol still routes the same sequence as
-     * granular client→server payloads (see {@code EdgeEndpointChangePayload},
-     * {@code ReplaceComponentNodePayload}, and {@code DeleteElementPayload}) so both code paths stay
-     * symmetric.
-     *
-     * <p>Validation rules:
-     * <ul>
-     *     <li>Both nodes must mutually accept the merge via {@link CircuitNode#canCombine(CircuitNode)}.
-     *         The default implementation rejects non-port internals — subclass overrides may tighten
-     *         further.</li>
-     *     <li>If {@code absorbed} is a registered port of a component, {@code survivor}'s registry
-     *         type id must match (otherwise the port slot would silently change kind).</li>
-     *     <li>Multi-component port-on-port combines (both nodes ports of <em>different</em> components)
-     *         are rejected because a single node can only sit in one component's port map; resolving
-     *         the conflict cleanly is out of scope for the editor's current needs.</li>
-     * </ul>
-     *
-     * <p>Operation order:
-     * <ol>
-     *     <li>If {@code absorbed} is a port, swap the slot via {@link CircuitComponent#replacePort}
-     *         <em>first</em> so {@code survivor} becomes part of the component before any internal
-     *         edge is rerouted onto it.</li>
-     *     <li>For every edge incident to {@code absorbed}: edges whose other endpoint is
-     *         {@code survivor} are deleted (would become self-loops) and the rest are repointed to
-     *         {@code survivor} via {@link #changeEdgeEndpoint}.</li>
-     *     <li>{@code absorbed} is destroyed via {@link #destroy(CircuitNode)} (its component pointer
-     *         was cleared in step 1 if it was a port, so this hits the free-node path).</li>
-     * </ol>
+     * Combines two nodes, preferring a registered component port as the survivor.
+     * Cross-component port merges use the cascade engine instead. Check the final degree
+     * against the survivor's capacity before changing any wiring. Drop bridges that would
+     * become self-loops, redirect the remaining edges, then remove the absorbed node.
      *
      * @return {@code true} if the combine succeeded; {@code false} if any precondition rejected it.
      */
@@ -530,9 +496,6 @@ public class ServerWorld extends World {
             CircuitNode tmp = survivor;
             survivor = absorbed;
             absorbed = tmp;
-            survivorComp = survivor.getComponent();
-            survivorIsPort = true;
-            absorbedComp = absorbed.getComponent();
             absorbedIsPort = false;
         }
 
@@ -550,6 +513,19 @@ public class ServerWorld extends World {
             }
         }
 
+        // Check the whole merge before switching a port or moving a single wire. Bridges
+        // between these nodes disappear, so their slots can be reused by incoming wires.
+        List<CircuitEdge> bridges = new ArrayList<>();
+        List<CircuitEdge> incoming = new ArrayList<>();
+        for (CircuitEdge edge : absorbed.getConnection()) {
+            if (edge.getOther(absorbed) == survivor) bridges.add(edge);
+            else incoming.add(edge);
+        }
+        int retained = survivor.getConnection().size() - bridges.size();
+        if (!incoming.isEmpty() && (long) retained + incoming.size() > survivor.connectionLimit()) {
+            return false;
+        }
+
         if (absorbedIsPort) {
             int idx = absorbedComp.portIndexOf(absorbed);
             if (idx < 0) {
@@ -560,20 +536,15 @@ public class ServerWorld extends World {
             }
         }
 
-        for (CircuitEdge incident : new ArrayList<>(absorbed.getConnection())) {
-            CircuitNode other = incident.getOther(absorbed);
-            if (other == survivor) {
-                // Self-loop on survivor — drop the wire instead of carrying it. The component-internal
-                // analogue would never get here because intrinsic non-port internals can't be the
-                // survivor (canCombine refuses them).
-                if (incident.hasComponent()) {
-                    // Internal edge of a component now collapses; bypass the hasComponent guard the same
-                    // way we do during component teardown.
-                    incident.setComponent(null);
-                }
-                disconnect(incident);
-                continue;
+        for (CircuitEdge bridge : bridges) {
+            CircuitComponent owner = bridge.getComponent();
+            if (owner != null) bridge.setComponent(null);
+            if (!disconnect(bridge)) {
+                bridge.setComponent(owner);
+                return false;
             }
+        }
+        for (CircuitEdge incident : incoming) {
             CircuitNode newStart = incident.getStart() == absorbed ? survivor : incident.getStart();
             CircuitNode newEnd = incident.getEnd() == absorbed ? survivor : incident.getEnd();
             changeEdgeEndpoint(incident, newStart, newEnd);

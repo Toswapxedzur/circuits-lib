@@ -1,15 +1,19 @@
 package com.minecart.logic;
 
 import com.minecart.elements.component.BJTransistor;
+import com.minecart.event.events.ElementCircuitChangedEvent;
 import com.minecart.foundation.Circuit;
 import com.minecart.registry.AllComponents;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -287,5 +291,41 @@ class CombineNodesTest {
             circuits.add(n.getCircuit());
         }
         assertEquals(1, circuits.size(), "b should stay in the same ownership circuit after losing its only edge");
+    }
+
+    @Test
+    void movingBothEndsRegroundsTheOldCircuitOnTheNextTick() {
+        ServerLevel level = new ServerLevel();
+        ServerWorld world = level.createWorld();
+        CircuitNode a = world.createNode(AllComponents.CONNECTION);
+        CircuitNode b = world.createNode(AllComponents.CONNECTION);
+        CircuitEdge wire = world.connect(AllComponents.RESISTOR, a, b);
+        CircuitNode c = world.createNode(AllComponents.CONNECTION);
+        CircuitNode d = world.createNode(AllComponents.CONNECTION);
+        level.tick();
+        assertNotEquals(a.isGrounded(), b.isGrounded());
+        assertTrue(world.changeEdgeEndpoint(wire, c, d));
+        level.tick();
+        assertTrue(a.isGrounded());
+        assertTrue(b.isGrounded());
+        assertNotEquals(c.isGrounded(), d.isGrounded());
+        assertSame(c.getCircuit(), wire.getCircuit());
+        assertFalse(a.getCircuit().edges().contains(wire));
+    }
+
+    @Test
+    void movingStartToAnotherCircuitReportsOneRebind() {
+        ServerLevel level = new ServerLevel();
+        ServerWorld world = level.createWorld();
+        CircuitNode a = world.createNode(AllComponents.CONNECTION);
+        CircuitNode b = world.createNode(AllComponents.CONNECTION);
+        CircuitEdge wire = world.connect(AllComponents.RESISTOR, a, b);
+        CircuitNode c = world.createNode(AllComponents.CONNECTION);
+        var moves = new ArrayList<CircuitElement>();
+        level.register(ElementCircuitChangedEvent.class,
+                event -> moves.add(event.getElement()));
+        assertTrue(world.changeEdgeEndpoint(wire, c, b));
+        assertSame(c.getCircuit(), wire.getCircuit());
+        assertEquals(1, Collections.frequency(moves, wire));
     }
 }

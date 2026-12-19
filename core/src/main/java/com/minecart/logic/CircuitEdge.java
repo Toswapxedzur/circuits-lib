@@ -277,37 +277,13 @@ public non-sealed class CircuitEdge extends CircuitElement {
         if (newStart == null || newEnd == null) {
             return;
         }
-        replaceEndpointsBypassingGuards(newStart, newEnd);
+        // A sync carries already accepted wiring. Other deltas freeing slots can arrive later.
+        attachEndpoints(newStart, newEnd);
     }
 
-    /**
-     * Direct {@code start}/{@code end} swap that bypasses the {@code hasComponent} guard on
-     * {@link #connect}/{@link #disconnect}. Used by:
-     *
-     * <ul>
-     *     <li>The sync-reattach branch in {@link #load(CompoundTag)} when the client mirror applies a
-     *         server-issued endpoint change.</li>
-     *     <li>{@link com.minecart.logic.ServerWorld#changeEdgeEndpoint} when the editor / a test moves an
-     *         edge from one node to another (e.g. as part of {@code combineNodes}).</li>
-     * </ul>
-     *
-     * <p>The guard exists to prevent user-driven wiring tools from severing a component's internal star
-     * graph; authoritative replication and explicit endpoint-mutation API calls have already validated the
-     * transition, so they're permitted to push past it. Connection-set membership on the involved nodes is
-     * updated here too so {@link CircuitNode#getConnection()} stays consistent in both directions.
-     *
-     * <p>{@code newStart} / {@code newEnd} must be non-null. To clear endpoints during a teardown use
-     * {@link #disconnect(boolean)} instead.
-     */
+    /** Server edit, including component port rewires. Validate before changing either endpoint. */
     void replaceEndpointsBypassingGuards(CircuitNode newStart, CircuitNode newEnd) {
-        if (newStart == null || newEnd == null) {
-            throw new IllegalArgumentException("newStart and newEnd must be non-null");
-        }
-        // Preflight capacity BEFORE detaching the old endpoints. A capacity-limited node
-        // (e.g. Junction.connectEdge returns false when full) would otherwise leave
-        // edge.start == newStart while newStart.getConnection() lacks this edge — an asymmetric
-        // graph that yields wrong solves. Simulate both connects first and refuse the whole swap
-        // if either would be rejected, so the old adjacency is left untouched on failure.
+        // A full junction must be able to veto the entire swap before either end detaches.
         if (!newStart.connectEdge(this, true)) {
             throw new IllegalStateException(
                     "newStart node rejected edge (at capacity): " + newStart.getId());
@@ -316,6 +292,10 @@ public non-sealed class CircuitEdge extends CircuitElement {
             throw new IllegalStateException(
                     "newEnd node rejected edge (at capacity): " + newEnd.getId());
         }
+        attachEndpoints(newStart, newEnd);
+    }
+
+    private void attachEndpoints(CircuitNode newStart, CircuitNode newEnd) {
         CircuitNode oldStart = this.start;
         CircuitNode oldEnd = this.end;
         if (oldStart != null && oldStart != newStart && oldStart != newEnd) {
@@ -326,16 +306,8 @@ public non-sealed class CircuitEdge extends CircuitElement {
         }
         this.start = newStart;
         this.end = newEnd;
-        // The simulate checks above already confirmed both connects succeed; assert on the real
-        // call so a capacity race can never silently corrupt adjacency.
-        if (!newStart.connectEdge(this, false)) {
-            throw new IllegalStateException(
-                    "newStart node rejected edge (at capacity): " + newStart.getId());
-        }
-        if (newEnd != newStart && !newEnd.connectEdge(this, false)) {
-            throw new IllegalStateException(
-                    "newEnd node rejected edge (at capacity): " + newEnd.getId());
-        }
+        newStart.attachEdge(this);
+        if (newEnd != newStart) newEnd.attachEdge(this);
     }
 
     /**
@@ -362,12 +334,8 @@ public non-sealed class CircuitEdge extends CircuitElement {
         if (!connect(n1, n2, true)) {
             throw new IllegalArgumentException("Edge cannot connect: " + getId());
         }
-        connect(n1, n2, false);
-        if (!n1.connectEdge(this, true) || !n2.connectEdge(this, true)) {
-            throw new IllegalArgumentException("Edge cannot attach to nodes: " + getId());
-        }
-        n1.connectEdge(this, false);
-        n2.connectEdge(this, false);
+        // A saved limit may have been lowered after these wires were placed.
+        attachEndpoints(n1, n2);
     }
 
     /** Snapshot keys for the edge's endpoint positions and strict lock. */

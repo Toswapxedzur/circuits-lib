@@ -30,17 +30,13 @@ import java.util.function.Consumer;
  * by the element's <em>final</em> circuit.
  *
  * <h2>Why per-element instead of per-circuit</h2>
- * A single tick can shuffle an element across several transient circuits (component generation creates a
- * fresh circuit per node, then merges them; edge insertion in the editor merges two real circuits; edge
- * removal splits one). If we keyed ops by the circuit the element was in <em>at event time</em>, the
- * resulting deltas would reference intermediate circuits the client never learned about and the matching
- * lifecycle insert/remove pair would have been coalesced away by {@link CircuitLifecycleListener}. Resolving
- * the final state at sync time eliminates that whole class of "phantom circuit" bugs.
+ * Several merges in one tick can move an element through circuits that never reach the
+ * client. Resolve each element's final circuit at sync time so each delta names a known circuit.
  *
  * <h3>Ordering within a circuit's payload</h3>
- * Rebind CHANGEs (source != null) sort first so the client moves any migrated endpoints into the
- * destination circuit before any edge INSERT in the same payload tries to look them up. INSERTs follow,
- * then plain CHANGEs, then REMOVEs.
+ * For inserts and rebinds, send nodes before edges and edges before components. An existing
+ * edge can be redirected to a node created later in the same tick. The client resolves those
+ * references immediately, so creation order alone is insufficient.
  *
  * <p>Call {@link #attach()} before {@link Level#init()} (typically before the first
  * {@link com.minecart.logic.ServerLevel#tick()}) so per-tick {@code onChange} subscription is included.
@@ -128,7 +124,10 @@ public class CircuitElementListener implements IncrementPayloadListener<CircuitE
             return;
         }
         LinkedHashMap<CircuitKey, List<CircuitElementChange>> byCircuit = new LinkedHashMap<>();
-        for (ElementState s : pending.values()) {
+        // Sort while the element type is still available, preserving order among peers.
+        List<ElementState> states = new ArrayList<>(pending.values());
+        states.sort(Comparator.comparingInt(CircuitElementListener::priorityOf));
+        for (ElementState s : states) {
             CircuitElementChange op = resolveOp(s);
             if (op == null) continue;
             CircuitKey key = destinationKeyFor(s);
@@ -137,25 +136,16 @@ public class CircuitElementListener implements IncrementPayloadListener<CircuitE
         }
         pending.clear();
         for (Map.Entry<CircuitKey, List<CircuitElementChange>> e : byCircuit.entrySet()) {
-            List<CircuitElementChange> ops = e.getValue();
-            // Stable sort within each circuit's payload: rebind CHANGEs first (so a moved endpoint reaches
-            // the destination before an edge INSERT in the same payload looks it up), then INSERTs, then
-            // plain CHANGEs, then REMOVEs. Arrival order is preserved within each priority bucket so a node
-            // INSERT keeps coming before an edge INSERT that references it.
-            ops.sort(Comparator.comparingInt(CircuitElementListener::priorityOf));
-            sink.accept(new CircuitElementPayload(e.getKey().worldId(), e.getKey().circuitId(), ops));
+            sink.accept(new CircuitElementPayload(e.getKey().worldId(), e.getKey().circuitId(), e.getValue()));
         }
     }
 
-    private static int priorityOf(CircuitElementChange c) {
-        if (c.kind() == CircuitElementChange.Kind.CHANGE && c.sourceCircuitId() != null) {
-            return 0;
-        }
-        return switch (c.kind()) {
-            case INSERT -> 1;
-            case CHANGE -> 2;
-            case REMOVE -> 3;
-        };
+    private static int priorityOf(ElementState state) {
+        if (state.removed) return 4;
+        if (!state.inserted && state.firstSourceCircuitId == null) return 3;
+        if (state.element instanceof CircuitNode) return 0;
+        if (state.element instanceof CircuitEdge) return 1;
+        return 2; // Components resolve their port nodes and internal edges during load.
     }
 
     /**
@@ -210,13 +200,8 @@ public class CircuitElementListener implements IncrementPayloadListener<CircuitE
      * <p>Live elements route to their current circuit. Removed elements route to the FIRST circuit the
      * client saw the element in this tick (firstSourceCircuitId), falling back to lastKnownCircuitId.
      *
-     * <p>Why not always {@code lastKnownCircuitId}? An element can hop through transient circuits during
-     * a tick — most often the throwaway {@link com.minecart.logic.ServerCircuit} that
-     * {@link com.minecart.logic.ServerWorld#splitOffIfDisconnected} peels off mid-{@code combineNodes} and
-     * then immediately empties when the element is deleted. {@link CircuitLifecycleListener} coalesces
-     * the matching INSERT/REMOVE pair into nothing (no point telling the client about a circuit that's
-     * gone again next tick), but if we then routed the element's REMOVE op to that vanished circuit the
-     * client would throw "No circuit for id ... in world ..." because the lifecycle never reached it.
+     * <p>A sequence of merges can move an element through several circuits in one tick.
+     * The client may never see intermediate circuits whose creation and removal cancel out.
      *
      * <p>Routing to {@code firstSourceCircuitId} fixes that: the client knew the element in its original
      * circuit and finds it there to apply REMOVE. The original circuit's own REMOVE lifecycle (if any)

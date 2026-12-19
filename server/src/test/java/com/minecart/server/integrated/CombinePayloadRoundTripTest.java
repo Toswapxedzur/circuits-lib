@@ -254,14 +254,8 @@ class CombinePayloadRoundTripTest {
      * pointed a REMOVE op at a transient circuit the lifecycle listener had cancelled.
      *
      * <p>Scenario: A, B, C are free nodes with wire B–C. Combining A (survivor) with B (absorbed)
-     * sends an {@code EdgeEndpointChange} repointing the wire from B–C to A–C — which on the server
-     * isolates B into a fresh {@link com.minecart.logic.ServerCircuit} via
-     * {@link com.minecart.logic.ServerWorld#splitOffIfDisconnected}. The subsequent
-     * {@code DeleteElement(B)} immediately empties that transient circuit and triggers its removal.
-     * {@link com.minecart.server.listener.CircuitLifecycleListener} coalesces the insert/remove pair to
-     * a no-op, so the client never hears about the transient circuit. The REMOVE op for B therefore
-     * must NOT be keyed to that ghost circuit — the destination-key path routes it to B's original
-     * circuit (one the client has already been told about via the lifecycle insert / initial snapshot).
+     * moves the wire from B–C to A–C, then deletes B. The client must receive the removal
+     * in a circuit it knows, even if B changed ownership during the same tick.
      *
      * <p>The test asserts: every {@code CircuitElementPayload} arriving at the client carries a
      * circuit id the client has been told about, either via {@link CircuitLifecyclePayload} INSERT or

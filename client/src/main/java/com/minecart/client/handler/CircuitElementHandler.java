@@ -146,8 +146,6 @@ public final class CircuitElementHandler implements PayloadHandler<CircuitElemen
         CircuitElement el;
         if (op.sourceCircuitId() != null) {
             // Rebind: move element out of its previous circuit on the client before applying sync data.
-            // Mirrors Circuit.mergeInto / Circuit.seperate on the server, which silently rebind element
-            // ownership without firing insert/remove events.
             el = rebindElement(world, destCircuit, op.elementId(), op.sourceCircuitId());
         } else {
             el = destCircuit.findElement(op.elementId());
@@ -220,12 +218,7 @@ public final class CircuitElementHandler implements PayloadHandler<CircuitElemen
             return;
         }
         if (el instanceof CircuitComponent c) {
-            // Just unlink the component shell from its master circuit. Each internal node and edge has
-            // its own REMOVE delta in the same tick (emitted by the server's CircuitComponent.destroy);
-            // letting the cascade run here would invent client-local circuits via a parallel seperate
-            // pass and the subsequent REMOVE/REBIND deltas for those internals would point at circuits
-            // the server never told us about. Reconcile() picks up the disappearance from
-            // circuit.components() on the next frame.
+            // Internal nodes and edges have their own REMOVE deltas. Only unlink the shell.
             circuit.components().remove(c);
             return;
         }

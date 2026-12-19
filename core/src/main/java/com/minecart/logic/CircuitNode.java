@@ -52,13 +52,21 @@ public non-sealed class CircuitNode extends CircuitElement {
         this.ground = ground;
     }
 
-    /**
-     * Only modify information in the scope of circuit node itself, do not modify field in the circuit and world.
-     */
-    public boolean connectEdge(CircuitEdge egde, boolean simulate){
-        if(!simulate)
-            connection.add(egde);
+    /** Maximum degree for new wiring. Lowering the limit leaves existing connections intact. */
+    protected int connectionLimit() {
+        return Integer.MAX_VALUE;
+    }
+
+    public boolean connectEdge(CircuitEdge edge, boolean simulate) {
+        if (connection.contains(edge)) return true;
+        if (connection.size() >= connectionLimit()) return false;
+        if (!simulate) attachEdge(edge);
         return true;
+    }
+
+    /** Record validated wiring or restore authoritative adjacency from a save or sync. */
+    final void attachEdge(CircuitEdge edge) {
+        connection.add(edge);
     }
 
     /**

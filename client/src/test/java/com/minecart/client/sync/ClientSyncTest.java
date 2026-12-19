@@ -7,19 +7,23 @@ import com.minecart.client.logic.ClientWorld;
 import com.minecart.elements.edge.Resistor;
 import com.minecart.logic.CircuitElement;
 import com.minecart.logic.CircuitNode;
+import com.minecart.misc.CoreStrings;
 import com.minecart.protocol.payload.Payload;
 import com.minecart.protocol.payload.server.CircuitElementChange;
 import com.minecart.protocol.payload.server.CircuitElementPayload;
 import com.minecart.protocol.sync.SyncRegistry;
 import com.minecart.registry.AllComponents;
+import com.minecart.serialization.TagUtil;
 import com.minecart.serialization.tag.CompoundTag;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
  * Exercises server → client element replication: {@link CircuitElementPayload}, {@link CircuitElementChange},
@@ -52,6 +56,55 @@ class ClientSyncTest {
         handler.handle(payload);
 
         assertEquals(12.5, edge.getCurrent().getValue(), 1e-12);
+    }
+
+    @Test
+    void localConnectionRefusedByJunctionLeavesBothCircuitsUntouched() {
+        ClientWorld world = new ClientLevel().createWorld();
+        ClientCircuit first = new ClientCircuit();
+        ClientCircuit second = new ClientCircuit();
+        world.addCircuit(first);
+        world.addCircuit(second);
+        var a = AllComponents.CONNECTION.create(world);
+        var j = AllComponents.JUNCTION.create(world);
+        first.insertNode(a);
+        second.insertNode(j);
+        j.set(0, 0);
+        assertNull(world.connect(AllComponents.RESISTOR, a, j));
+        assertEquals(Set.of(), a.getConnection());
+        assertEquals(Set.of(), j.getConnection());
+        assertEquals(2, world.getCircuits().size());
+    }
+
+    @Test
+    void rewireMayArriveBeforeTheOldWireIsRemovedFromAFullJunction() {
+        ClientLevel level = new ClientLevel();
+        ClientWorld world = level.createWorld();
+        ClientCircuit circuit = new ClientCircuit();
+        world.addCircuit(circuit);
+        var junction = AllComponents.JUNCTION.create(world);
+        var a = AllComponents.CONNECTION.create(world);
+        var b = AllComponents.CONNECTION.create(world);
+        circuit.insertNode(junction);
+        circuit.insertNode(a);
+        circuit.insertNode(b);
+        var old = world.connect(AllComponents.RESISTOR, a, junction);
+        var replacement = world.connect(AllComponents.RESISTOR, a, b);
+
+        junction.set(0, 1);
+        var limit = CircuitElementChange.changeFromSync(junction);
+        junction.set(0, 2);
+        CompoundTag data = CircuitElement.serialize(replacement);
+        TagUtil.putUUID(data, CoreStrings.EDGE_END, junction.getId());
+        var rewire = CircuitElementChange.change(AllComponents.RESISTOR.getTypeId(), replacement.getId(), data);
+        new CircuitElementHandler(level).handle(new CircuitElementPayload(world.getId(), circuit.getId(),
+                List.of(limit, rewire, CircuitElementChange.remove(old.getId()))));
+
+        assertEquals(1, junction.get().getConnection());
+        assertEquals(Set.of(replacement), junction.getConnection());
+        assertEquals(Set.of(replacement), a.getConnection());
+        assertEquals(Set.of(), b.getConnection());
+        assertEquals(junction, replacement.getEnd());
     }
 
     @Test

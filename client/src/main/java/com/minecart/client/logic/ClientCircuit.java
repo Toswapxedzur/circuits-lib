@@ -15,9 +15,7 @@ import java.util.UUID;
 
 /**
  * Client-side mirror of a circuit graph (nodes, edges, components) without server-side solving.
- * Structural helpers mirror {@link com.minecart.logic.ServerCircuit} / {@link com.minecart.logic.ServerWorld} but are
- * forcible (no simulation) and skip connectivity guarantees; {@link Circuit#seperate} is inherited for splitting.
- * Future: reconcile with server snapshots and interpolation; network payloads will be applied here later.
+ * Circuit membership follows server snapshots and explicit ownership changes.
  */
 public class ClientCircuit extends Circuit {
 
@@ -62,7 +60,7 @@ public class ClientCircuit extends Circuit {
     }
 
     /**
-     * Connects two nodes with an edge via {@link ClientWorld#connect} (forcible; no simulation, no element events).
+     * Connects two nodes with an edge via {@link ClientWorld#connect} and returns null on capacity refusal.
      */
     public <T extends CircuitEdge> T connect(CircuitElementType<T> type, CircuitNode node1, CircuitNode node2) {
         ClientWorld w = getWorld();

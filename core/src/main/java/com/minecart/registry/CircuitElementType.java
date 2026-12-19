@@ -50,27 +50,20 @@ public class CircuitElementType<T extends CircuitElement> {
         actionHandlers.put(type, handler);
     }
 
+    /** Registered property actions must replicate even when the branch current stays unchanged. */
+    @SuppressWarnings("unchecked")
     public <A extends Action> boolean perform(T element, ActionType<A> type, A action) {
         BiConsumer<T, A> handler = (BiConsumer<T, A>) actionHandlers.get(type);
-        if (handler != null) {
-            handler.accept(element, action);
-            return true;
-        }
-        return false;
+        if (handler == null) return false;
+        handler.accept(element, action);
+        World world = element.getWorld();
+        if (world != null) world.getLevel().notifyElementChanged(element);
+        return true;
     }
 
-    /**
-     * Dispatches using {@link Action#getActionType()} to find the handler.
-     */
     @SuppressWarnings("unchecked")
     public boolean perform(T element, Action action) {
-        ActionType<?> type = action.getActionType();
-        BiConsumer<T, Action> handler = (BiConsumer<T, Action>) actionHandlers.get(type);
-        if (handler != null) {
-            handler.accept(element, action);
-            return true;
-        }
-        return false;
+        return perform(element, (ActionType<Action>) action.getActionType(), action);
     }
 
     /**

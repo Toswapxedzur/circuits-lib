@@ -19,9 +19,7 @@ import java.util.UUID;
  * A {@link Kind#CHANGE} op may carry an optional {@link #sourceCircuitId()}. When set, it means: the element
  * previously lived in {@code sourceCircuitId} and has been moved to the payload's outer circuit. The client
  * pulls the element out of the source circuit's collections and drops it into the destination before
- * applying any sync data. Used by the server to mirror the silent circuit rebinds that happen during
- * {@code Circuit.mergeInto} (edge insertion fuses two circuits) and {@code Circuit.seperate} (edge removal
- * cleaves one).
+ * applying any sync data. This mirrors circuit merges and endpoint changes on the server.
  *
  * <h2>Nullable {@code data} on {@link Kind#CHANGE}</h2>
  * For a {@code CHANGE}, {@code data} may be {@code null}, which means "no element-info change to apply — the

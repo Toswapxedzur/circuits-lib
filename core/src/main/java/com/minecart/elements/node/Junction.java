@@ -2,10 +2,10 @@ package com.minecart.elements.node;
 
 import com.minecart.action.ActionTypes;
 import com.minecart.action.Actions;
-import com.minecart.logic.CircuitEdge;
 import com.minecart.logic.CircuitNode;
 import com.minecart.foundation.World;
 import com.minecart.registry.AllComponents;
+import com.minecart.serialization.tag.CompoundTag;
 import com.minecart.ui.panel.InfoPanelElementType;
 import com.minecart.ui.panel.InfoPanelRegistry;
 import com.minecart.ui.panel.InfoPanelTypes;
@@ -17,7 +17,7 @@ import com.minecart.variant.Informations;
 import java.util.Objects;
 
 /**
- * A circuit node that only allows limited amount of connection.
+ * A circuit node with a configurable limit on new connections.
  */
 public class Junction extends CircuitNode implements ElectricalVariate<Informations.JunctionInfo> {
     Informations.JunctionInfo info;
@@ -33,10 +33,20 @@ public class Junction extends CircuitNode implements ElectricalVariate<Informati
     }
 
     @Override
-    public boolean connectEdge(CircuitEdge egde, boolean simulate) {
-        if(getConnection().size() + 1 > info.getConnection())
-            return false;
-        return super.connectEdge(egde, simulate);
+    protected int connectionLimit() {
+        return info.getConnection();
+    }
+
+    @Override
+    public void save(CompoundTag tag) {
+        super.save(tag);
+        info.save(tag);
+    }
+
+    @Override
+    public void load(CompoundTag tag) {
+        super.load(tag);
+        info.load(tag);
     }
 
     @Override
@@ -54,12 +64,12 @@ public class Junction extends CircuitNode implements ElectricalVariate<Informati
 
     @Override
     public boolean hasProperty(int index) {
-        return false;
+        return index == 0;
     }
 
     @Override
     public Object getProperty(int index) {
-        return null;
+        return hasProperty(index) ? info.getConnection() : null;
     }
 
     @Override
@@ -89,7 +99,7 @@ public class Junction extends CircuitNode implements ElectricalVariate<Informati
                 builder.add(new NumberFieldSpec(FIELD_MAX_CONNECTIONS, "Max Connections",
                                 junction.info.getConnection()),
                         (j, ctx) -> ctx.doubleValue(FIELD_MAX_CONNECTIONS)
-                                .filter(v -> Double.isFinite(v) && v >= 0.0)
+                                .filter(v -> Double.isFinite(v) && v >= 0.0 && v <= Integer.MAX_VALUE)
                                 .ifPresent(v -> {
                                     j.info.setConnection((int) Math.round(v));
                                     ctx.markChanged(j);

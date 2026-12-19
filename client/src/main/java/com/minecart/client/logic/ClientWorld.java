@@ -11,7 +11,6 @@ import java.util.UUID;
 
 /**
  * Client-side view of one electrical network: holds {@link ClientCircuit}s and links to {@link ClientLevel}.
- * Future: apply topology/variable updates from the server; packet decoding will wire into this type later.
  */
 public class ClientWorld extends World {
 
@@ -56,8 +55,8 @@ public class ClientWorld extends World {
     }
 
     /**
-     * Connects two nodes with an edge, like {@link com.minecart.logic.ServerWorld#connect} but with no simulation checks
-     * and no {@link com.minecart.event.events.ElementEvent}s — for client mirror / replication only.
+     * Connects two nodes locally without server events. Returns null if either node refuses
+     * the new edge. Authoritative snapshots and deltas use the deserialization path instead.
      */
     public <T extends CircuitEdge> T connect(CircuitElementType<T> type, CircuitNode node1, CircuitNode node2) {
         if (node1.getWorld() != this || node2.getWorld() != this) {
@@ -65,7 +64,10 @@ public class ClientWorld extends World {
         }
         T edge = type.create(this, false);
         edge.setWorld(this);
-        edge.connect(node1, node2, false);
+        if (!edge.connect(node1, node2, false)
+                || !node1.connectEdge(edge, true) || !node2.connectEdge(edge, true)) {
+            return null;
+        }
         node1.connectEdge(edge, false);
         node2.connectEdge(edge, false);
         Circuit c1 = node1.getCircuit();
@@ -82,13 +84,8 @@ public class ClientWorld extends World {
      * Drops {@code edge} from its circuit, detaches both endpoints, and clears its {@code start}/{@code end}.
      * Used when the server has told us — via a REMOVE delta — that this edge is gone.
      *
-     * <p><b>Differs from {@link com.minecart.logic.ServerWorld#disconnectWithoutRemoveEvent} on purpose.</b>
-     * On the server, disconnecting a wire may legitimately split the circuit into two and the seperate
-     * pass moves stranded sub-graphs into a fresh circuit. Replication-side, we never run that pass:
-     * any membership change is announced explicitly via a CircuitLifecycle insert plus an element
-     * REBIND-CHANGE delta, so a local seperate would invent a client-only circuit UUID that never
-     * matches the server's, leading to "REBIND: element not in source circuit" failures the next time
-     * the server tells us the same element moved.
+     * <p>Removing a wire leaves disconnected subgraphs in the same circuit on both sides.
+     * Only explicit server updates change circuit membership.
      *
      * <p>The hasComponent guard on {@link CircuitEdge#disconnect(boolean)} is also intentionally
      * ignored here — when this method runs, the server has already authorised the removal and the
@@ -119,10 +116,6 @@ public class ClientWorld extends World {
      * Removes a node from the client mirror without cascading into incident edges (those arrive as
      * their own REMOVE deltas). The node is detached from any edge's connection set so a half-removed
      * frame doesn't render an edge pointing at a now-orphaned position.
-     *
-     * <p>Like {@link #disconnectWithoutRemoveEvent}, this skips the seperate-on-disconnect pass that
-     * the server runs — the server is authoritative about circuit membership and will REBIND any
-     * remaining elements via a separate delta when needed.
      */
     public boolean destroy(CircuitNode node) {
         if (node.getWorld() != this) {
