@@ -17,3 +17,24 @@ matches, pixel for pixel.
 
 Note: the press switch **is** now an engine part (`press`) — the engine gained an oriented-`Quad` primitive for
 its angled leaf-spring plates, so this box-only limitation no longer applies.
+
+## Artwork gallery
+
+[Components](components.png) and [wires](wires.png) share a scale of 9 pixels per world unit.
+[Blank boards](boards.png) use 8 and [individual details](details.png) use 15. The camera is lower for
+the speaker to show the grille. [Circuit symbols](symbols.png) shows the seven distinct drawings.
+The transistor files `bj_transistor.png` and `bjt.png` are identical.
+
+[Artwork.java](Artwork.java) uses the display renderer with a hidden OpenGL window. Run from the
+repository root on macOS with JDK 21 and a graphical session. The generator checks coverage of the
+model directory and stops on an empty, clipped or repeated model.
+
+```sh
+./gradlew --max-workers=3 :display:installDist
+out=display/build/artwork
+mkdir -p "$out"
+libs='display/build/install/display/lib/*'
+"$JAVA_HOME/bin/javac" -cp "$libs" -d "$out" docs/renders/Artwork.java
+"$JAVA_HOME/bin/java" -XstartOnFirstThread -Djava.awt.headless=true \
+    -cp "$out:display/src/main/resources:$libs" com.minecart.display.render.engine.Artwork
+```
