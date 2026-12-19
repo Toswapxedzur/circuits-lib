@@ -131,3 +131,12 @@ exports the drawings, nets and comparison.
 | [BC3a · Soft stud highlights](base/BC3a.png) | [Grid](base/BC3a.txt) | [PNG](base/BC3a-top.png) | [Net](base/BC3a-net.png) |
 | [BC3b · Broken edge highlights](base/BC3b.png) | [Grid](base/BC3b.txt) | [PNG](base/BC3b-top.png) | [Net](base/BC3b-net.png) |
 | [BC3c · Broad clusters](base/BC3c.png) | [Grid](base/BC3c.txt) | [PNG](base/BC3c-top.png) | [Net](base/BC3c-net.png) |
+
+### Diode on BC3b
+
+[Diode preview](base/diode-BC3b.png) · [Original and BC3b at matched angles](base/diode-comparison.png)
+
+The base command also renders the stock diode on [BC3b](base/BC3b.txt). The three plastic layers
+reuse BC3b's artwork. The top gets a separate sprite with the stock red trace at row 4,
+columns 6–26 inclusive, counting from zero. The original diode keeps its casing, cathode,
+studs, sockets and leads. The preview uses the default light and leaves the game assets untouched.

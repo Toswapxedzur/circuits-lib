@@ -35,6 +35,7 @@ public final class BasePreview extends ApplicationAdapter {
         for (String id : OPTIONS) export(id);
         for (String id : BLENDS.subList(1, BLENDS.size())) export(id);
         for (String id : STUDS.subList(1, STUDS.size())) export(id);
+        exportDiode();
         var config = new Lwjgl3ApplicationConfiguration();
         config.setInitialVisible(false);
         config.disableAudio(true);
@@ -105,6 +106,32 @@ public final class BasePreview extends ApplicationAdapter {
         Files.writeString(ASSETS.resolve("models/parts/" + board.id + ".json"), gson.toJson(board));
     }
 
+    // Reuse BC3b's exported plastic faces. The one printed face gets its own sprite.
+    private static void exportDiode() throws IOException {
+        var gson = new Gson();
+        var base = gson.fromJson(Files.readString(ASSETS.resolve("models/parts/blank_BC3b.json")), ModelJson.class);
+        var diode = gson.fromJson(Files.readString(BOARD.resolveSibling("diode.json")), ModelJson.class);
+        var sprites = ASSETS.resolve("textures/parts");
+        String original = diode.elements.get(1).faces.get("up");
+        var printed = ImageIO.read(Path.of("display/src/main/resources/textures/parts", original + ".png").toFile());
+        for (int box = 0; box < 3; box++) {
+            var layer = base.elements.get(box);
+            var target = diode.elements.get(box);
+            if (!java.util.Arrays.equals(target.from, layer.from) || !java.util.Arrays.equals(target.to, layer.to))
+                throw new IllegalStateException("Diode base dimensions differ at layer " + box);
+            target.faces.putAll(layer.faces);
+        }
+        diode.id = "diode_BC3b";
+        var faces = diode.elements.get(1).faces;
+        var top = ImageIO.read(sprites.resolve(faces.get("up") + ".png").toFile());
+        // The original 1-pixel trace runs between the inside edges of the two studs.
+        for (int x = 6; x <= 26; x++) top.setRGB(x, 4, printed.getRGB(x, 4));
+        String key = diode.id + "_top";
+        faces.put("up", key);
+        ImageIO.write(top, "png", sprites.resolve(key + ".png").toFile());
+        Files.writeString(ASSETS.resolve("models/parts/" + diode.id + ".json"), gson.toJson(diode));
+    }
+
     private static void paint(BufferedImage dst, List<String> lines, int left, int top) {
         for (int y = 0; y < lines.size(); y++) {
             String row = lines.get(y);
@@ -130,7 +157,37 @@ public final class BasePreview extends ApplicationAdapter {
         sheet(OPTIONS, "comparison.png");
         sheet(BLENDS, "blends.png");
         sheet(STUDS, "studs.png");
+        diodeSheet();
         Gdx.app.exit();
+    }
+
+    private static void diodeSheet() {
+        var loader = new ModelLoader();
+        var page = new BufferedImage(1600, 660, BufferedImage.TYPE_INT_RGB);
+        var g = page.createGraphics();
+        g.setColor(BG);
+        g.fillRect(0, 0, page.getWidth(), page.getHeight());
+        g.setColor(new Color(232, 238, 248));
+        g.setFont(new Font("SansSerif", Font.BOLD, 30));
+        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        try {
+            for (int i = 0; i < 2; i++) {
+                var model = loader.model(i == 0 ? "diode" : "diode_BC3b");
+                var angle = Artwork.capture(model, 20, BG, 29, 104, 100);
+                var top = Artwork.capture(model, 20, BG, 0, 150, 0);
+                int cx = 400 + 800 * i;
+                g.drawImage(angle, cx-angle.getWidth()/2, 195-angle.getHeight()/2, null);
+                g.drawImage(top, cx-top.getWidth()/2, 485-top.getHeight()/2, null);
+                String title = i == 0 ? "Original" : "BC3b";
+                g.drawString(title, cx-g.getFontMetrics().stringWidth(title)/2, 625);
+            }
+            ImageIO.write(page, "png", ART.resolve("diode-comparison.png").toFile());
+            ImageIO.write(page.getSubimage(800, 0, 800, 390), "png", ART.resolve("diode-BC3b.png").toFile());
+        } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
+        } finally {
+            g.dispose();
+        }
     }
 
     private static void sheet(List<String> options, String output) {
