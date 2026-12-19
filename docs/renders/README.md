@@ -72,3 +72,36 @@ mkdir -p "$out/assets"
 "$JAVA_HOME/bin/java" -XstartOnFirstThread -Djava.awt.headless=true \
     -cp "$out:$out/assets:display/src/main/resources:$libs" com.minecart.display.render.engine.DiodePreview
 ```
+
+## Standalone blank board
+
+[Compare the three boards](base/comparison.png) from above and at an angle. Each uses the
+same 33 × 9 blank yellow model, steel snaps at ±12 and two-pixel white side band. These
+are editable studies under the default light. The blank board has its own artwork and no
+component or printed trace.
+
+| Drawing | Source | Plastic top, 33 × 9 | All outer plastic faces |
+| --- | --- | --- | --- |
+| [B · Snap surrounds](base/B.png) | [Grid](base/B.txt) | [PNG](base/B-top.png) | [Net](base/B-net.png) |
+| [C · Broken colour clusters](base/C.png) | [Grid](base/C.txt) | [PNG](base/C-top.png) | [Net](base/C-net.png) |
+| [D · Stepped highlights](base/D.png) | [Grid](base/D.txt) | [PNG](base/D-top.png) | [Net](base/D-net.png) |
+
+Edit the first nine lines of each grid for the top, from back to front. The last two lines
+draw the upper and lower yellow edges on the long sides. Digits 0–4 select the five yellow
+shades in [BasePreview.java](base/BasePreview.java). The three designs share the
+[underside](base/shell.txt), white band and short end faces. Each net has the top, front,
+underside and back stacked vertically, with the two end faces flanking the front. The
+hardware is separate and keeps its original textures. The top PNG is upright for editing.
+The preview exporter handles the engine's texture orientation.
+
+Run from the checkout root with the same JDK and display installation as the gallery above.
+The exporter writes the previews here and places temporary model copies and engine sprites
+in `display/build/base/assets`.
+
+```sh
+export JAVA_HOME="$HOME/.local/opt/circuitslib-jdk-21/Contents/Home"
+out=display/build/base
+libs='display/build/install/display/lib/*'
+mkdir -p "$out/assets"
+"$JAVA_HOME/bin/javac" -cp "$libs" -d "$out" docs/renders/Artwork.java docs/renders/base/BasePreview.java && "$JAVA_HOME/bin/java" -XstartOnFirstThread -Djava.awt.headless=true -cp "$out:$out/assets:display/src/main/resources:$libs" com.minecart.display.render.engine.BasePreview
+```
