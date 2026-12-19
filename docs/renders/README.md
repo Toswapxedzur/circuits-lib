@@ -38,3 +38,37 @@ libs='display/build/install/display/lib/*'
 "$JAVA_HOME/bin/java" -XstartOnFirstThread -Djava.awt.headless=true \
     -cp "$out:display/src/main/resources:$libs" com.minecart.display.render.engine.Artwork
 ```
+
+## Diode texture studies
+
+[Original and five alternatives](diode/comparison.png) compares the same diode under the same lighting.
+[Top and gallery views](diode/top-and-scale.png) shows the 33 × 9 top face at 20 pixels per unit and
+the assembled part at the gallery's 9 pixels per unit. The source model is the diode at `3d55e9f`.
+These studies cover the visible faces under the default light. Other faces retain their existing artwork.
+The studs, leads, dimensions, red trace position and white cathode end are common to all five studies.
+
+| Study | Treatment |
+| --- | --- |
+| [A](diode/A.txt) | Quiet yellow field and short edge highlights |
+| [B](diode/B.txt) | Stepped relief around the snaps |
+| [C](diode/C.txt) | Irregular groups of connected pixels |
+| [D](diode/D.txt) | Long highlights leading toward the white end |
+| [E](diode/E.txt) | Recessed centre and ribbed casing |
+
+Edit the grids directly. Each digit selects a shade from 0 (darkest) to 4 (brightest).
+Line 1 gives the yellow RGB palette. Lines 2–10 draw the top from back to front, then lines 11–12
+draw the front edges of the upper and lower rims. Line 13 gives the charcoal palette.
+Lines 14–16 draw the casing top and lines 17–19 draw its front from top to bottom.
+[DiodePreview.java](diode/DiodePreview.java) maps the drawings to preview models and supplies
+the shared white faces and red trace. Temporary models and sprites stay in `display/build/diode/assets`.
+
+From the checkout root after the gallery's installDist step, run with JDK 21 on macOS.
+
+```sh
+out=display/build/diode
+libs='display/build/install/display/lib/*'
+mkdir -p "$out/assets"
+"$JAVA_HOME/bin/javac" -cp "$libs" -d "$out" docs/renders/Artwork.java docs/renders/diode/DiodePreview.java
+"$JAVA_HOME/bin/java" -XstartOnFirstThread -Djava.awt.headless=true \
+    -cp "$out:$out/assets:display/src/main/resources:$libs" com.minecart.display.render.engine.DiodePreview
+```

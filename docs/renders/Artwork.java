@@ -111,7 +111,10 @@ public final class Artwork extends ApplicationAdapter {
 
     private BufferedImage capture(String id, int scale, Color backdrop) {
         if (!seen.add(id + ".json")) throw new IllegalStateException("Duplicate " + id);
-        var model = models.model(id);
+        return capture(models.model(id), scale, backdrop, 29, id.equals("speaker") ? 51 : 104, 100);
+    }
+
+    static BufferedImage capture(ComponentModel model, int scale, Color backdrop, int xEye, int yEye, int zEye) {
         var engine = new EngineRenderer();
         int w = Gdx.graphics.getBackBufferWidth(), h = Gdx.graphics.getBackBufferHeight();
         try {
@@ -119,7 +122,8 @@ public final class Artwork extends ApplicationAdapter {
             engine.build();
             var cam = new OrthographicCamera((float) w / scale, (float) h / scale);
             var bounds = model.visual;
-            cam.position.set(29, id.equals("speaker") ? 51 : 104, 100).add(bounds.cx(), bounds.cy(), bounds.cz());
+            if (xEye == 0 && zEye == 0) cam.up.set(0, 0, -1);
+            cam.position.set(xEye, yEye, zEye).add(bounds.cx(), bounds.cy(), bounds.cz());
             cam.lookAt(bounds.cx(), bounds.cy(), bounds.cz());
             cam.far = 300;
             cam.update();
@@ -138,7 +142,7 @@ public final class Artwork extends ApplicationAdapter {
                 }
             }
             if (right < left || left == 0 || top == 0 || right == w-1 || bottom == h-1)
-                throw new IllegalStateException("Empty or clipped render of " + id);
+                throw new IllegalStateException("Empty or clipped render of " + model.id);
             return image.getSubimage(left, top, right-left+1, bottom-top+1);
         } finally {
             engine.dispose();
