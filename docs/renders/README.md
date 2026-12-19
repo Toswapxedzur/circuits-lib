@@ -117,3 +117,17 @@ The studs, surrounding shading, rims, underside and hardware stay identical to B
 | [BC1 · One highlight](base/BC1.png) | [Grid](base/BC1.txt) | [PNG](base/BC1-top.png) | [Net](base/BC1-net.png) |
 | [BC2 · Highlight and shadow](base/BC2.png) | [Grid](base/BC2.txt) | [PNG](base/BC2-top.png) | [Net](base/BC2-net.png) |
 | [BC3 · Denser clusters](base/BC3.png) | [Grid](base/BC3.txt) | [PNG](base/BC3-top.png) | [Net](base/BC3-net.png) |
+
+### BC3 full-board variations
+
+[Original BC3 and three refinements](base/studs.png) share the same steel snaps and geometry.
+Each refinement has its own complete 33 × 9 drawing and two long rim rows.
+The artwork continues into both ends, with quieter shading beside each snap.
+Palette indices 8 and 9 provide intermediate shades of gold and yellow. The base command above
+exports the drawings, nets and comparison.
+
+| Drawing | Source | Top | Full plastic net |
+| --- | --- | --- | --- |
+| [BC3a · Soft stud highlights](base/BC3a.png) | [Grid](base/BC3a.txt) | [PNG](base/BC3a-top.png) | [Net](base/BC3a-net.png) |
+| [BC3b · Broken edge highlights](base/BC3b.png) | [Grid](base/BC3b.txt) | [PNG](base/BC3b-top.png) | [Net](base/BC3b-net.png) |
+| [BC3c · Broad clusters](base/BC3c.png) | [Grid](base/BC3c.txt) | [PNG](base/BC3c-top.png) | [Net](base/BC3c-net.png) |

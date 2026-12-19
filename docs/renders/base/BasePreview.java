@@ -22,8 +22,10 @@ public final class BasePreview extends ApplicationAdapter {
     private static final Path BOARD = Path.of("display/src/main/resources/models/parts/base_yellow.json");
     private static final List<String> OPTIONS = List.of("B", "C", "D");
     private static final List<String> BLENDS = List.of("B", "BC1", "BC2", "BC3");
+    private static final List<String> STUDS = List.of("BC3", "BC3a", "BC3b", "BC3c");
     private static final int[] PALETTE = {
-        0xbd790b, 0xde980c, 0xf3b914, 0xffcf30, 0xffe572, 0xbfc6d7, 0xdbe0ed, 0xf3f5fa
+        0xbd790b, 0xde980c, 0xf3b914, 0xffcf30, 0xffe572, 0xbfc6d7, 0xdbe0ed, 0xf3f5fa,
+        0xe9a810, 0xfac522 // intermediate yellow shades for softer transitions
     };
     private static final Color BG = new Color(40, 46, 58);
 
@@ -32,6 +34,7 @@ public final class BasePreview extends ApplicationAdapter {
         Files.createDirectories(ASSETS.resolve("textures/parts"));
         for (String id : OPTIONS) export(id);
         for (String id : BLENDS.subList(1, BLENDS.size())) export(id);
+        for (String id : STUDS.subList(1, STUDS.size())) export(id);
         var config = new Lwjgl3ApplicationConfiguration();
         config.setInitialVisible(false);
         config.disableAudio(true);
@@ -41,12 +44,12 @@ public final class BasePreview extends ApplicationAdapter {
         new Lwjgl3Application(new BasePreview(), config);
     }
 
-    // A 15 × 5 inlay keeps all of B's snap surrounds, edge highlights and side faces intact.
     private static List<String> drawing(String id) throws IOException {
         var rows = Files.readAllLines(ART.resolve(id + ".txt"));
-        if (!id.startsWith("BC")) return rows;
-        if (rows.size() != 5) throw new IllegalArgumentException(id);
+        // Only the first three blends use a centre patch. Later studies are full drawings.
+        if (!id.matches("BC[123]")) return rows;
         var base = Files.readAllLines(ART.resolve("B.txt"));
+        if (rows.size() != 5) throw new IllegalArgumentException(id);
         for (int y = 0; y < rows.size(); y++) {
             String patch = rows.get(y);
             if (!patch.matches("[0-4]{15}")) throw new IllegalArgumentException(patch);
@@ -62,7 +65,9 @@ public final class BasePreview extends ApplicationAdapter {
         board.id = "blank_" + id;
         var drawing = drawing(id);
         var underside = Files.readAllLines(ART.resolve("shell.txt"));
-        if (drawing.size() != 11 || underside.size() != 9) throw new IllegalArgumentException(id);
+        if (drawing.size() != 11 || underside.size() != 9 ||
+                drawing.stream().anyMatch(row -> !row.matches("[0-489]{33}")))
+            throw new IllegalArgumentException(id);
         var top = drawing.subList(0, 9);
         var front = List.of(drawing.get(9), "7".repeat(33), "6".repeat(33), drawing.get(10));
         var end = List.of("111111111", "666666666", "555555555", "000000000");
@@ -103,7 +108,7 @@ public final class BasePreview extends ApplicationAdapter {
     private static void paint(BufferedImage dst, List<String> lines, int left, int top) {
         for (int y = 0; y < lines.size(); y++) {
             String row = lines.get(y);
-            if (row.length() != lines.getFirst().length() || !row.matches("[0-7]+"))
+            if (row.length() != lines.getFirst().length() || !row.matches("[0-9]+"))
                 throw new IllegalArgumentException(row);
             for (int x = 0; x < row.length(); x++)
                 dst.setRGB(left + x, top + y, 0xff000000 | PALETTE[row.charAt(x)-'0']);
@@ -124,6 +129,7 @@ public final class BasePreview extends ApplicationAdapter {
     @Override public void create() {
         sheet(OPTIONS, "comparison.png");
         sheet(BLENDS, "blends.png");
+        sheet(STUDS, "studs.png");
         Gdx.app.exit();
     }
 
@@ -135,6 +141,7 @@ public final class BasePreview extends ApplicationAdapter {
         g.fillRect(0, 0, sheet.getWidth(), sheet.getHeight());
         g.setColor(new Color(232, 238, 248));
         g.setFont(new Font("SansSerif", Font.BOLD, 38));
+        if (options.stream().anyMatch(id -> id.length() > 3)) g.setFont(g.getFont().deriveFont(32f));
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         try {
             for (int i = 0; i < options.size(); i++) {
