@@ -20,7 +20,8 @@ public final class BasePreview extends ApplicationAdapter {
     private static final Path ART = Path.of("docs/renders/base");
     private static final Path ASSETS = Path.of("display/build/base/assets");
     private static final Path BOARD = Path.of("display/src/main/resources/models/parts/base_yellow.json");
-    private static final String[] OPTIONS = {"B", "C", "D"};
+    private static final List<String> OPTIONS = List.of("B", "C", "D");
+    private static final List<String> BLENDS = List.of("B", "BC1", "BC2", "BC3");
     private static final int[] PALETTE = {
         0xbd790b, 0xde980c, 0xf3b914, 0xffcf30, 0xffe572, 0xbfc6d7, 0xdbe0ed, 0xf3f5fa
     };
@@ -30,6 +31,7 @@ public final class BasePreview extends ApplicationAdapter {
         Files.createDirectories(ASSETS.resolve("models/parts"));
         Files.createDirectories(ASSETS.resolve("textures/parts"));
         for (String id : OPTIONS) export(id);
+        for (String id : BLENDS.subList(1, BLENDS.size())) export(id);
         var config = new Lwjgl3ApplicationConfiguration();
         config.setInitialVisible(false);
         config.disableAudio(true);
@@ -39,11 +41,26 @@ public final class BasePreview extends ApplicationAdapter {
         new Lwjgl3Application(new BasePreview(), config);
     }
 
+    // A 15 × 5 inlay keeps all of B's snap surrounds, edge highlights and side faces intact.
+    private static List<String> drawing(String id) throws IOException {
+        var rows = Files.readAllLines(ART.resolve(id + ".txt"));
+        if (!id.startsWith("BC")) return rows;
+        if (rows.size() != 5) throw new IllegalArgumentException(id);
+        var base = Files.readAllLines(ART.resolve("B.txt"));
+        for (int y = 0; y < rows.size(); y++) {
+            String patch = rows.get(y);
+            if (!patch.matches("[0-4]{15}")) throw new IllegalArgumentException(patch);
+            String row = base.get(y + 2);
+            base.set(y + 2, row.substring(0, 9) + patch + row.substring(24));
+        }
+        return base;
+    }
+
     private static void export(String id) throws IOException {
         Gson gson = new Gson();
         var board = gson.fromJson(Files.readString(BOARD), ModelJson.class);
         board.id = "blank_" + id;
-        var drawing = Files.readAllLines(ART.resolve(id + ".txt"));
+        var drawing = drawing(id);
         var underside = Files.readAllLines(ART.resolve("shell.txt"));
         if (drawing.size() != 11 || underside.size() != 9) throw new IllegalArgumentException(id);
         var top = drawing.subList(0, 9);
@@ -105,8 +122,14 @@ public final class BasePreview extends ApplicationAdapter {
     }
 
     @Override public void create() {
+        sheet(OPTIONS, "comparison.png");
+        sheet(BLENDS, "blends.png");
+        Gdx.app.exit();
+    }
+
+    private static void sheet(List<String> options, String output) {
         var loader = new ModelLoader();
-        var sheet = new BufferedImage(1640, 1080, BufferedImage.TYPE_INT_RGB);
+        var sheet = new BufferedImage(1640, 360 * options.size(), BufferedImage.TYPE_INT_RGB);
         var g = sheet.createGraphics();
         g.setColor(BG);
         g.fillRect(0, 0, sheet.getWidth(), sheet.getHeight());
@@ -114,13 +137,13 @@ public final class BasePreview extends ApplicationAdapter {
         g.setFont(new Font("SansSerif", Font.BOLD, 38));
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         try {
-            for (int i = 0; i < OPTIONS.length; i++) {
-                String id = OPTIONS[i];
+            for (int i = 0; i < options.size(); i++) {
+                String id = options.get(i);
                 var model = loader.model("blank_" + id);
                 var angle = Artwork.capture(model, 21, BG, 29, 104, 100);
                 var top = Artwork.capture(model, 21, BG, 0, 150, 0);
                 int y = 180 + 360*i;
-                g.drawString(id, 40, y+14);
+                g.drawString(id, id.length() == 1 ? 40 : 12, y+14);
                 g.drawImage(angle, 485-angle.getWidth()/2, y-angle.getHeight()/2, null);
                 g.drawImage(top, 1240-top.getWidth()/2, y-top.getHeight()/2, null);
                 var single = new BufferedImage(840, 432, BufferedImage.TYPE_INT_RGB);
@@ -131,12 +154,11 @@ public final class BasePreview extends ApplicationAdapter {
                 frame.dispose();
                 ImageIO.write(single, "png", ART.resolve(id + ".png").toFile());
             }
-            ImageIO.write(sheet, "png", ART.resolve("comparison.png").toFile());
+            ImageIO.write(sheet, "png", ART.resolve(output).toFile());
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);
         } finally {
             g.dispose();
-            Gdx.app.exit();
         }
     }
 }

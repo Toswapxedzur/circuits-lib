@@ -105,3 +105,15 @@ libs='display/build/install/display/lib/*'
 mkdir -p "$out/assets"
 "$JAVA_HOME/bin/javac" -cp "$libs" -d "$out" docs/renders/Artwork.java docs/renders/base/BasePreview.java && "$JAVA_HOME/bin/java" -XstartOnFirstThread -Djava.awt.headless=true -cp "$out:$out/assets:display/src/main/resources:$libs" com.minecart.display.render.engine.BasePreview
 ```
+
+### B with C’s centre texture
+
+[Compare B with the three blends](base/blends.png). The same command above rebuilds all versions.
+Each editable grid replaces only columns 9–23 and rows 2–6 of B’s top, counting from zero.
+The studs, surrounding shading, rims, underside and hardware stay identical to B.
+
+| Detail | Source | Top | Full plastic net |
+| --- | --- | --- | --- |
+| [BC1 · One highlight](base/BC1.png) | [Grid](base/BC1.txt) | [PNG](base/BC1-top.png) | [Net](base/BC1-net.png) |
+| [BC2 · Highlight and shadow](base/BC2.png) | [Grid](base/BC2.txt) | [PNG](base/BC2-top.png) | [Net](base/BC2-net.png) |
+| [BC3 · Denser clusters](base/BC3.png) | [Grid](base/BC3.txt) | [PNG](base/BC3-top.png) | [Net](base/BC3-net.png) |
