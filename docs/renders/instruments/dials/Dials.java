@@ -5,9 +5,11 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
 import java.awt.*;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.*;
-import javax.imageio.ImageIO;
+import javax.imageio.*;
+import javax.imageio.metadata.IIOMetadataNode;
 
 /** Same field of view, physical scale and indicated position on both instruments of each pair. */
 public final class Dials extends ApplicationAdapter {
@@ -66,8 +68,77 @@ public final class Dials extends ApplicationAdapter {
         top.write("top");
     }
 
+    void drawStrip() throws IOException {
+        var sheet=new Sheet(1660,1128);
+        sheet.label("B",52,64,38,GOLD);
+        sheet.label("Short strip",101,62,28,INK);
+        sheet.label("VOLTMETER",452,63,26,TINT[0]);
+        sheet.label("AMMETER",1197,63,26,TINT[1]);
+        sheet.rule(92);
+        var frames=new BufferedImage[9];
+        String[] labels={"Low","Middle","High"};
+        for(int k=0;k<9;k++) {
+            var frame=new Sheet(880,540);
+            if(k%4==0) {
+                sheet.rule(432+k/4*224);
+                sheet.label(labels[k/4],52,554+k/4*224,28,INK);
+            }
+            for(int j=0;j<2;j++) {
+                var model=loader.model("strip"+k+"_"+"VA".charAt(j));
+                int x=536+j*727;
+                if(k==4) {
+                    var view=Artwork.capture(model,20,Sensors.BG,16,155,100,new ComponentEntity(),true);
+                    sheet.place(view,x,262,720,332);
+                }
+                if(k%4==0) {
+                    var plan=Artwork.capture(model,18,Sensors.BG,0,120,0,new ComponentEntity(),true);
+                    sheet.place(plan,x,544+k/4*224,710,200);
+                }
+                var large=Artwork.capture(model,24,Sensors.BG,0,120,0,new ComponentEntity(),true);
+                frame.place(large,440,138+j*264,840,252);
+            }
+            frame.g.dispose();
+            frames[k]=frame.page;
+        }
+        sheet.write("strip");
+        writeLoop(frames);
+    }
+
+    static void writeLoop(BufferedImage[] frames) throws IOException {
+        var writer=ImageIO.getImageWritersByFormatName("gif").next();
+        try(var out=ImageIO.createImageOutputStream(Files.newOutputStream(DIR.resolve("strip.gif")))) {
+            writer.setOutput(out);
+            writer.prepareWriteSequence(null);
+            int[] order={4,5,6,7,8,7,6,5,4,3,2,1,0,1,2,3};
+            for(int i=0;i<order.length;i++) {
+                int k=order[i];
+                var img=frames[k];
+                var type=ImageTypeSpecifier.createFromRenderedImage(img);
+                var meta=writer.getDefaultImageMetadata(type,writer.getDefaultWriteParam());
+                String format=meta.getNativeMetadataFormatName();
+                var root=(IIOMetadataNode)meta.getAsTree(format);
+                var control=(IIOMetadataNode)root.getElementsByTagName("GraphicControlExtension").item(0);
+                control.setAttribute("delayTime",String.valueOf(k==0||k==8?75:k==4?48:15));
+                control.setAttribute("disposalMethod","none");
+                control.setAttribute("transparentColorFlag","FALSE");
+                if(i==0) {
+                    var extensions=new IIOMetadataNode("ApplicationExtensions");
+                    var loop=new IIOMetadataNode("ApplicationExtension");
+                    loop.setAttribute("applicationID","NETSCAPE");
+                    loop.setAttribute("authenticationCode","2.0");
+                    loop.setUserObject(new byte[]{1,0,0});
+                    extensions.appendChild(loop);
+                    root.appendChild(extensions);
+                }
+                meta.setFromTree(format,root);
+                writer.writeToSequence(new IIOImage(img,null,meta),null);
+            }
+            writer.endWriteSequence();
+        } finally {writer.dispose();}
+    }
+
     @Override public void create() {
-        try { drawSheets(); }
+        try { drawSheets(); drawStrip(); }
         catch(IOException ex) {throw new IllegalStateException(ex);}
         Gdx.app.exit();
     }

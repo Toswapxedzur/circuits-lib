@@ -4,7 +4,7 @@ import json,math,sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'sensors'))
 import compose
 from compose import assemble
-import classic,linear,badge
+import classic,linear,badge,strip
 
 WORK=Path('display/build/dials')
 compose.OUT=assemble.ART=WORK/'assets/models/parts'
@@ -45,6 +45,7 @@ def generate():
         assert [(e['from'],e['to']) for e in a['elements']]==[(e['from'],e['to']) for e in b['elements']]
         assert a['quads'][0]['corners']==b['quads'][0]['corners']
         assert any(x['faces']!=y['faces'] for x,y in zip(a['elements'],b['elements']))
+    strip.generate(compose,models)
     sprites={key:rows for rows,key in assemble.SPRITES.items()}
     print(len(models),'meters,',sum(check(m,sprites) for m in models),'surfaces checked at 1:1')
     (WORK/'labels.txt').write_text('\n'.join(labels))
