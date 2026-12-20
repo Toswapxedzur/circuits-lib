@@ -150,3 +150,10 @@ Each palette row lists the plastic shades from dark to light in grid order 0, 1,
 The white band uses separate entries 5–7. The metal studs and sockets keep their original sprites.
 Each colour has a 33 × 9 upright top and a 51 × 26 net for the outer plastic faces.
 The renderer checks the colour names against the project list and preserves the original yellow palette.
+
+## Four material studies per part
+
+[Comparison book](collection/CircuitsLib.pdf) · [Sheets, editable drawings and regeneration instructions](collection/README.md)
+
+The collection covers all 64 models and seven distinct symbols. The 15 rectangular boards
+keep BC3b and show four steel finishes. The T-boards have four separate plastic drawings.
