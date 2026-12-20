@@ -1,0 +1,69 @@
+export type Kind =
+  | 'NONE'
+  | 'CONDUCTOR'
+  | 'RESISTOR'
+  | 'DIODE'
+  | 'CAPACITOR'
+  | 'BATTERY'
+  | 'SOLAR'
+  | 'TRANSISTOR'
+export interface Device {
+  id: string
+  xz: number[]
+  kind: Kind
+  params: number[]
+}
+export interface Reading {
+  current: number
+  voltage: number
+  charge?: number
+}
+export type Readings = Record<string, Reading>
+export interface Part {
+  id: string
+  model: string
+  x: number
+  y: number
+  z: number
+  turn: number
+  // World units, 12 per post, +Y up. turn = right handed positive quarter turns around Y.
+  // control: 0..1 for adjustable parts and switch; params overrides the default physical params.
+  control?: number
+  params?: number[]
+  locked?: boolean
+  rigid?: boolean
+  ejected?: boolean
+  oriented?: boolean
+  pivot?: [number, number]
+  angle?: number
+  // Schematic only: flat x,z terminal coordinates in terminal order.
+  pins?: number[]
+}
+export interface Board {
+  title: string
+  cols: number
+  rows: number
+  mode: '3d' | '2d'
+  sun?: [number, number, number]
+  parts: Part[]
+}
+export type Charges = Record<string, number>
+export interface Frame {
+  readings: Readings
+  ms: number
+  tick: number
+}
+export interface EditorProps {
+  board: Board
+  change: (next: Board, group?: string) => void
+  selected: string | null
+  select: (id: string | null) => void
+  tool: string
+  setTool: (id: string) => void
+  readings: Readings
+  running: boolean
+  turn: number
+  terminal: number
+  notice: (message: string) => void
+  resetView: number
+}

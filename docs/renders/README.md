@@ -17,3 +17,16 @@ matches, pixel for pixel.
 
 Note: the press switch **is** now an engine part (`press`) — the engine gained an oriented-`Quad` primitive for
 its angled leaf-spring plates, so this box-only limitation no longer applies.
+
+## Web editor
+
+These PNGs preserve Chrome captures from the [production web editor](../../web/README.md). Build with `npm run build` in `web/` and run `./gradlew :server:runWeb` from the root. The generators are [the editor](../../web/src/main.tsx), [the renderer](../../web/src/render/index.ts), [the schematic](../../web/src/flat/index.tsx) and [the asset baker](../../web/scripts/assets.mjs). Use 1200 × 832 CSS pixels at 1× for desktop and 390 × 844 at 1× for phone. Capture the viewport. Simulation time and moving parts vary.
+
+| File | State |
+| --- | --- |
+| [web-board.png](web-board.png) | Open Light & motion with the default camera. |
+| [web-parts.png](web-parts.png) | Open Parts and select Battery. |
+| [web-hand.png](web-hand.png) and [web-phone.png](web-phone.png) | Add Battery on the right, Wire on the left, Switch on the left and Resistor on the right. |
+| [web-battery.png](web-battery.png) | Pause, select the holder, choose Eject cell and capture during flight. |
+| [web-2d-mobile.png](web-2d-mobile.png) | Open Parallel lights. |
+| [web-2d.png](web-2d.png) | In Parallel lights, set Resistor motion to Pivot, drag its centre down and left and close the inspector. |

@@ -1,0 +1,9 @@
+{
+  "name": "CircuitsLib",
+  "short_name": "CircuitsLib",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#1c202a",
+  "theme_color": "#1c202a",
+  "icons": [{ "src": "/circuit.svg", "type": "image/svg+xml", "sizes": "any" }]
+}

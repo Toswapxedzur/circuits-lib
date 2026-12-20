@@ -1,0 +1,183 @@
+import { Simulation } from 'eecircuit-engine'
+import type { Charges, Device, Readings } from '../types'
+
+const dt = 0.05
+const number = (value: number) => {
+  if (!Number.isFinite(value)) throw Error('Invalid electrical parameter')
+  return value.toPrecision(12)
+}
+
+// Match PhysicalCircuitBuilder: coincident studs conduct vertically, and all pins
+// of a wire (including a tee) share one net. Keep a separate set for grounding.
+class Nets {
+  private parent = new Map<string, string>()
+  root(name: string): string {
+    let r = name
+    while (this.parent.has(r)) r = this.parent.get(r)!
+    while (r !== name) {
+      const next = this.parent.get(name)!
+      this.parent.set(name, r)
+      name = next
+    }
+    return r
+  }
+  join(a: string, b: string) {
+    const left = this.root(a),
+      right = this.root(b)
+    if (left !== right) this.parent.set(right, left)
+  }
+}
+
+export function compile(devices: Device[]) {
+  const wires = new Nets(),
+    islands = new Nets()
+  const pins = devices.map((d) => {
+    const keys: string[] = []
+    for (let j = 0; j + 1 < d.xz.length; j += 2) {
+      keys.push(Math.round(d.xz[j] / 2) + ',' + Math.round(d.xz[j + 1] / 2))
+    }
+    if (d.kind === 'CONDUCTOR') for (const k of keys) wires.join(keys[0], k)
+    return keys
+  })
+  const branches = devices.flatMap((device, i) => {
+    const { kind } = device
+    if (kind === 'NONE' || kind === 'CONDUCTOR') return []
+    const keys = pins[i].map((k) => wires.root(k))
+    if (keys.length < (kind === 'TRANSISTOR' ? 3 : 2)) throw Error('Device is missing a terminal')
+    if (keys[0] === keys[1] && kind !== 'TRANSISTOR') return []
+    for (const k of keys) islands.join(keys[0], k)
+    return [{ keys, device, i }]
+  })
+  const names = new Map<string, string>()
+  const node = (key: string) => {
+    if (islands.root(key) === key) return '0'
+    if (!names.has(key)) names.set(key, 'n' + names.size)
+    return names.get(key)!
+  }
+  const lines = ['CircuitsLib physical board']
+  const caps: { index: number; id: string; c: number; prefix: string }[] = []
+  const outputs = branches.map(({ keys, device, i }) => {
+    let [a, b, base] = keys.map(node)
+    const [value, resistance] = device.params
+    const m = 'm' + i,
+      k = 'k' + i
+    let end = m
+    const series = (from: string, r: number) => {
+      if (r < 1e-6) return from
+      lines.push(`r${i} ${from} ${m} ${number(r)}`)
+      return m
+    }
+    // All SPICE identifiers are generated here. No user text enters the deck.
+    switch (device.kind) {
+      case 'RESISTOR':
+        end = series(a, value)
+        break
+      case 'BATTERY':
+        lines.push(`v${i} ${a} ${k} dc ${number(value)}`)
+        end = series(k, resistance)
+        break
+      case 'CAPACITOR': {
+        const prefix = `c${i} ${a} ${k} ${number(value)} ic=`
+        caps.push({ index: lines.length, id: device.id, c: value, prefix })
+        lines.push(prefix + '0')
+        end = series(k, resistance)
+        break
+      }
+      case 'DIODE': {
+        const f = number(value),
+          r = number(resistance)
+        lines.push(`r${i} ${a} ${m} r='${f}+(${r}-${f})*(1-tanh(v(${a},${m})*1000))/2'`)
+        break
+      }
+      case 'SOLAR':
+        lines.push(
+          `r${i} ${a} ${m} 1`,
+          `i${i} ${k} ${m} dc ${number(0.1 * value)}`,
+          `d${i} ${m} ${k} dmod${i}`,
+          `.model dmod${i} d(is=1e-9 n=6)`,
+          `rsh${i} ${m} ${k} 1000`,
+        )
+        end = k
+        break
+      case 'TRANSISTOR':
+        // Desktop BJT has a 1-ohm emitter leg and an ideal base ammeter.
+        lines.push(`vb${i} ${k} ${base} dc 0`, `re${i} ${k} ${b} 1`, `f${i} ${k} ${m} vb${i} 100`)
+        b = a
+        a = k
+        break
+    }
+    lines.push(`vm${i} ${end} ${b} dc 0`)
+    return { a, b, i, k, device }
+  })
+  lines.push(
+    '.options rshunt=1e12 reltol=1e-6 abstol=1e-12 vntol=1e-9 chgtol=1e-16',
+    '.tran 0.001 0.05 uic',
+    '.end',
+  )
+  return {
+    netlist(charges: Charges) {
+      if (!outputs.length) return ''
+      for (const { index, id, c, prefix } of caps) lines[index] = prefix + number((charges[id] ?? 0) / c)
+      return lines.join('\n')
+    },
+    read(values: Map<string, number>) {
+      const get = (name: string) => {
+        const x = values.get(name)
+        if (x === undefined || !Number.isFinite(x)) throw Error('Missing or invalid result for ' + name)
+        return x
+      }
+      if (Math.abs(get('time') - dt) > dt * 1e-6) throw Error('Simulation stopped before the end of a tick')
+      const v = (n: string) => (n === '0' ? 0 : get('v(' + n + ')'))
+      const readings: Readings = Object.create(null)
+      for (const { a, b, i, k, device } of outputs) {
+        const row = (readings[device.id] = { current: get('i(vm' + i + ')'), voltage: v(a) - v(b) })
+        if (device.kind === 'CAPACITOR') {
+          const charge = device.params[0] * (v(a) - v(k))
+          if (!Number.isFinite(charge) || Math.abs(charge) > 1e12)
+            throw Error('Charge exceeds the supported range')
+          readings[device.id].charge = charge
+        }
+        if (!Number.isFinite(row.voltage)) throw Error('Invalid voltage')
+      }
+      return readings
+    },
+  }
+}
+
+export async function createSolver() {
+  const engine = new Simulation()
+  await engine.start()
+  let plan = compile([])
+  return {
+    info: engine.getInitInfo().match(/ngspice-[\d.]+/)?.[0] ?? 'ngspice',
+    configure(devices: Device[]) {
+      plan = compile(devices)
+    },
+    async solve(charges: Charges): Promise<Readings> {
+      const netlist = plan.netlist(charges)
+      if (!netlist) return {}
+      engine.setNetList(netlist)
+      // On an aborted run ngspice may leave the previous raw file in memory,
+      // or produce no file and never resolve runSim. Check both paths.
+      const pending = engine.runSim()
+      const check = () => {
+        if (engine.getError().some((line) => /aborted|^error|no writable vector/i.test(line)))
+          throw Error('ngspice could not solve this circuit. Check sources and connections.')
+      }
+      const result = await new Promise<Awaited<typeof pending>>((resolve, reject) => {
+        const watch = setInterval(() => {
+          try {
+            check()
+          } catch (error) {
+            clearInterval(watch)
+            reject(error)
+          }
+        }, 250)
+        pending.then(resolve, reject).finally(() => clearInterval(watch))
+      })
+      check()
+      if (result.dataType !== 'real' || !result.numPoints) throw Error('Could not solve this circuit')
+      return plan.read(new Map(result.data.map((vec) => [vec.name.toLowerCase(), vec.values.at(-1)!])))
+    },
+  }
+}

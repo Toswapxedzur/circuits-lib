@@ -1,0 +1,125 @@
+// Node 22+. Run from web/ against a local :server:runWeb instance.
+import assert from 'node:assert/strict'
+import { on, once } from 'node:events'
+import { demo, devices } from '../src/board'
+import { flatDemo } from '../src/flat/circuit'
+import { createSolver } from '../src/sim/spice'
+import type { Board, Charges, Readings } from '../src/types'
+
+type Component = [model: string, params?: number[], pins?: number[]]
+function schematic(title: string, components: Component[]): Board {
+  const parts = components.map(([model, params, pins = [0, 0, 12, 0]], i) => ({
+    id: 'p' + i,
+    model,
+    x: 0,
+    y: 0,
+    z: 0,
+    turn: 0,
+    pins,
+    params,
+  }))
+  return { title, cols: 20, rows: 20, mode: '2d', parts }
+}
+
+const cases: [Board, number][] = [
+  [demo(), 1],
+  [flatDemo(), 1],
+  [
+    schematic('BJT', [
+      ['battery'],
+      ['resistor', [10000], [0, 0, 24, 0]],
+      ['transistor_npn', [], [0, 0, 12, 0, 24, 0]],
+    ]),
+    1,
+  ],
+  [
+    schematic('Solar', [
+      ['solar_panel', [0.5]],
+      ['resistor', [10]],
+    ]),
+    1,
+  ],
+  [
+    schematic('RC', [
+      ['battery', [12, 0.01]],
+      ['capacitor_big', [1, 1]],
+    ]),
+    100,
+  ],
+]
+
+const wasm = await createSolver()
+const socket = new WebSocket(process.argv[2] ?? 'ws://127.0.0.1:4876/ws')
+const closed = new AbortController()
+socket.onclose = socket.onerror = () => closed.abort()
+const signal = AbortSignal.any([closed.signal, AbortSignal.timeout(60000)])
+const messages = on(socket, 'message', { signal })
+
+async function receive(type: string, revision: number, tick: number) {
+  const { value } = await messages.next()
+  const msg = JSON.parse(value![0].data)
+  if (msg.type === 'error') throw Error(msg.message)
+  assert.equal(msg.type, type)
+  assert.equal(msg.revision, revision)
+  assert.equal(msg.tick, tick)
+  return msg
+}
+
+try {
+  await once(socket, 'open', { signal })
+  let revision = -1
+  for (const [board, count] of cases) {
+    const plan = devices(board)
+    wasm.configure(plan)
+    const charges: Charges = {}
+    socket.send(
+      JSON.stringify({
+        type: revision < 0 ? 'open' : 'edit',
+        shared: false,
+        running: false,
+        board,
+        devices: plan,
+        charges,
+        revision: revision < 0 ? undefined : revision,
+      }),
+    )
+    await receive('state', ++revision, 0)
+    let maxError = 0
+    for (let tick = 1; tick <= count; tick++) {
+      if (tick === 51) {
+        // A live board edit should preserve the capacitor's solved charge and elapsed ticks.
+        socket.send(
+          JSON.stringify({
+            type: 'edit',
+            revision,
+            running: false,
+            board: { ...board, title: 'RC edited' },
+            devices: plan,
+          }),
+        )
+        await receive('state', ++revision, tick - 1)
+      }
+      const local = await wasm.solve(charges)
+      socket.send(JSON.stringify({ type: 'step', revision }))
+      await receive('state', ++revision, tick)
+      const remote: Readings = (await receive('frame', revision, tick)).readings
+      assert.deepEqual(Object.keys(local).sort(), Object.keys(remote).sort())
+      for (const [id, reading] of Object.entries(local)) {
+        if (reading.charge !== undefined) charges[id] = reading.charge
+        for (const key of ['current', 'voltage', 'charge'] as const) {
+          const a = reading[key],
+            b = remote[id][key]
+          if (a === undefined && b === undefined) continue
+          assert.ok(
+            a !== undefined && b !== undefined && Math.abs(a - b) < 1e-5,
+            `${board.title} tick ${tick} ${id} ${key} WASM ${a}, Java ${b}`,
+          )
+          maxError = Math.max(maxError, Math.abs(a - b))
+        }
+      }
+    }
+    console.log(board.title, { ticks: count, maxError })
+  }
+} finally {
+  socket.close()
+}

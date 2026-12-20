@@ -30,6 +30,12 @@ public class ServerCircuit extends Circuit {
     private static final double CURRENT_SYNC_EPSILON = 1e-12;
 
     protected boolean dirty;
+    private boolean lastSolveFailed;
+
+    /** True if the latest electrical solve fell back to zeroed readings. False before the first tick. */
+    public boolean lastSolveFailed() {
+        return lastSolveFailed;
+    }
 
     /** Edges that transitioned into overpowered this tick; drained by {@link ServerWorld} after {@link #tick()}. */
     protected final List<CircuitEdge> overpoweredThisTick = new ArrayList<>();
@@ -135,9 +141,9 @@ public class ServerCircuit extends Circuit {
         Map<CircuitEdge, Double> previousCurrents = snapshotCurrents();
         // ngspice is the sole electrical solver. Any non-OK result (a real solve failure, an element
         // ngspice can't model, or libngspice missing) is a failure: zero the circuit, don't mask it.
-        boolean solved = SpiceSolver.solve(nodes, edges, components, tickRateOrDefault())
-                == SpiceSolver.Result.OK;
-        if (!solved) {
+        lastSolveFailed = SpiceSolver.solve(nodes, edges, components, tickRateOrDefault())
+                != SpiceSolver.Result.OK;
+        if (lastSolveFailed) {
             log.warn("electrical solve failed for circuit {}; resetting {} nodes and {} edges to zero",
                     getId(), nodes.size(), edges.size());
             resetElectricalVariablesToZero();

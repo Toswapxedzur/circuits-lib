@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><title>CircuitsLib verification</title
+  ><style>
+    body {
+      font: 16px system-ui;
+      background: #eef3fa;
+      color: #253750;
+    }
+    canvas {
+      display: block;
+    }
+    pre {
+      white-space: pre-wrap;
+    }
+  </style>
+  <pre>Starting worker…</pre>
+  <script type="module">
+    if (location.search === '?render') import('./scripts/render.ts')
+    else import('./scripts/benchmark.ts')
+  </script>
+</html>

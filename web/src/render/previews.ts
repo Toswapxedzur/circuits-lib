@@ -1,0 +1,145 @@
+import * as T from 'three'
+import type { Part } from '../types'
+import { animate, bind, type Models } from './models'
+import { vertex, preview } from './shader'
+
+const axis = new T.Vector3(0, 1, 0)
+const origin = new T.Matrix4()
+const size = 256
+
+// Ghost and inventory cards use the actual scene geometry, sharing the atlas
+// and WebGL context. No canvas resizing or visible camera changes for readback.
+export class Previews {
+  private cache = new Map<string, string>()
+  private target = new T.WebGLRenderTarget(size, size)
+  private scene = new T.Scene()
+  private cards = new T.Scene()
+  private name = ''
+  private tint = new T.Vector4()
+  private material: T.ShaderMaterial
+  private depth: T.ShaderMaterial
+  private card: T.ShaderMaterial
+  private position = new T.Vector3()
+  private rotation = new T.Quaternion()
+
+  constructor(
+    private gl: T.WebGLRenderer,
+    private models: Models,
+    atlas: T.Texture,
+    octant: { value: number },
+  ) {
+    const uniforms = { atlas: { value: atlas }, octant, tint: { value: this.tint } }
+    const spec = { vertexShader: vertex, fragmentShader: preview, uniforms }
+    this.material = new T.ShaderMaterial({ ...spec, transparent: true, depthWrite: false })
+    this.depth = new T.ShaderMaterial({ ...spec, colorWrite: false })
+    this.card = new T.ShaderMaterial({
+      ...spec,
+      uniforms: {
+        ...uniforms,
+        octant: { value: 0 },
+        tint: { value: new T.Vector4(1, 1, 1, 1) },
+      },
+      transparent: true,
+    })
+  }
+
+  private populate(scene: T.Scene, part: Part, material: T.Material) {
+    scene.clear()
+    const add = (name: string, pose: T.Matrix4) => {
+      const model = this.models.get(name)!
+      for (const g of [model.solid, model.glass])
+        if (g) {
+          const mesh = new T.Mesh(g, material)
+          mesh.matrixAutoUpdate = false
+          mesh.matrix.copy(pose)
+          mesh.renderOrder = g === model.glass ? 1 : 0
+          scene.add(mesh)
+        }
+    }
+    add(part.model, origin)
+    for (const binding of this.models.get(part.model)!.movables) {
+      add(binding.part, bind(new T.Matrix4(), origin, binding, animate(0, part, undefined, 0)))
+    }
+  }
+
+  ghost(camera: T.Camera, p: Part | null, valid: boolean, dt: number) {
+    if (!p || !this.models.has(p.model)) {
+      this.name = ''
+      return
+    }
+    const k = p.model === this.name ? Math.min(1, dt * 12) : 1
+    if (p.model !== this.name || p.control !== this.scene.userData.control) {
+      this.populate(this.scene, p, this.material)
+      this.name = p.model
+      this.scene.userData.control = p.control
+    }
+    this.scene.position.lerp(this.position.set(p.x, p.y, p.z), k)
+    this.scene.quaternion.slerp(this.rotation.setFromAxisAngle(axis, (p.turn * Math.PI) / 2), k)
+    this.tint.set(1, valid ? 1 : 0.45, valid ? 1 : 0.4, 0.5)
+    // Preserve the scene depth, then blend just the preview's nearest skin.
+    this.scene.overrideMaterial = this.depth
+    this.gl.render(this.scene, camera)
+    this.scene.overrideMaterial = null
+    this.gl.render(this.scene, camera)
+  }
+
+  thumbnail(model: string, vertical = false) {
+    const key = (vertical ? 'v' : 'h') + model
+    if (this.cache.has(key)) return this.cache.get(key)!
+    if (!this.models.has(model)) return ''
+    const scene = this.cards
+    this.populate(scene, { id: '', model, x: 0, y: 0, z: 0, turn: 0 }, this.card)
+    // DeckHud convention: long X points up, top +Y faces the viewer, Z right.
+    const cam = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 500)
+    cam.up.set(...((vertical ? [1, 0, 0] : [0, 1, 0]) as [number, number, number]))
+    cam.position
+      .set(...((vertical ? [0.268, 1, 0] : [0.29, 1, 0.66]) as [number, number, number]))
+      .normalize()
+      .multiplyScalar(200)
+    cam.lookAt(0, 0, 0)
+    cam.updateMatrixWorld()
+    const box = new T.Box3().setFromObject(scene, true).applyMatrix4(cam.matrixWorldInverse)
+    const center = box.getCenter(new T.Vector3())
+    const half = Math.max(box.max.x - center.x, box.max.y - center.y) * 1.04
+    cam.left = center.x - half
+    cam.right = center.x + half
+    cam.top = center.y + half
+    cam.bottom = center.y - half
+    cam.updateProjectionMatrix()
+    const clear = this.gl.getClearColor(new T.Color())
+    const alpha = this.gl.getClearAlpha()
+    const pixels = new Uint8Array(size * size * 4)
+    this.gl.setRenderTarget(this.target)
+    this.gl.setClearColor(0, 0)
+    this.gl.clear()
+    this.gl.render(scene, cam)
+    this.gl.readRenderTargetPixels(this.target, 0, 0, size, size, pixels)
+    this.gl.setRenderTarget(null)
+    this.gl.setClearColor(clear, alpha)
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = size
+    const ctx = canvas.getContext('2d')!
+    const image = ctx.createImageData(size, size)
+    // WebGL readback is bottom-first and alpha-premultiplied after blending.
+    for (let y = 0; y < size; y++)
+      for (let x = 0; x < size; x++) {
+        const i = ((size - 1 - y) * size + x) * 4,
+          j = (y * size + x) * 4
+        if (!pixels[i + 3]) continue
+        for (let c = 0; c < 3; c++) image.data[j + c] = (pixels[i + c] * 255) / pixels[i + 3]
+        image.data[j + 3] = pixels[i + 3]
+      }
+    ctx.putImageData(image, 0, 0)
+    const url = canvas.toDataURL()
+    this.cache.set(key, url)
+    return url
+  }
+
+  dispose() {
+    this.cache.clear()
+    this.material.dispose()
+    this.card.dispose()
+    this.depth.dispose()
+    this.target.dispose()
+  }
+}

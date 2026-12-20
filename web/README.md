@@ -1,0 +1,52 @@
+# CircuitsLib web editor
+
+Open the [editor on Mini2](http://127.0.0.1:4876/) in a recent browser with WebGL 2 and WebAssembly. Click the green switch on **Light & motion**. Inspect the red battery holder and eject a cell. Pause the electrical simulation to see the loose cell keep moving. Open **Worlds** at the top left for **Parallel lights**, the schematic example.
+
+![Snap editor](../docs/renders/web-board.png)
+
+## Run from source
+
+Use Node 22.12 or newer to build. The Java server uses JDK 21. From the repository root run
+
+```sh
+(cd web && npm ci && npm run build && npm test)
+./gradlew --max-workers=3 build
+./gradlew --max-workers=3 :server:runWeb
+```
+
+The standalone Java service listens on 127.0.0.1 port 4876 by default. It serves the contents of `web/dist` and accepts WebSocket connections at `/ws`. For development, run `npm run dev` in `web/` and open [Vite](http://127.0.0.1:4875/). Vite proxies server simulations to the Java service. The desktop launch tasks remain independent.
+
+Local simulation also works with just the production files hosted at the root of a secure origin or localhost. Use `npm run preview` after building to try it on port 4877. Opening the HTML directly as a file will not work. There are no external font, mesh or solver requests.
+
+## Choose where to simulate
+
+| Mode | Execution | Storage and sharing |
+| --- | --- | --- |
+| Local | ngspice 45.2 in a WebAssembly worker | The browser stores this world on this origin. Wait for **Ready for offline use** in Simulation before disconnecting. |
+| Server | Native ngspice in Java | A private room permits one connected client. The browser keeps the room key and a local snapshot. |
+| Shared | Native ngspice in Java | Everyone with the link can edit and control playback. Open the invite and choose **Join**. |
+
+Switching creates a copy with the same elapsed time and capacitor charge. Previous copies remain in Worlds. The physical editor runs in the browser in all modes. Shared rooms exchange committed edits. Concurrent edits use server revisions. A disconnected client can work on a local copy. Look for a recovered world if an unacknowledged board edit was interrupted. Only connected rooms run. See [server configuration and access limits](SERVER.md) before using a non-loopback network. Localhost links work on the same machine only.
+
+The first offline cache contains about 24 MB of raw files, including the embedded ngspice worker and Bullet. Updates activate after previous tabs close. Browser data and caches may be cleared or evicted. Export worlds you want to keep. Web JSON stores board, configuration, charge, elapsed steps and run state, excluding room credentials. The 3D importer also reads desktop physical placement arrays. That format retains only models and matrices. Import infers dimensions starting at 8 by 8 and restores default settings. Desktop binary saves are separate.
+
+## Controls
+
+| Action | Mouse, touch or keyboard |
+| --- | --- |
+| Build a hand | **E** opens Parts. Select a model, then add left or right with **[** or **]**, or replace with **Enter**. Double-click to add on the right. Delete removes the held part while Parts is open. |
+| Place | Select a card or use the arrow keys. Use **R** to rotate and **[** or **]** to change the anchored terminal. Click or tap a post. **Escape** returns to the cursor. |
+| Edit | Select a part to edit values and locks. Drag to move. Use **R** to rotate and Delete to remove. Use Command or Control with **Z** for undo and add Shift for redo. Stacked parts need support. |
+| Navigate | Drag empty space to orbit or pan the schematic. Shift-drag pans in 3D. Scroll or pinch to zoom. **F** fits. The cube menu offers top view, lighting and mouse capture for WASD flight. |
+| Simulate | Space toggles playback with board focus. Pause to step by 50 ms. Reset clears time and stored charge. Drag a dial or slider, click a switch or hold a push button. Alt-drag moves a control by its body. |
+| Wire a schematic | Drag from a terminal or use Wire. Hold Shift for a diagonal. Use Junction for an explicit tap. Alt-drag to detach. Set Motion in the inspector or switch a wire between rigid and flexible. |
+
+The editor uses the registered 21-part catalog. Speaker and IC are place-only, and the PNP uses the desktop NPN approximation. The [planar solver](PHYSICS2D.md) supports continuous poses and the four lock modes. [Bullet physics](PHYSICS3D.md) runs on a separate 60 Hz clock. Each browser simulates its own loose cell. Reloading an ejected holder launches it again.
+
+## Verification
+
+- `npm test` exercises placement, JSON and desktop import, electrical results, worker and room recovery, mesh packing, light selection, Bullet and Java planar fixtures.
+- With the Java service running, `npm run parity` compares both ngspice backends using the snap and schematic examples, transistor, solar panel and an edited RC circuit over 100 steps. It creates a private test room. A separate test server can use `CIRCUITSLIB_ROOMS` to isolate its files.
+- In development, open [the worker benchmark](http://127.0.0.1:4875/benchmark.html) and [the renderer benchmark](http://127.0.0.1:4875/benchmark.html?render). The latter times 120 animation frame intervals after 30 warmup frames. Its mixed grids use synthetic readings to exercise lights, motors and shadows separately from solving. WebGL draws are instanced. Above 16 sources, each spatial cell retains up to 32 local lights.
+- On Mini2 in Chrome the 17-part example took 7.2 ms median and 8.8 ms at the 95th percentile per warmed worker round trip. A 1920 × 1080 canvas averaged about 60 frames/s for the example and for grids of 100, 1,000 and 10,000 parts in the rendering benchmark. The 20 Hz electrical target depends on circuit topology. A native cold solve with 1,001 devices took about 665 ms.
+- [Reference captures and reproduction steps](../docs/renders/README.md) cover the drawer, fan, mobile layouts and both physics paths.

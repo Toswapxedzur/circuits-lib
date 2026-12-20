@@ -1,0 +1,182 @@
+import * as T from 'three'
+import type { Board, Part, Readings } from '../types'
+import { Instances } from './instances'
+import { Lights } from './lights'
+import { loadAssets } from './models'
+import { Previews } from './previews'
+import { vertex, fragment } from './shader'
+import { BoardPhysics, loadBullet } from './physics'
+
+export interface Renderer {
+  camera: T.PerspectiveCamera
+  draw(
+    board: Board,
+    readings: Readings,
+    ghost: Part | null,
+    valid: boolean,
+    selected: string | null,
+    dt: number,
+    running?: boolean,
+  ): void
+  pick(ndc: T.Vector2): { id: string; point: T.Vector3; channel?: string } | null
+  thumbnail(model: string, vertical?: boolean): string
+  setOptions(options: { shadows?: boolean }): void
+  stats: { drawCalls: number; triangles: number; lights: number; shadowPasses: number; entities: number }
+  dispose(): void
+}
+
+const defaultSun: [number, number, number] = [0.5, 0.7071, 0.5]
+
+export function fitShadow(cam: T.OrthographicCamera, bounds: T.Box3, sun: T.Vector3) {
+  const center = bounds.getCenter(new T.Vector3())
+  cam.position.copy(center).addScaledVector(sun, bounds.getSize(new T.Vector3()).length() + 10)
+  cam.up.set(0, 1, 0)
+  if (Math.abs(sun.y) > 0.99) cam.up.set(0, 0, 1)
+  cam.lookAt(center)
+  cam.updateMatrixWorld()
+  const { min, max } = bounds.clone().applyMatrix4(cam.matrixWorldInverse)
+  cam.left = min.x
+  cam.right = max.x
+  cam.bottom = min.y
+  cam.top = max.y
+  cam.near = -max.z - 1
+  cam.far = -min.z + 1
+  cam.updateProjectionMatrix()
+  return new T.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
+}
+
+export async function createRenderer(canvas: HTMLCanvasElement): Promise<Renderer> {
+  const [{ models, atlas }, bullet] = await Promise.all([loadAssets(), loadBullet()])
+  const gl = new T.WebGLRenderer({ canvas, antialias: true, alpha: false })
+  const physics = new BoardPhysics(bullet)
+  gl.autoClear = false
+  gl.info.autoReset = false
+  const camera = new T.PerspectiveCamera(55, 1, 0.1, 10000)
+  const ray = new T.Raycaster()
+  const stats = { drawCalls: 0, triangles: 0, lights: 0, shadowPasses: 0, entities: 0 }
+  const lights = new Lights()
+  const sun = new T.Vector3()
+  const octant = { value: 0 }
+  const shadowCam = new T.OrthographicCamera()
+  shadowCam.layers.set(1)
+  const depth = new T.MeshBasicMaterial({ colorWrite: false })
+  const resolution = 2048
+  const target = new T.WebGLRenderTarget(resolution, resolution, {
+    depthTexture: new T.DepthTexture(resolution, resolution, T.UnsignedIntType),
+  })
+  let shadowDirty = true
+  const uniforms = {
+    atlas: { value: atlas },
+    octant,
+    sun: { value: sun },
+    shadows: { value: true },
+    shadowDepth: { value: null as T.DepthTexture | null },
+    sunProjection: { value: new T.Matrix4() },
+    lightCount: lights.count,
+    posRange: lights.posRange,
+    lightColor: lights.color,
+    grid: lights.grid,
+    cellSize: lights.cellSize,
+  }
+  function material(transparent = false, opacity = 1) {
+    return new T.ShaderMaterial({
+      vertexShader: vertex,
+      fragmentShader: fragment,
+      uniforms: { ...uniforms, opacity: { value: opacity } },
+      transparent,
+      depthWrite: !transparent,
+    })
+  }
+  const solid = material(),
+    glass = material(true),
+    plate = material(true, 0.55)
+  const instances = new Instances(models, solid, glass, plate)
+  const previews = new Previews(gl, models, atlas, octant)
+  let lastBoard: Board | undefined
+  let lastReadings: Readings | undefined
+  const restored = () => {
+    shadowDirty = true
+  }
+  canvas.addEventListener('webglcontextrestored', restored)
+  const direction = new T.Vector3()
+
+  return {
+    camera,
+    stats,
+    thumbnail: (model, vertical) => previews.thumbnail(model, vertical),
+    setOptions({ shadows }) {
+      if (shadows !== undefined) uniforms.shadows.value = shadows
+    },
+    draw(board, readings, ghost, valid, selected, dt, running = true) {
+      const w = Math.max(1, canvas.clientWidth),
+        h = Math.max(1, canvas.clientHeight)
+      const ratio = Math.min(2, window.devicePixelRatio || 1)
+      if (canvas.width !== Math.floor(w * ratio) || canvas.height !== Math.floor(h * ratio)) {
+        gl.setDrawingBufferSize(w, h, ratio)
+      }
+      if (camera.aspect !== w / h) {
+        camera.aspect = w / h
+        camera.updateProjectionMatrix()
+      }
+      gl.info.reset()
+      if (board !== lastBoard || readings !== lastReadings) {
+        lights.update(board, readings)
+        lastBoard = board
+        lastReadings = readings
+      }
+      direction.fromArray(board.sun ?? defaultSun)
+      if (!direction.lengthSq()) direction.fromArray(defaultSun)
+      direction.normalize()
+      if (!direction.equals(sun)) {
+        sun.copy(direction)
+        octant.value = (sun.x < 0 ? 1 : 0) + (sun.z < 0 ? 2 : 0)
+        shadowDirty = true
+      }
+      dt = T.MathUtils.clamp(dt, 0, 0.1)
+      physics.update(board, dt)
+      stats.entities = physics.poses.size
+      if (instances.update(board, readings, selected, dt, running, physics.poses)) shadowDirty = true
+      // Moving the eye and interacting with a preview never invalidate a
+      // directional shadow. Only the light and real scene can change it.
+      if (uniforms.shadows.value && shadowDirty) {
+        uniforms.sunProjection.value = fitShadow(shadowCam, instances.bounds, sun)
+        instances.scene.overrideMaterial = depth
+        gl.setRenderTarget(target)
+        gl.clear()
+        gl.render(instances.scene, shadowCam)
+        gl.setRenderTarget(null)
+        instances.scene.overrideMaterial = null
+        uniforms.shadowDepth.value = target.depthTexture
+        shadowDirty = false
+        stats.shadowPasses++
+      }
+      // WebGLBackground converts clear colors to linear RGB while rendering
+      // offscreen. Restore the display color after returning to the canvas.
+      gl.setClearColor(0x1c202a)
+      gl.clear()
+      gl.render(instances.scene, camera)
+      previews.ghost(camera, ghost, valid, dt)
+      stats.drawCalls = gl.info.render.calls
+      stats.triangles = gl.info.render.triangles
+      stats.lights = lights.count.value
+    },
+    pick(ndc) {
+      camera.updateMatrixWorld()
+      ray.setFromCamera(ndc, camera)
+      return instances.pick(ray)
+    },
+    dispose() {
+      canvas.removeEventListener('webglcontextrestored', restored)
+      physics.dispose()
+      instances.dispose()
+      previews.dispose()
+      for (const model of models.values()) {
+        model.solid?.dispose()
+        model.glass?.dispose()
+      }
+      for (const resource of [solid, glass, plate, depth, atlas, target, lights.grid.value])
+        resource.dispose()
+      gl.dispose()
+    },
+  }
+}

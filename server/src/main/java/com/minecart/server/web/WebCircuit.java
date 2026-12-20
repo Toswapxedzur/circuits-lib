@@ -1,0 +1,257 @@
+package com.minecart.server.web;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.minecart.elements.edge.Capacitor;
+import com.minecart.logic.CircuitEdge;
+import com.minecart.logic.PhysicalCircuitBuilder;
+import com.minecart.logic.PhysicalCircuitBuilder.Kind;
+import com.minecart.logic.ServerCircuit;
+import com.minecart.logic.ServerLevel;
+import com.minecart.logic.ServerWorld;
+import com.minecart.spice.NgSpice;
+
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/** The wire boundary. Only bounded coordinates, numbers and core kinds reach PhysicalCircuitBuilder. */
+final class WebCircuit {
+    private static final Pattern ID = Pattern.compile("[a-zA-Z0-9_-]{1,64}");
+    private static final Set<String> PART_KEYS = Set.of("id", "model", "x", "y", "z", "turn",
+            "control", "rigid", "locked", "oriented", "pivot", "angle", "ejected", "pins", "params");
+    private static final Set<String> BOARD_KEYS = Set.of("title", "cols", "rows", "mode", "parts", "sun");
+    private static final Set<String> RESERVED_IDS = Set.of("__proto__", "constructor", "toString", "valueOf",
+            "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toLocaleString", "__defineGetter__",
+            "__defineSetter__", "__lookupGetter__", "__lookupSetter__");
+    private record Model(String model, String electrical, double[] pins) {}
+    private static final Map<String, Model> CATALOG = catalog();
+
+    private static Map<String, Model> catalog() {
+        Map<String, Model> models = new HashMap<>();
+        try (var reader = new InputStreamReader(WebCircuit.class.getResourceAsStream("metadata.json"),
+                StandardCharsets.UTF_8)) {
+            for (Model model : new Gson().fromJson(reader, Model[].class)) models.put(model.model, model);
+        } catch (IOException e) {
+            throw new ExceptionInInitializerError(e);
+        }
+        models.put("junction", new Model("junction", "NONE", new double[2]));
+        return Map.copyOf(models);
+    }
+
+    private static final double COORD_LIMIT = 1_000_000;
+    private final ServerLevel level = new ServerLevel();
+    private final ServerWorld world = level.createWorld();
+    private final Map<String, CircuitEdge> edges = new LinkedHashMap<>();
+    final JsonObject board;
+    final JsonArray devices;
+
+    WebCircuit(JsonObject input, Map<String, Double> charges, int maxParts) {
+        board = input.getAsJsonObject("board");
+        devices = input.getAsJsonArray("devices");
+        String title = string(board, "title");
+        require(BOARD_KEYS.containsAll(board.keySet()) && !title.isBlank() && title.length() <= 256);
+        String mode = string(board, "mode");
+        require(Set.of("2d", "3d").contains(mode));
+        require(integer(board, "cols", 1, 4096) * integer(board, "rows", 1, 4096) <= 100_000);
+        if (board.has("sun")) {
+            double[] sun = numbers(board, "sun", 3, COORD_LIMIT);
+            require(sun.length == 3 && sun[1] > 0);
+        }
+        JsonArray parts = board.getAsJsonArray("parts");
+        require(parts.size() <= maxParts && devices.size() == parts.size());
+        Map<String, JsonObject> byId = new HashMap<>();
+        for (JsonElement item : parts) {
+            JsonObject part = item.getAsJsonObject();
+            String id = string(part, "id");
+            require(PART_KEYS.containsAll(part.keySet()) && ID.matcher(id).matches()
+                    && !RESERVED_IDS.contains(id));
+            require(byId.put(id, part) == null);
+            for (String key : new String[]{"x", "y", "z"}) number(part.get(key), -COORD_LIMIT, COORD_LIMIT);
+            integer(part, "turn", 0, 3);
+            if (part.has("control")) number(part.get("control"), 0, 1);
+            if (part.has("rigid")) bool(part, "rigid");
+            if (mode.equals("3d")) require(!part.has("oriented") && !part.has("pivot") && !part.has("angle"));
+            boolean locked = part.has("locked") && bool(part, "locked");
+            boolean oriented = part.has("oriented") && bool(part, "oriented");
+            require(!locked || !oriented);
+            if (part.has("pivot")) {
+                require(!locked && !oriented && numbers(part, "pivot", 2, COORD_LIMIT).length == 2);
+            }
+            if (part.has("angle")) number(part.get("angle"), -1e6, 1e6);
+        }
+
+        var plan = new ArrayList<PhysicalCircuitBuilder.Part>(devices.size());
+        for (JsonElement item : devices) {
+            JsonObject device = item.getAsJsonObject();
+            String id = string(device, "id");
+            JsonObject part = byId.remove(id);
+            require(part != null && device.size() == 4);
+            Kind kind = Kind.valueOf(string(device, "kind"));
+            double[] coords = numbers(device, "xz", 64, COORD_LIMIT);
+            double[] params = numbers(device, "params", 2, 1e12);
+            validateDevice(part, mode.equals("2d"), kind, coords, params);
+            float[] xz = new float[coords.length];
+            // Quantize as doubles like the browser before narrowing to core floats. A pin
+            // just below an odd coordinate could otherwise round up onto a different net.
+            for (int i = 0; i < coords.length; i++) xz[i] = 2 * Math.round(coords[i] / 2);
+            plan.add(new PhysicalCircuitBuilder.Part(plan.size(), xz, kind, params));
+        }
+        var result = PhysicalCircuitBuilder.build(world, plan);
+        result.edges().forEach((index, edge) -> {
+            String id = string(devices.get(index).getAsJsonObject(), "id");
+            if (edge instanceof Capacitor cap) cap.setSolvedCharge(charges.getOrDefault(id, 0.0));
+            edges.put(id, edge);
+        });
+    }
+
+    /** A peer must not supply one board for rendering and another for simulation. */
+    private static void validateDevice(JsonObject part, boolean flat, Kind kind, double[] coords, double[] params) {
+        Model spec = CATALOG.get(string(part, "model"));
+        require(spec != null && coords.length == spec.pins.length);
+        if (flat) {
+            require(Arrays.equals(coords, numbers(part, "pins", 64, COORD_LIMIT)));
+        } else {
+            require(!spec.model.equals("junction") && !part.has("pins"));
+            int turn = part.get("turn").getAsInt();
+            for (int i = 0; i < coords.length; i += 2) {
+                double x = spec.pins[i], z = spec.pins[i + 1];
+                for (int j = 0; j < turn; j++) {
+                    double oldX = x;
+                    x = z;
+                    z = -oldX;
+                }
+                require(coords[i] == part.get("x").getAsDouble() + x
+                        && coords[i + 1] == part.get("z").getAsDouble() + z);
+            }
+        }
+        double control = part.has("control") ? part.get("control").getAsDouble() : 0;
+        Kind role = switch (spec.electrical) {
+            case "WIRE" -> Kind.CONDUCTOR;
+            case "SWITCH" -> control > .5 ? Kind.CONDUCTOR : Kind.NONE;
+            case "MOTOR", "LAMP" -> Kind.RESISTOR;
+            case "LED" -> Kind.DIODE;
+            default -> Kind.valueOf(spec.electrical);
+        };
+        if (part.has("ejected")) require(!flat && spec.model.equals("battery"));
+        boolean ejected = part.has("ejected") && bool(part, "ejected");
+        require(kind == (ejected ? Kind.NONE : role));
+        double[] expected = switch (spec.electrical) {
+            case "RESISTOR", "MOTOR" -> new double[]{100};
+            case "LAMP" -> new double[]{50};
+            case "LED" -> new double[]{220, 1e6};
+            case "DIODE" -> new double[]{1, 1e6};
+            case "CAPACITOR" -> new double[]{.001, 1};
+            case "BATTERY" -> new double[]{5, .01};
+            case "SOLAR" -> new double[]{1};
+            default -> new double[0];
+        };
+        require(params.length == (ejected ? 0 : expected.length));
+        if (part.has("params")) {
+            double[] values = numbers(part, "params", expected.length, 1e12);
+            System.arraycopy(values, 0, expected, 0, values.length);
+        }
+        require(switch (role) {
+            case SOLAR -> expected[0] >= 0 && expected[0] <= 1 && params[0] >= 0 && params[0] <= 1;
+            case RESISTOR -> expected[0] >= 1e-12;
+            case DIODE -> expected[0] >= 1e-12 && expected[1] >= 1e-12;
+            case BATTERY -> Math.abs(expected[0]) <= 1e6 && expected[1] >= 0;
+            case CAPACITOR -> expected[0] >= 1e-12 && expected[1] >= 0;
+            default -> true;
+        });
+        if (ejected) return; // Holder settings survive ejection, but it contributes no source.
+        if (spec.model.startsWith("varres_")) expected[0] = 10 + 990 * control;
+        // The browser samples mesh shadows. Only its bounded irradiance enters the native model.
+        if (kind == Kind.SOLAR && !flat) expected[0] = params[0];
+        require(Arrays.equals(params, expected));
+    }
+
+    Map<String, Double> charges() {
+        Map<String, Double> result = new HashMap<>();
+        edges.forEach((id, edge) -> {
+            if (edge instanceof Capacitor cap) result.put(id, cap.get().getCharge());
+        });
+        return result;
+    }
+
+    record Reading(double current, double voltage, Double charge) {}
+
+    static final class SolveFailed extends RuntimeException {}
+
+    Map<String, Reading> step() {
+        level.tick();
+        if (NgSpice.get().isFatal()) throw new SolveFailed();
+        for (var circuit : world.getCircuits()) {
+            if (circuit instanceof ServerCircuit sc && sc.lastSolveFailed()) throw new SolveFailed();
+        }
+        Map<String, Reading> readings = new LinkedHashMap<>();
+        edges.forEach((id, edge) -> {
+            double current = edge.getCurrent().getValue();
+            double voltage = edge.getStart().getVoltage().getValue() - edge.getEnd().getVoltage().getValue();
+            Double charge = edge instanceof Capacitor cap ? cap.get().getCharge() : null;
+            if (!Double.isFinite(current) || !Double.isFinite(voltage)
+                    || charge != null && (!Double.isFinite(charge) || Math.abs(charge) > 1e12)) {
+                throw new SolveFailed();
+            }
+            readings.put(id, new Reading(current, voltage, charge));
+        });
+        return readings;
+    }
+
+    static Map<String, Double> parseCharges(JsonObject input, String key, int maxParts) {
+        Map<String, Double> result = new HashMap<>();
+        if (input.has(key)) {
+            JsonObject charges = input.getAsJsonObject(key);
+            require(charges.size() <= maxParts);
+            charges.entrySet().forEach(e -> {
+                require(ID.matcher(e.getKey()).matches());
+                result.put(e.getKey(), number(e.getValue(), -1e12, 1e12));
+            });
+        }
+        return result;
+    }
+
+    static boolean bool(JsonObject obj, String key) {
+        require(obj.has(key) && obj.getAsJsonPrimitive(key).isBoolean());
+        return obj.get(key).getAsBoolean();
+    }
+
+    static String string(JsonObject obj, String key) {
+        require(obj.has(key) && obj.getAsJsonPrimitive(key).isString());
+        return obj.get(key).getAsString();
+    }
+
+    static long integer(JsonObject obj, String key, long min, long max) {
+        double n = number(obj.get(key), min, max);
+        require(n == (long) n);
+        return (long) n;
+    }
+
+    private static double number(JsonElement value, double min, double max) {
+        require(value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isNumber());
+        double n = value.getAsDouble();
+        require(n >= min && n <= max);
+        return n;
+    }
+
+    private static double[] numbers(JsonObject obj, String key, int limit, double max) {
+        JsonArray array = obj.getAsJsonArray(key);
+        require(array.size() <= limit);
+        double[] values = new double[array.size()];
+        for (int i = 0; i < values.length; i++) values[i] = number(array.get(i), -max, max);
+        return values;
+    }
+
+    static void require(boolean condition) {
+        if (!condition) throw new IllegalArgumentException("Invalid board or message");
+    }
+}

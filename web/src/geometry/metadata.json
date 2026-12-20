@@ -1,0 +1,23 @@
+[
+  {"model":"wire_2","label":"Wire","electrical":"WIRE","pins":[-6,0,6,0],"collision":[-10.5,-1,-4.5,10.5,5,4.5],"visual":[-10.5,-1,-4.5,10.5,5,4.5]},
+  {"model":"tee_blue","label":"Tee","electrical":"WIRE","pins":[-12,0,12,0,0,-12],"collision":[-16.5,-1,-16.5,16.5,5,4.5],"visual":[-16.5,-1,-16.5,16.5,5,4.5]},
+  {"model":"resistor","label":"Resistor","electrical":"RESISTOR","pins":[-12,0,12,0],"collision":[-16.5,-1,-4.5,16.5,5,4.5],"visual":[-16.5,-1,-4.5,16.5,7,4.5]},
+  {"model":"varres_bar","label":"Var.Res","electrical":"RESISTOR","pins":[-12,0,12,0],"collision":[-16.5,-1,-4.5,16.5,5,4.5],"visual":[-16.5,-1,-4.5,16.5,6,4.5]},
+  {"model":"varres_clock","label":"Dial","electrical":"RESISTOR","pins":[-12,0,12,0],"collision":[-16.5,-1,-4.5,16.5,5,4.5],"visual":[-16.5,-1,-4.5,16.5,6,4.5]},
+  {"model":"capacitor_small","label":"Cap S","electrical":"CAPACITOR","pins":[-12,0,12,0],"collision":[-16.5,-1,-4.5,16.5,5,4.5],"visual":[-16.5,-1,-4.5,16.5,8,4.5]},
+  {"model":"capacitor_medium","label":"Cap M","electrical":"CAPACITOR","pins":[-12,0,12,0],"collision":[-16.5,-1,-4.5,16.5,5,4.5],"visual":[-16.5,-1,-4.5,16.5,7,4.5]},
+  {"model":"capacitor_big","label":"Cap L","electrical":"CAPACITOR","pins":[-12,0,12,0],"collision":[-16.5,-1,-4.5,16.5,5,4.5],"visual":[-16.5,-1,-4.5,16.5,6,4.5]},
+  {"model":"diode","label":"Diode","electrical":"DIODE","pins":[-12,0,12,0],"collision":[-16.5,-1,-4.5,16.5,5,4.5],"visual":[-16.5,-1,-4.5,16.5,7,4.5]},
+  {"model":"led","label":"LED","electrical":"LED","pins":[-12,0,12,0],"collision":[-16.5,-1,-4.5,16.5,5,4.5],"visual":[-16.5,-1,-4.5,16.5,13,4.5]},
+  {"model":"lamp","label":"Lamp","electrical":"LAMP","pins":[-12,0,12,0],"collision":[-16.5,-1,-4.5,16.5,5,4.5],"visual":[-16.5,-1,-4.5,16.5,11,4.5]},
+  {"model":"switch","label":"Switch","electrical":"SWITCH","pins":[-12,0,12,0],"collision":[-16.5,-1,-4.5,16.5,5,4.5],"visual":[-16.5,-1,-4.5,16.5,5,4.5]},
+  {"model":"press","label":"Button","electrical":"SWITCH","pins":[-12,0,12,0],"collision":[-16.5,-1,-4.5,16.5,5,4.5],"visual":[-16.5,-1,-4.5,16.5,5,4.5]},
+  {"model":"battery","label":"Battery","electrical":"BATTERY","pins":[-12,-6,12,-6],"collision":[-16.5,-1,-10.5,16.5,5,10.5],"visual":[-16.5,-1,-10.5,16.5,10,10.5]},
+  {"model":"battery_cell","label":"Cell","electrical":"BATTERY","pins":[-6,0,6,0],"collision":[-9,-3,-3,10,3,3],"visual":[-9,-3,-3,10,3,3]},
+  {"model":"solar_panel","label":"Solar","electrical":"SOLAR","pins":[-12,18,12,18],"collision":[-16.5,-1,-22.5,16.5,5,22.5],"visual":[-16.5,-1,-22.5,16.5,5,22.5]},
+  {"model":"speaker","label":"Speaker","electrical":"NONE","pins":[-12,0,12,0],"collision":[-16.5,-1,-4.5,16.5,5,4.5],"visual":[-16.5,-1,-4.5,16.5,31,4.5]},
+  {"model":"motor","label":"Motor","electrical":"MOTOR","pins":[-12,0,12,0],"collision":[-16.5,-1,-4.5,16.5,5,4.5],"visual":[-16.5,-1,-4.5,16.5,13,4.5]},
+  {"model":"transistor_npn","label":"NPN","electrical":"TRANSISTOR","pins":[-12,0,12,0,0,-12],"collision":[-16.5,-1,-16.5,16.5,5,4.5],"visual":[-16.5,-1,-16.5,16.5,12,4.5]},
+  {"model":"transistor_pnp","label":"PNP","electrical":"TRANSISTOR","pins":[-12,0,12,0,0,-12],"collision":[-16.5,-1,-16.5,16.5,5,4.5],"visual":[-16.5,-1,-16.5,16.5,12,4.5]},
+  {"model":"ic","label":"IC","electrical":"NONE","pins":[-12,-6,0,-6,12,-6,-12,6,0,6,12,6],"collision":[-16.5,-1,-10.5,16.5,5,10.5],"visual":[-16.5,-1,-10.5,16.5,13,10.5]}
+]

@@ -1,0 +1,182 @@
+import { catalog, demo, invalidPlacementIndex, released } from './board'
+import type { Board, Charges, Frame } from './types'
+export const uid = () => crypto.getRandomValues(new Uint32Array(4)).join('-')
+export type Mode = 'local' | 'cloud' | 'shared'
+export interface World {
+  id: string
+  board: Board
+  mode: Mode
+  room?: string
+  running: boolean
+  charges: Charges
+  tick: number
+  saved: number
+}
+export function world(board: Board): World {
+  return { id: uid(), board, running: true, mode: 'local', tick: 0, charges: {}, saved: Date.now() }
+}
+const prefix = 'circuitslib:world:'
+const current = 'circuitslib:recent'
+export function list(): World[] {
+  return Object.keys(localStorage)
+    .filter((key) => key.startsWith(prefix))
+    .flatMap((key) => {
+      try {
+        return [load(key.slice(prefix.length))]
+      } catch {
+        return []
+      }
+    })
+    .sort((a, b) => b.saved - a.saved)
+}
+export function load(id: string) {
+  const data: World = JSON.parse(localStorage.getItem(prefix + id) ?? 'null')
+  validate(data.board)
+  if (data.room && !/^[a-f0-9]{32}$/.test(data.room)) throw Error('Invalid saved room')
+  data.board = released(data.board)
+  return data
+}
+export function initial() {
+  try {
+    const id = localStorage.getItem(current)
+    if (id) return load(id)
+  } catch {
+    /* An unavailable store must not prevent a new session. */
+  }
+  return world(demo())
+}
+export function save(item: World, recent = true) {
+  // Opening or closing an unchanged world should not invalidate another tab.
+  const existing = localStorage.getItem(prefix + item.id)
+  const prior: World | null = existing ? JSON.parse(existing) : null
+  const saved = prior && sameContent(prior, item) ? prior.saved : Math.max(item.saved + 1, Date.now())
+  localStorage.setItem(prefix + item.id, JSON.stringify({ ...item, board: released(item.board), saved }))
+  if (recent) localStorage.setItem(current, item.id)
+  return saved
+}
+function sameContent(a: World, b: World) {
+  return (
+    a.tick === b.tick &&
+    a.running === b.running &&
+    a.mode === b.mode &&
+    a.room === b.room &&
+    JSON.stringify(a.board) === JSON.stringify(released(b.board)) &&
+    JSON.stringify(a.charges) === JSON.stringify(b.charges)
+  )
+}
+export function newerCopy(item: World) {
+  const raw = localStorage.getItem(prefix + item.id)
+  if (!raw) return false
+  const other: World = JSON.parse(raw)
+  return other.saved > item.saved && !sameContent(other, item)
+}
+export function forget(id: string) {
+  localStorage.removeItem(prefix + id)
+  if (localStorage.getItem(current) === id) localStorage.removeItem(current)
+}
+export function chargesOf(frame: Frame): Charges {
+  return Object.fromEntries(
+    Object.entries(frame.readings).flatMap(([id, r]) => (r.charge == null ? [] : [[id, r.charge]])),
+  )
+}
+const legal = (n: number) => Number.isFinite(n) && Math.abs(n) <= 1e6
+export function validate(b: Board) {
+  const sizes = [b?.cols, b?.rows]
+  if (
+    !b ||
+    !['2d', '3d'].includes(b.mode) ||
+    typeof b.title !== 'string' ||
+    !b.title.trim() ||
+    b.title.length > 256 ||
+    !sizes.every((v) => Number.isInteger(v) && v >= 1 && v <= 4096) ||
+    b.cols * b.rows > 100000 ||
+    !Array.isArray(b.parts) ||
+    b.parts.length > 20000 ||
+    (b.sun !== undefined &&
+      (!Array.isArray(b.sun) || b.sun.length !== 3 || !b.sun.every(legal) || b.sun[1] <= 0))
+  )
+    throw Error('Invalid world dimensions, name or lighting')
+  const ids = new Set<string>()
+  for (const p of b.parts) {
+    const spec = catalog.find((c) => c.model === p.model)
+    if (
+      (!spec && !(b.mode === '2d' && p.model === 'junction')) ||
+      ![p.x, p.y, p.z].every(legal) ||
+      !Number.isInteger(p.turn) ||
+      p.turn < 0 ||
+      p.turn > 3 ||
+      typeof p.id !== 'string' ||
+      !/^[\w-]{1,64}$/.test(p.id) ||
+      p.id in Object.prototype ||
+      ids.has(p.id) ||
+      (p.control !== undefined && (!legal(p.control) || p.control < 0 || p.control > 1)) ||
+      (p.ejected !== undefined &&
+        (typeof p.ejected !== 'boolean' || p.model !== 'battery' || b.mode !== '3d')) ||
+      (p.angle !== undefined && (!legal(p.angle) || b.mode !== '2d')) ||
+      (p.oriented !== undefined && (typeof p.oriented !== 'boolean' || b.mode !== '2d')) ||
+      (p.pivot !== undefined &&
+        (b.mode !== '2d' || !Array.isArray(p.pivot) || p.pivot.length !== 2 || !p.pivot.every(legal))) ||
+      Number(!!p.pivot) + Number(!!p.oriented) + Number(!!p.locked) > 1 ||
+      (p.rigid !== undefined && typeof p.rigid !== 'boolean') ||
+      (p.locked !== undefined && typeof p.locked !== 'boolean')
+    )
+      throw Error('Invalid component in world')
+    ids.add(p.id)
+    if (b.mode === '2d') {
+      const n =
+        p.model === 'junction'
+          ? 2
+          : p.model === 'ic'
+            ? 12
+            : p.model === 'tee_blue' || spec?.kind === 'TRANSISTOR'
+              ? 6
+              : 4
+      if (!Array.isArray(p.pins) || p.pins.length !== n || !p.pins.every(legal))
+        throw Error('Invalid schematic pins')
+    } else if (p.pins !== undefined) throw Error('Use the registered terminals for snap parts')
+    if (
+      p.params !== undefined &&
+      (!Array.isArray(p.params) ||
+        p.params.length > (spec?.params.length ?? 0) ||
+        !p.params.every(
+          (v, i) =>
+            Number.isFinite(v) &&
+            Math.abs(v) <= 1e12 &&
+            (i === 0 && spec?.kind === 'BATTERY'
+              ? legal(v)
+              : spec?.kind === 'SOLAR'
+                ? v >= 0 && v <= 1
+                : i === 1 && ['BATTERY', 'CAPACITOR'].includes(spec?.kind ?? '')
+                  ? v >= 0
+                  : v >= 1e-12),
+        ))
+    )
+      throw Error('Invalid electrical value')
+  }
+}
+
+export function exported(w: World) {
+  const { board, charges, tick, running } = w
+  // Invites and room access keys never travel with a downloaded circuit.
+  return JSON.stringify({ format: 'circuitslib-1', board: released(board), charges, tick, running }, null, 2)
+}
+export function imported(raw: unknown): World {
+  const input = raw as World & { format: string }
+  if (input?.format !== 'circuitslib-1') throw Error('Unrecognized circuit format')
+  validate(input.board)
+  if (input.board.mode === '3d' && invalidPlacementIndex(input.board) >= 0)
+    throw Error('Unsupported or overlapping parts')
+  const charges: Charges = Object.create(null)
+  for (const p of input.board.parts)
+    if (p.model.startsWith('capacitor_')) {
+      const q = input.charges?.[p.id] ?? 0
+      if (!Number.isFinite(q) || Math.abs(q) > 1e12) throw Error('Invalid stored charge')
+      charges[p.id] = q
+    }
+  return {
+    ...world(released(input.board)),
+    charges,
+    tick: Number.isSafeInteger(input.tick) && input.tick >= 0 ? input.tick : 0,
+    running: !!input.running,
+  }
+}
