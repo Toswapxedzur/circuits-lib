@@ -21,11 +21,13 @@ public final class PartsStudy extends ApplicationAdapter {
     static final Color BG=Sensors.BG, INK=Sensors.INK, GOLD=new Color(0xFFD46B);
     static final int W=960,H=720;
     static boolean animate;
+    static boolean tiltOnly;
     final ModelLoader loader=new ModelLoader();
 
     public static void main(String[] args) throws IOException {
         CollectionPreview.writeSprites(WORK);
-        animate=args.length==0;
+        tiltOnly=args.length>0 && args[0].equals("tilt");
+        animate=args.length==0||tiltOnly;
         var config=new Lwjgl3ApplicationConfiguration();
         config.setInitialVisible(false);
         config.disableAudio(true);
@@ -69,8 +71,15 @@ public final class PartsStudy extends ApplicationAdapter {
         }
         // Optical effect only. Project from the physical aperture along its normal.
         void beam(BufferedImage image,float y,float z) {
-            var start=cam.project(new Vector3(0,y,z));
-            var end=cam.project(new Vector3(0,y,z+14));
+            var a=new Vector3(0,y,z);
+            var b=new Vector3(0,y,z+14);
+            if(!instance.movables.isEmpty()) {
+                var pose=instance.movables.get(0).world;
+                a.mul(pose);
+                b.mul(pose);
+            }
+            var start=cam.project(a);
+            var end=cam.project(b);
             float dx=end.x-start.x,dy=start.y-end.y;
             double length=Math.hypot(dx,dy);
             var g=image.createGraphics();
@@ -175,25 +184,79 @@ public final class PartsStudy extends ApplicationAdapter {
                 }
             }
         }
-        writeLoop(frames);
+        writeLoop(frames,"crank.gif",6);
     }
+
+    BufferedImage laserPose(Stage lit,Stage off,float degrees,boolean power) {
+        var dark=off.frame(degrees);
+        if(!power) return dark;
+        var frame=lit.frame(degrees);
+        Instruments.bloom(frame,dark,lit.scale);
+        lit.beam(frame,11.5f,3.5f);
+        return frame;
+    }
+
+    void tiltStudy() throws IOException {
+        var page=new Sensors.Sheet(1520,1256);
+        page.label("Laser E",48,65,40,INK);
+        page.label("PIVOT MOUNT",1240,62,24,GOLD);
+        page.rule(95);
+        page.rule(672);
+        String[] names={"Off","Level","Down 25°","Up 40°"};
+        int[] angles={0,0,-25,40};
+        try(var lit=new Stage("tilt_on",19,84,58,100);
+            var dark=new Stage("tilt_off",19,84,58,100)) {
+            for(int i=0;i<4;i++) {
+                int x=i%2*760,y=95+i/2*577;
+                page.label(names[i],x+51,y+49,28,INK);
+                var img=laserPose(lit,dark,angles[i],i>0);
+                page.place(trim(img),x+380,y+312,709,508);
+            }
+        }
+        page.g.dispose();
+        ImageIO.write(page.page,"png",DIR.resolve("tilt.png").toFile());
+        if(!animate) return;
+        var frames=new BufferedImage[64];
+        try(var lit=new Stage("tilt_on",22,115,49,100);
+            var dark=new Stage("tilt_off",22,115,49,100)) {
+            for(int i=0;i<frames.length;i++) {
+                double phase=2*Math.PI*i/frames.length;
+                double wave=Math.sin(phase);
+                float angle=(float)(32.5*wave+7.5*wave*wave);
+                var pose=laserPose(lit,dark,angle,true);
+                int left=48,top=24,w=864,h=650;
+                for(int y=0;y<H;y++) for(int x=0;x<W;x++) {
+                    if((x<=left||x>=left+w-1||y<=top||y>=top+h-1)&&pose.getRGB(x,y)!=BG.getRGB())
+                        throw new IllegalStateException("Clipped at "+angle+" ("+x+","+y+")");
+                }
+                var img=new BufferedImage(w,h,BufferedImage.TYPE_INT_RGB);
+                var g=img.createGraphics();
+                g.drawImage(pose,-left,-top,null);
+                g.dispose();
+                frames[i]=img;
+            }
+        }
+        writeLoop(frames,"tilt.gif",6);
+    }
+
     // Build one palette for the full turn so unmoving surfaces keep identical colours.
     static IndexColorModel palette(BufferedImage[] frames) throws IOException {
-        var sample=new BufferedImage(848,1440,BufferedImage.TYPE_INT_RGB);
+        int w=frames[0].getWidth()/2,h=frames[0].getHeight()/2;
+        var sample=new BufferedImage(2*w,2*h,BufferedImage.TYPE_INT_RGB);
         var g=sample.createGraphics();
-        for(int i=0;i<4;i++) g.drawImage(frames[i*frames.length/4],i%2*424,i/2*720,424,720,null);
+        for(int i=0;i<4;i++) g.drawImage(frames[i*frames.length/4],i%2*w,i/2*h,w,h,null);
         g.dispose();
         var bytes=new java.io.ByteArrayOutputStream();
         ImageIO.write(sample,"gif",bytes);
         return (IndexColorModel)ImageIO.read(new java.io.ByteArrayInputStream(bytes.toByteArray())).getColorModel();
     }
 
-    static void writeLoop(BufferedImage[] frames) throws IOException {
+    static void writeLoop(BufferedImage[] frames,String name,int delay) throws IOException {
         var colors=palette(frames);
-        var img=new BufferedImage(848,1440,BufferedImage.TYPE_BYTE_INDEXED,colors);
+        var img=new BufferedImage(frames[0].getWidth(),frames[0].getHeight(),BufferedImage.TYPE_BYTE_INDEXED,colors);
         var cache=new java.util.HashMap<Integer,Byte>();
         var writer=ImageIO.getImageWritersByFormatName("gif").next();
-        try(var out=ImageIO.createImageOutputStream(Files.newOutputStream(DIR.resolve("crank.gif")))) {
+        try(var out=ImageIO.createImageOutputStream(Files.newOutputStream(DIR.resolve(name)))) {
             writer.setOutput(out);
             writer.prepareWriteSequence(null);
             for(int i=0;i<frames.length;i++) {
@@ -207,7 +270,7 @@ public final class PartsStudy extends ApplicationAdapter {
                 String format=meta.getNativeMetadataFormatName();
                 var root=(IIOMetadataNode)meta.getAsTree(format);
                 var control=(IIOMetadataNode)root.getElementsByTagName("GraphicControlExtension").item(0);
-                control.setAttribute("delayTime","6");
+                control.setAttribute("delayTime",Integer.toString(delay));
                 control.setAttribute("disposalMethod","none");
                 control.setAttribute("transparentColorFlag","FALSE");
                 if(i==0) {
@@ -228,8 +291,11 @@ public final class PartsStudy extends ApplicationAdapter {
 
     @Override public void create() {
         try {
-            studies();
-            if(animate) motion();
+            if(!tiltOnly) {
+                studies();
+                if(animate) motion();
+            }
+            tiltStudy();
         } catch(IOException ex) { throw new IllegalStateException(ex); }
         Gdx.app.exit();
     }

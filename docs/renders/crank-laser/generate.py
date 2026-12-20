@@ -72,11 +72,44 @@ def laser(module,v,key):
     return f'{module.NAMES[v]}\t{y}\t{z}'
 
 
+def tilt():
+    geometry=[]
+    for state in ('off','on'):
+        b=compose.Model('white','tilt_'+state,6)
+        for side in (-1,1):
+            b.print_on_board(side*8,0,['xxxxx'],{'x':'8094B2'})
+        # Keep the hood's corners clear of the crossbar at every angle.
+        laser_cases.fork(b,'green',1)
+        m=b.data
+        first=len(m['elements'])
+        laser_cases.hood(b,laser_cases.LIT if state=='on' else laser_cases.RUBY,8)
+        validate(m)
+        geometry.append([(p['from'],p['to']) for p in m['elements']])
+        head=m['elements'][first:]
+        pivot=11.5
+        radius=max(math.hypot(y-pivot,z) for p in head
+                   for _,y,z in (p['from'],p['to']))
+        for e in m['elements'][:first]:
+            assert e['to'][1]<=pivot-radius or e['to'][0]<=-3.5 or e['from'][0]>=3.5
+        part='hood_'+state
+        (compose.OUT/(part+'.json')).write_text(json.dumps(dict(id=part,elements=head)))
+        m['elements']=m['elements'][:first]
+        m['movables']=[dict(part=part,at=[0,0,0],bindingType='rotate',channel='spin',
+                            axis=[-1,0,0],pivot=[0,pivot,0],degPerUnit=1)]
+        for bound in ('visual','collision'):
+            m[bound]['from'][2]=-math.ceil(radius)
+            m[bound]['to'][2]=math.ceil(radius)
+            m[bound]['to'][1]=math.ceil(pivot+radius)
+        b.write()
+    assert geometry[0]==geometry[1]
+
+
 def main():
     names=[]
     for family,draw,mods in [('crank',crank,(gear,open_crank)),('laser',laser,(barrel,laser_cases))]:
         for i,letter in enumerate('ABCDEFGH'):
             names.append(draw(mods[i//4],i%4,f'{family}_{letter}'))
+    tilt()
     (WORK/'labels.tsv').write_text('\n'.join(names))
     (WORK/'sprites.json').write_text(json.dumps({key:rows for rows,key in assemble.SPRITES.items()}))
     src=Path('display/src/main/java/com/minecart/display/render/engine/InstancedShader.java').read_text()

@@ -25,6 +25,16 @@ Edit [A–D](gear.py) or [E–H](open_crank.py). Each drawing returns the first 
 
 ## Laser
 
+### Green hood on a pivot
+
+[Moving head](tilt.gif) · [Off, level, down and up](tilt.png)
+
+The owner chose E with G’s pivot. The green hood, white chevron and recessed lens rotate together about the left-to-right axle. The mount stays fixed. Its axle is one pixel higher than G’s so the corners of the 7 × 7 × 9 head clear the crossbar. The beam uses the same rotation as the head.
+
+The preview sweeps from 25° down to 40° up. These angles illustrate the movement. The final stops and input behaviour remain open. To regenerate only this study, run `sh docs/renders/crank-laser/render.sh tilt`.
+
+### Original options
+
 The emitter faces the front edge of the board along positive z. Each lit state uses the same geometry as its unlit partner. Lens pixels provide the glow, and a projected red line starts at the centre of the aperture. The fade illustrates direction only. C and G show pivot hardware in a fixed position.
 
 Edit [A–D](barrel.py) or [E–H](laser_cases.py). Each drawing returns the light centre in board coordinates. The beam and glow are preview effects in [PartsStudy.java](PartsStudy.java).
