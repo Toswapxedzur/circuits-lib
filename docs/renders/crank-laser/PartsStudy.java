@@ -22,12 +22,14 @@ public final class PartsStudy extends ApplicationAdapter {
     static final int W=960,H=720;
     static boolean animate;
     static boolean tiltOnly;
+    static boolean dynamoOnly;
     final ModelLoader loader=new ModelLoader();
 
     public static void main(String[] args) throws IOException {
         CollectionPreview.writeSprites(WORK);
         tiltOnly=args.length>0 && args[0].equals("tilt");
-        animate=args.length==0||tiltOnly;
+        dynamoOnly=args.length>0 && args[0].startsWith("dynamo");
+        animate=args.length==0||tiltOnly||dynamoOnly&&args[0].equals("dynamo");
         var config=new Lwjgl3ApplicationConfiguration();
         config.setInitialVisible(false);
         config.disableAudio(true);
@@ -44,6 +46,9 @@ public final class PartsStudy extends ApplicationAdapter {
         final ComponentInstance instance;
         final int scale;
         Stage(String id,int scale,int x,int y,int z) {
+            this(id,scale,x,y,z,new Vector3(0,7,0));
+        }
+        Stage(String id,int scale,int x,int y,int z,Vector3 centre) {
             this.scale=scale;
             instance=new ComponentInstance(loader.model(id),new Matrix4());
             instance.anim.channel("spin",0,0,0);
@@ -51,8 +56,8 @@ public final class PartsStudy extends ApplicationAdapter {
             engine.build();
             engine.setLightDir(-.63f,1.1f,-.38f);
             cam=new OrthographicCamera((float)W/scale,(float)H/scale);
-            cam.position.set(x,y+7,z);
-            cam.lookAt(0,7,0);
+            cam.position.set(x,y,z).add(centre);
+            cam.lookAt(centre);
             cam.far=300;
             cam.update();
         }
@@ -99,11 +104,12 @@ public final class PartsStudy extends ApplicationAdapter {
     }
 
     static BufferedImage trim(BufferedImage img) {
-        int l=W,r=-1,t=H,b=-1;
-        for(int y=0;y<H;y++) for(int x=0;x<W;x++) if(img.getRGB(x,y)!=BG.getRGB()) {
+        int w=img.getWidth(),h=img.getHeight();
+        int l=w,r=-1,t=h,b=-1;
+        for(int y=0;y<h;y++) for(int x=0;x<w;x++) if(img.getRGB(x,y)!=BG.getRGB()) {
             l=Math.min(l,x); r=Math.max(r,x); t=Math.min(t,y); b=Math.max(b,y);
         }
-        if(l<=0||r>=W-1||t<=0||b>=H-1||l>r) throw new IllegalStateException("Frame clipped");
+        if(l<=0||r>=w-1||t<=0||b>=h-1||l>r) throw new IllegalStateException("Frame clipped");
         return img.getSubimage(l,t,r-l+1,b-t+1);
     }
 
@@ -239,6 +245,38 @@ public final class PartsStudy extends ApplicationAdapter {
         writeLoop(frames,"tilt.gif",6);
     }
 
+    void dynamoStudy() throws IOException {
+        var page=new Sensors.Sheet(1700,876);
+        page.label("Hand-crank generator",51,65,40,INK);
+        page.label("D     /     2 × 3",1435,64,28,GOLD);
+        page.rule(96);
+        page.label("Clear cover",51,150,29,INK);
+        page.label("Inside the gearbox",930,150,29,INK);
+        try(var s=new Stage("dynamo_D",18,25,93,100,new Vector3(3,11,0))) {
+            page.place(trim(s.frame(0)),445,514,845,688);
+        }
+        try(var s=new Stage("dynamo_inside",20,14,184,100,new Vector3(0,8,0))) {
+            page.place(trim(s.frame(0)),1280,514,760,688);
+        }
+        page.g.dispose();
+        ImageIO.write(page.page,"png",DIR.resolve("dynamo.png").toFile());
+        if(!animate) return;
+        var frames=new BufferedImage[120];
+        try(var s=new Stage("dynamo_D",12,22,104,100,new Vector3(3,16,-3))) {
+            for(int i=0;i<frames.length;i++) {
+                var pose=s.frame(-2f*i/frames.length);
+                int w=640,h=720;
+                var img=new BufferedImage(w,h,BufferedImage.TYPE_INT_RGB);
+                var g=img.createGraphics();
+                g.drawImage(pose,(w-W)/2,0,null);
+                g.dispose();
+                if(trim(pose).getWidth()!=trim(img).getWidth()) throw new IllegalStateException("Crank cropped");
+                frames[i]=img;
+            }
+        }
+        writeLoop(frames,"dynamo.gif",5);
+    }
+
     // Build one palette for the full turn so unmoving surfaces keep identical colours.
     static IndexColorModel palette(BufferedImage[] frames) throws IOException {
         int w=frames[0].getWidth()/2,h=frames[0].getHeight()/2;
@@ -291,11 +329,12 @@ public final class PartsStudy extends ApplicationAdapter {
 
     @Override public void create() {
         try {
-            if(!tiltOnly) {
+            if(!tiltOnly&&!dynamoOnly) {
                 studies();
                 if(animate) motion();
             }
-            tiltStudy();
+            if(!dynamoOnly) tiltStudy();
+            if(!tiltOnly) dynamoStudy();
         } catch(IOException ex) { throw new IllegalStateException(ex); }
         Gdx.app.exit();
     }

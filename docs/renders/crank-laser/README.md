@@ -2,9 +2,21 @@
 
 [Cranks at rest](crank.png) · [Full turn](crank.gif) · [Laser on](laser.png) · [Laser off](laser-off.png)
 
-Each letter identifies one design within its family. Both families use the 33 × 9 BC3b strip with two studs on a 12-unit grid. The red generator base and white laser base follow the existing source and light parts. These are editable artwork and motion studies. The electrical response, controls and beam interactions are open.
+Each letter identifies one design within its family. The original options use the 33 × 9 BC3b strip with two studs on a 12-unit grid. The red generator base and white laser base follow the existing source and light parts. These are editable artwork and motion studies. The electrical response, controls and beam interactions are open.
 
 ## Hand crank
+
+### D · 2 × 3 generator
+
+[Motion preview](dynamo.gif) · [Covered and open views](dynamo.png) · [Editable artwork](dynamo.py)
+
+The revised generator occupies two rows and three columns. The 33 × 21 base has two active terminals at the front corners. The clear housing contains a silver motor with the original motor D surface pattern and two ivory gears. The grip is 18 pixels from the spindle, up from 11 in the original D. It rises eight pixels above the arm including the metal collar.
+
+The loop shows two turns of the handle and three reverse turns of the smaller gear. Both gears use the same animation channel as the handle. The generator samples the pixel teeth at half-degree steps to check for overlap. The rotation is illustrative and uses no contact solver. The uncovered view omits the handle and cover to reveal the motor.
+
+Allow space above neighboring parts for the long lever. Its outer corners sweep a radius of about 20.65 pixels around (4, −4.5) in the board plane, starting at y = 22. The assembly is shown in isolation. Run `sh docs/renders/crank-laser/render.sh dynamo` to regenerate just this preview.
+
+### Original options
 
 The handle turns around the vertical spindle. Dragging the grip around that spindle would be the intended gesture. The preview uses a constant speed to show the full sweep. D has stationary gear details inside the clear housing. H carries the flywheel around with the handle.
 

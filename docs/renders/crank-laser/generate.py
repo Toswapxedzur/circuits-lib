@@ -110,6 +110,8 @@ def main():
         for i,letter in enumerate('ABCDEFGH'):
             names.append(draw(mods[i//4],i%4,f'{family}_{letter}'))
     tilt()
+    import dynamo
+    dynamo.generate(validate)
     (WORK/'labels.tsv').write_text('\n'.join(names))
     (WORK/'sprites.json').write_text(json.dumps({key:rows for rows,key in assemble.SPRITES.items()}))
     src=Path('display/src/main/java/com/minecart/display/render/engine/InstancedShader.java').read_text()

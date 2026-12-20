@@ -67,6 +67,9 @@ def rgba(c):
 
 
 class Model:
+    # Standard two-post strip. Larger studies declare their own drawing envelope.
+    limits=(9.5,8.5,20)
+
     def __init__(self,colour,id,trace_end=None):
         name='base_'+colour
         source=json.loads(Path('display/src/main/resources/models/parts',name+'.json').read_text())
@@ -99,7 +102,8 @@ class Model:
         assert (w,h,d).count(0)<=1
         low=[x-w/2,y,z-d/2]
         high=[x+w/2,y+h,z+d/2]
-        assert y>=4 and abs(x)+w/2<=9.5 and abs(z)+d/2<=8.5 and y+h<=20,(low,high)
+        max_x,max_z,max_y=self.limits
+        assert y>=4 and abs(x)+w/2<=max_x and abs(z)+d/2<=max_z and y+h<=max_y,(low,high)
         ramp=RAMPS.get(material,material).split()
         assert len(ramp)==7,material
         transparent=any(rgba(t)[6:]!='FF' for t in ramp)
