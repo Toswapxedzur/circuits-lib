@@ -140,3 +140,13 @@ The base command also renders the stock diode on [BC3b](base/BC3b.txt). The thre
 reuse BC3b's artwork. The top gets a separate sprite with the stock red trace at row 4,
 columns 6–26 inclusive, counting from zero. The original diode keeps its casing, cathode,
 studs, sockets and leads. The preview uses the default light and leaves the game assets untouched.
+
+### BC3b colour variants
+
+[Angled view](base/colours/boards.png) · [Overhead view](base/colours/tops.png) · [Editable palettes](base/colours/palettes.txt)
+
+The base command renders all 15 rectangular boards from the [BC3b grid](base/BC3b.txt).
+Each palette row lists the plastic shades from dark to light in grid order 0, 1, 8, 2, 9, 3, 4.
+The white band uses separate entries 5–7. The metal studs and sockets keep their original sprites.
+Each colour has a 33 × 9 upright top and a 51 × 26 net for the outer plastic faces.
+The renderer checks the colour names against the project list and preserves the original yellow palette.

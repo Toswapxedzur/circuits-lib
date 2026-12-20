@@ -13,9 +13,12 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
-/** Standalone yellow board studies. The drawn faces use one pixel per model unit. */
+/** Standalone board studies. The drawn faces use one pixel per model unit. */
 public final class BasePreview extends ApplicationAdapter {
     private static final Path ART = Path.of("docs/renders/base");
     private static final Path ASSETS = Path.of("display/build/base/assets");
@@ -27,6 +30,7 @@ public final class BasePreview extends ApplicationAdapter {
         0xbd790b, 0xde980c, 0xf3b914, 0xffcf30, 0xffe572, 0xbfc6d7, 0xdbe0ed, 0xf3f5fa,
         0xe9a810, 0xfac522 // intermediate yellow shades for softer transitions
     };
+    private static final Path COLOURS = ART.resolve("colours");
     private static final Color BG = new Color(40, 46, 58);
 
     public static void main(String[] args) throws IOException {
@@ -36,13 +40,41 @@ public final class BasePreview extends ApplicationAdapter {
         for (String id : BLENDS.subList(1, BLENDS.size())) export(id);
         for (String id : STUDS.subList(1, STUDS.size())) export(id);
         exportDiode();
+        var colours = palettes();
+        for (var entry : colours.entrySet()) {
+            String name = entry.getKey();
+            export("BC3b", name, COLOURS, entry.getValue());
+        }
         var config = new Lwjgl3ApplicationConfiguration();
         config.setInitialVisible(false);
         config.disableAudio(true);
         config.setWindowedMode(960, 540);
         config.setBackBufferConfig(8, 8, 8, 8, 24, 0, 4);
         config.setOpenGLEmulation(Lwjgl3ApplicationConfiguration.GLEmulation.GL30, 3, 2);
-        new Lwjgl3Application(new BasePreview(), config);
+        new Lwjgl3Application(new BasePreview(List.copyOf(colours.keySet())), config);
+    }
+
+    private final List<String> colours;
+
+    private BasePreview(List<String> colours) {
+        this.colours = colours;
+    }
+
+    private static Map<String, int[]> palettes() throws IOException {
+        var colours = new LinkedHashMap<String, int[]>();
+        // The file orders the plastic colours from dark to light. Leave band slots 5–7 alone.
+        int[] slots = {0, 1, 8, 2, 9, 3, 4};
+        for (String line : Files.readAllLines(COLOURS.resolve("palettes.txt"))) {
+            var fields = line.trim().split("\\s+");
+            if (fields.length != slots.length + 1) throw new IllegalArgumentException(line);
+            int[] palette = PALETTE.clone();
+            for (int i = 0; i < slots.length; i++) palette[slots[i]] = Integer.parseInt(fields[i+1], 16);
+            if (colours.put(fields[0], palette) != null) throw new IllegalArgumentException(fields[0]);
+        }
+        if (!colours.keySet().equals(Set.of(Parts.PLASTIC_NAME)) ||
+                !java.util.Arrays.equals(colours.get("yellow"), PALETTE))
+            throw new IllegalStateException("Check the plastic colour list and reference yellow");
+        return colours;
     }
 
     private static List<String> drawing(String id) throws IOException {
@@ -61,9 +93,15 @@ public final class BasePreview extends ApplicationAdapter {
     }
 
     private static void export(String id) throws IOException {
-        Gson gson = new Gson();
-        var board = gson.fromJson(Files.readString(BOARD), ModelJson.class);
-        board.id = "blank_" + id;
+        export(id, "yellow", ART, PALETTE);
+    }
+
+    private static void export(String id, String colour, Path output, int[] palette) throws IOException {
+        var gson = new Gson();
+        var source = BOARD.resolveSibling("base_" + colour + ".json");
+        var board = gson.fromJson(Files.readString(source), ModelJson.class);
+        String name = output.equals(ART) ? id : colour;
+        board.id = output.equals(ART) ? "blank_" + id : "blank_BC3b_" + colour;
         var drawing = drawing(id);
         var underside = Files.readAllLines(ART.resolve("shell.txt"));
         if (drawing.size() != 11 || underside.size() != 9 ||
@@ -75,24 +113,24 @@ public final class BasePreview extends ApplicationAdapter {
 
         // Editable, upright texture net. Left and right end faces flank the long front face.
         var net = new BufferedImage(51, 26, BufferedImage.TYPE_INT_ARGB);
-        paint(net, top, 9, 0);
-        paint(net, front, 9, 9);
-        paint(net, end, 0, 9);
-        paint(net, end, 42, 9);
-        paint(net, underside, 9, 13);
-        paint(net, front, 9, 22);
-        ImageIO.write(net, "png", ART.resolve(id + "-net.png").toFile());
-        ImageIO.write(net.getSubimage(9, 0, 33, 9), "png", ART.resolve(id + "-top.png").toFile());
+        paint(palette, net, top, 9, 0);
+        paint(palette, net, front, 9, 9);
+        paint(palette, net, end, 0, 9);
+        paint(palette, net, end, 42, 9);
+        paint(palette, net, underside, 9, 13);
+        paint(palette, net, front, 9, 22);
+        ImageIO.write(net, "png", output.resolve(name + "-net.png").toFile());
+        ImageIO.write(net.getSubimage(9, 0, 33, 9), "png", output.resolve(name + "-top.png").toFile());
 
         // Only replace outward faces of the three plastic layers. Studs and sockets stay stock.
-        face(board, 1, "up", top.reversed());
-        face(board, 0, "down", underside);
+        face(palette, board, 1, "up", top.reversed());
+        face(palette, board, 0, "down", underside);
         for (int box = 0; box < 3; box++) {
             int start = box == 0 ? 3 : box == 1 ? 0 : 1;
             int stop = start + (box == 2 ? 2 : 1);
             var edge = front.subList(start, stop).reversed();
-            face(board, box, "south", edge);
-            face(board, box, "north", edge);
+            face(palette, board, box, "south", edge);
+            face(palette, board, box, "north", edge);
             var cap = end.subList(start, stop).reversed();
             var columns = new java.util.ArrayList<String>();
             for (int x = 0; x < 9; x++) {
@@ -100,8 +138,8 @@ public final class BasePreview extends ApplicationAdapter {
                 for (String row : cap) column.append(row.charAt(x));
                 columns.add(column.toString());
             }
-            face(board, box, "east", columns);
-            face(board, box, "west", columns.reversed());
+            face(palette, board, box, "east", columns);
+            face(palette, board, box, "west", columns.reversed());
         }
         Files.writeString(ASSETS.resolve("models/parts/" + board.id + ".json"), gson.toJson(board));
     }
@@ -132,22 +170,22 @@ public final class BasePreview extends ApplicationAdapter {
         Files.writeString(ASSETS.resolve("models/parts/" + diode.id + ".json"), gson.toJson(diode));
     }
 
-    private static void paint(BufferedImage dst, List<String> lines, int left, int top) {
+    private static void paint(int[] palette, BufferedImage dst, List<String> lines, int left, int top) {
         for (int y = 0; y < lines.size(); y++) {
             String row = lines.get(y);
             if (row.length() != lines.getFirst().length() || !row.matches("[0-9]+"))
                 throw new IllegalArgumentException(row);
             for (int x = 0; x < row.length(); x++)
-                dst.setRGB(left + x, top + y, 0xff000000 | PALETTE[row.charAt(x)-'0']);
+                dst.setRGB(left + x, top + y, 0xff000000 | palette[row.charAt(x)-'0']);
         }
     }
 
-    private static void face(ModelJson board, int box, String side, List<String> lines) throws IOException {
+    private static void face(int[] palette, ModelJson board, int box, String side, List<String> lines) throws IOException {
         var faces = board.elements.get(box).faces;
         int w = lines.getFirst().length(), h = lines.size();
         if (!faces.get(side).endsWith("_" + w + "x" + h)) throw new IllegalArgumentException(box + side);
         var map = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
-        paint(map, lines, 0, 0);
+        paint(palette, map, lines, 0, 0);
         String key = board.id + "_" + box + "_" + side;
         faces.put(side, key);
         ImageIO.write(map, "png", ASSETS.resolve("textures/parts/" + key + ".png").toFile());
@@ -158,7 +196,40 @@ public final class BasePreview extends ApplicationAdapter {
         sheet(BLENDS, "blends.png");
         sheet(STUDS, "studs.png");
         diodeSheet();
+        colourSheet(29, 104, 100, 288, "boards.png");
+        colourSheet(0, 150, 0, 206, "tops.png");
         Gdx.app.exit();
+    }
+
+    private void colourSheet(int x, int y, int z, int height, String file) {
+        int width = 520;
+        var page = new BufferedImage(3 * width, Math.ceilDiv(colours.size(), 3) * height, BufferedImage.TYPE_INT_RGB);
+        var g = page.createGraphics();
+        var loader = new ModelLoader();
+        g.setColor(BG);
+        g.fillRect(0, 0, page.getWidth(), page.getHeight());
+        g.setColor(new Color(232, 238, 248));
+        g.setFont(new Font("SansSerif", Font.BOLD, 26));
+        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        try {
+            for (int i = 0; i < colours.size(); i++) {
+                String name = colours.get(i);
+                String label = switch (name) {
+                    case "lgray" -> "Light grey";
+                    case "dgray" -> "Dark grey";
+                    default -> Character.toUpperCase(name.charAt(0)) + name.substring(1);
+                };
+                var view = Artwork.capture(loader.model("blank_BC3b_" + name), 13, BG, x, y, z);
+                int cx = (i % 3) * width + width/2, top = (i / 3) * height;
+                g.drawImage(view, cx-view.getWidth()/2, top+(height-46-view.getHeight())/2, null);
+                g.drawString(label, cx-g.getFontMetrics().stringWidth(label)/2, top+height-25);
+            }
+            ImageIO.write(page, "png", COLOURS.resolve(file).toFile());
+        } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
+        } finally {
+            g.dispose();
+        }
     }
 
     private static void diodeSheet() {
