@@ -1,5 +1,6 @@
 """Assemble the editable above-board models, using the same BC3b drawing and metal as selection/."""
 import json
+import os
 import sys
 import importlib
 from pathlib import Path
@@ -9,6 +10,9 @@ import assemble
 import boards
 
 WORK = Path('display/build/sensors')
+SIMPLE = os.getenv('SENSOR_REVISION')=='simple'
+if SIMPLE:
+    WORK = WORK/'simple'
 OUT = WORK/'assets/models/parts'
 OUT.mkdir(parents=True,exist_ok=True)
 assemble.ART = OUT
@@ -63,19 +67,19 @@ def rgba(c):
 
 
 class Model:
-    def __init__(self,colour,id):
+    def __init__(self,colour,id,trace_end=None):
         name='base_'+colour
         source=json.loads(Path('display/src/main/resources/models/parts',name+'.json').read_text())
         def finish(name,v,model,paint,faces):
             # Short printed traces stop beneath the package or the two feet.
             family,letter=id.split('_')
-            stop={'photo':[4,7,2,5,4,2,8,6], 'thermo':[2,3,8,8,6,8,6,6],
+            stop=trace_end if trace_end is not None else {'photo':[4,7,2,5,4,2,8,6], 'thermo':[2,3,8,8,6,8,6,6],
                   'reed':[8,7,6,6,8,7,7,7], 'touch':[8,6,6,7,8,8,7,7]}[family][ord(letter)-65]
             trace='CE2826FF' if colour=='yellow' else 'F8FAEFFF'
             for sign in (-1,1):
                 for k in range(stop,11):
                     faces['1']['up'][4][16+sign*k]=trace
-            if id in ('thermo_D','thermo_F'):
+            if trace_end is None and id in ('thermo_D','thermo_F'):
                 # Both wires enter at the left of the probe. The return is under the board.
                 faces['1']['up'][3][8]=trace
                 faces['1']['up'][5][8]=trace
@@ -91,7 +95,8 @@ class Model:
         self.data['id']=id
 
     def box(self,x,y,z,w,h,d,material,**faces):
-        assert all(isinstance(n,int) and n>=1 for n in (w,h,d)),(w,h,d)
+        assert all(isinstance(n,int) and n>=0 for n in (w,h,d)),(w,h,d)
+        assert (w,h,d).count(0)<=1
         low=[x-w/2,y,z-d/2]
         high=[x+w/2,y+h,z+d/2]
         assert y>=4 and abs(x)+w/2<=9.5 and abs(z)+d/2<=8.5 and y+h<=20,(low,high)
@@ -99,7 +104,9 @@ class Model:
         assert len(ramp)==7,material
         transparent=any(rgba(t)[6:]!='FF' for t in ramp)
         planes={'up':(w,d),'down':(w,d),'south':(w,h),'north':(w,h),'east':(d,h),'west':(d,h)}
-        assert not faces.keys()-planes.keys()
+        # A single zero extent is a real double-sided sheet in PartMesh.
+        planes={key:size for key,size in planes.items() if 0 not in size}
+        assert not faces.keys()-planes.keys(),(self.data['id'],faces.keys(),planes.keys())
         sprites={}
         for f,(a,b) in planes.items():
             colours=dict(zip('0123456',ramp))
@@ -118,6 +125,21 @@ class Model:
             bounds['from']=list(map(min,bounds['from'],low))
             bounds['to']=list(map(max,bounds['to'],high))
 
+    def print_on_board(self,x,z,rows,ink):
+        # Flush printed contacts share the board sprite so there is no depth tie.
+        host=self.data['elements'][1]['faces']
+        w,h=len(rows[0]),len(rows)
+        left,back=int(16.5+x-w/2),int(4.5+z-h/2)
+        assert 0<=left<=33-w and 0<=back<=9-h
+        sprite=next(src for src,key in assemble.SPRITES.items() if key==host['up'])
+        art=[[row[i:i+8] for i in range(0,len(row),8)] for row in sprite[::-1]]
+        for j,row in enumerate(rows):
+            assert len(row)==w
+            for i,k in enumerate(row):
+                if k!='.':
+                    art[back+j][left+i]=rgba(ink[k])
+        host['up']=assemble.sprite(art,'up')
+
     def write(self):
         (OUT/(self.data['id']+'.json')).write_text(json.dumps(self.data))
 
@@ -126,11 +148,11 @@ def main():
     index=[]
     for name in sys.argv[1:] or FAMILIES:
         title,colour=FAMILIES[name]
-        module=importlib.import_module(name)
+        module=importlib.import_module(('simple.' if SIMPLE else '')+name)
         assert len(set(module.NAMES))==len(module.NAMES)==8
         forms=set()
         for v,letter in enumerate('ABCDEFGH'):
-            b=Model(colour,name+'_'+letter)
+            b=Model(colour,name+'_'+letter,module.STOPS[v] if SIMPLE else None)
             module.draw(b,v)
             forms.add(str([(box['from'],box['to']) for box in b.data['elements']]))
             b.write()

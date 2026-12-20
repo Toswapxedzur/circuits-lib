@@ -12,7 +12,9 @@ import javax.imageio.ImageIO;
 
 /** Draw A-H at the same projection and scale, plus a second view for reading the contact surfaces. */
 public class Sensors extends ApplicationAdapter {
-    static final Path DIR = Path.of("docs/renders/sensors"), WORK = Path.of("display/build/sensors");
+    static final boolean SIMPLE = "simple".equals(System.getenv("SENSOR_REVISION"));
+    static final String SUFFIX = SIMPLE ? "/simple" : "";
+    static final Path DIR = Path.of("docs/renders/sensors"+SUFFIX), WORK = Path.of("display/build/sensors"+SUFFIX);
     static final Color BG = new Color(0x303C50), INK = new Color(0xF1F5FF), RULE = new Color(0x4A5971);
     static final Color MUTE = new Color(0xAEC1D9);
     static final int SCALE = 18, CELL = 730;
@@ -64,6 +66,7 @@ public class Sensors extends ApplicationAdapter {
         String key=line[0];
         Color colour=col<2?new Color(0xFFD455):new Color(0xBEE967);
         int tilt=switch(key) {case "touch" -> 145; case "thermo" -> 82; default -> 107;};
+        if(SIMPLE && key.equals("reed")) tilt=82;
         var pics=new BufferedImage[8];
         int high=0;
         top.label(line[1],col*450+52,60,28,colour);
@@ -81,7 +84,8 @@ public class Sensors extends ApplicationAdapter {
         int step=high+98, width=CELL*2;
         var page=new Sheet(width,110+step*4);
         page.label(line[1],50,67,45,INK);
-        page.label("CIRCUITSLIB    /    SENSORS     0"+(col+1),width-399,62,21,colour);
+        if(SIMPLE) page.label("CIRCUITSLIB    /    SERIES  02",width-362,62,21,colour);
+        else page.label("CIRCUITSLIB    /    SENSORS     0"+(col+1),width-399,62,21,colour);
         for(int i=0;i<8;i++) {
             int x=CELL*(i%2), y=99+(i/2)*step;
             if(i%2==0)page.rule(y);
@@ -90,6 +94,23 @@ public class Sensors extends ApplicationAdapter {
             page.place(pics[i],x+CELL/2,y+62+high/2,CELL-62,high);
         }
         page.write(key);
+    }
+
+    void profiles() throws IOException {
+        String[] ids={"photo_C","photo_H","thermo_G","thermo_H","reed_E","reed_H","touch_D","touch_G"};
+        String[] labels={"Photoresistor C","Photoresistor H","Thermistor G","Thermistor H",
+                         "Reed switch E","Reed switch H","Touch sensor D","Touch sensor G"};
+        var page=new Sheet(CELL*2,1800);
+        page.label("Low-angle views",50,67,43,INK);
+        page.label("CIRCUITSLIB    /    SERIES  02",CELL*2-362,62,21,MUTE);
+        for(int i=0;i<ids.length;i++) {
+            int x=CELL*(i%2),y=98+424*(i/2);
+            if(i%2==0) page.rule(y);
+            page.label(labels[i],x+50,y+45,28,i<4?new Color(0xFFD455):new Color(0xBEE967));
+            var img=Artwork.capture(loader.model(ids[i]),16,BG,41,29,100,new ComponentEntity(),true);
+            page.place(img,x+CELL/2,y+232,CELL-62,364);
+        }
+        page.write("profiles");
     }
 
     @Override public void create() {
@@ -101,7 +122,10 @@ public class Sensors extends ApplicationAdapter {
                 int col=java.util.List.of("photo","thermo","reed","touch").indexOf(data[0]);
                 group(data,top,col);
             }
-            if(lines.size()==4)top.write("top");
+            if(lines.size()==4) {
+                top.write("top");
+                if(SIMPLE) profiles();
+            }
         } catch(IOException ex) {
             throw new IllegalStateException(ex);
         }
