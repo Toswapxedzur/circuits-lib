@@ -1,4 +1,4 @@
-"""Build only the requested 6688 selections and the second vibration-switch round."""
+"""Build only the requested 6688 selections and the third vibration-switch round."""
 import json
 import sys
 from pathlib import Path
@@ -18,10 +18,10 @@ model.OUT.mkdir(parents=True,exist_ok=True)
 
 PAGES = [
     ('vibration','Vibration switch',2,[
-        ('A','Printed slot'),('B','Recessed channel'),('C','Short capsule'),('D','Raised spine')]),
+        ('A','Black sleeve'),('B','Silver end caps'),('C','Crimped seams'),('D','Folded contacts')]),
     ('revised','Motors, light and controls',3,[
-        ('slowmotor','Low-speed motor  ·  A'),('fan','Fan  ·  C with A blades'),('rotor','Rotor  ·  A without ring'),
-        ('spotlight','Spotlight  ·  B enlarged'),('tilt','Tilt switch  ·  A + B'),('mic','Microphone  ·  C + D'),
+        ('slowmotor','Low-speed motor  ·  A'),('fan','Fan  ·  Plain white'),('rotor','Rotor  ·  A without ring'),
+        ('spotlight','Spotlight  ·  B enlarged'),('tilt','Tilt switch  ·  Sealed'),('mic','Microphone  ·  Upright'),
         ('audio','Audio cable  ·  B, clear split'),('snap','Wire  ·  #1 and #2'),('radio','FM radio  ·  C')]),
     ('selected','Optics, leads and accessories',3,[
         ('tree','Fiber-optic tree  ·  A'),('holder','Tree holder  ·  A'),('guide','Light guide  ·  A'),
@@ -49,7 +49,7 @@ def choice(key):
     b = Part('chosen_'+key,base,stop)
     custom = dict(spotlight=rev.spotlight,tilt=rev.tilt,mic=rev.microphone,
                   audio=lambda b:cables.audio(b,1,clear=True),snap=rev.wire,
-                  fan=lambda b:fans.fan(b,2,blades=0),rotor=lambda b:fans.rotor(b,0,ring=False))
+                  fan=lambda b:fans.fan(b,2,blades=0,plain=True),rotor=lambda b:fans.rotor(b,0,ring=False))
     if key in custom:
         custom[key](b)
     else:

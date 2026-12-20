@@ -4,15 +4,17 @@
 
 ## Selected parts and revisions
 
-The [revised group](picks/revised.png) uses low-speed motor A, multicolor fan C with A’s blades, fluorescent rotor A without its outer hoop, spotlight B, a combined A/B tilt switch, a C/D microphone, audio lead B with a transparent junction, wire #1 and FM radio C. The one-stud wire uses the end textures and hardware of wire #2 with the intervening pitch removed. The second wire beside it is for comparison.
+[Updated microphone, fan and tilt switch](picks/changes.png) shows the three parts from above and near board height. The upright microphone sits directly on the board with nine openings in its top grille. The fan pairs housing C with plain white A blades. The tilt switch keeps A’s end contacts and B’s proportions inside an opaque black housing.
 
-[Profiles at the same scale](picks/profiles.png) show the 7 × 7 laser head next to the enlarged 11 × 11 spotlight. Both dimensions of the spotlight body and lens increased by two pixels from B. The microphone uses C’s capsule pitched upward by 36.87°, D’s nine perforations and a wedge beneath the capsule. The tilt switch combines A’s end contacts with B’s visible weight.
+The [revised group](picks/revised.png) uses low-speed motor A, plain white fan, fluorescent rotor A without its outer hoop, spotlight B, a combined A/B tilt switch, an upright microphone, audio lead B with a transparent junction, wire #1 and FM radio C. The one-stud wire uses the end textures and hardware of wire #2 with the intervening pitch removed. The second wire beside it is for comparison.
+
+[Profiles at the same scale](picks/profiles.png) show the 7 × 7 laser head next to the enlarged 11 × 11 spotlight. Both dimensions of the spotlight body and lens increased by two pixels from B.
 
 [Optics, leads and accessories](picks/selected.png) retain A for the tree, holder, light guide, adapters, optical fiber, jumpers, metal wire, battery cover, magnet, maze probe and photodiode. Metal hooks, IR receiver and piezo sounder use B. Push button A already closes while held and springs open on release, so it covers the momentary key. The [shared cases and ratings](picks/shared.png) retain the single drawings from sheet 9. Unspecified families remain outside the current set.
 
-[Vibration switch, second round](picks/vibration.png) replaces the four rejected proposals for selection. The reference has a white crescent, contact and coil above a small horizontal black insert on the green board. A prints the insert flush and includes the kit number. B recesses the stripe between two lips. C and D raise the insert by two units with different profiles. No second-round choice has been made.
+[Vibration switch, third round](picks/vibration.png) uses the same 11 × 3 × 3 dimensions as the axial resistor. Each green strip carries the white contact and coil behind the capsule. A has a continuous black sleeve, B has silver end caps, C has two crimped seams and D uses flat folded contacts. A–C reuse the resistor’s angled leads. The choice remains open.
 
-These are design previews. Edit [the lineup](picks/draw.py), [revised geometry](picks/revisions.py) and [flat switch art](picks/flush.py). Run `sh docs/renders/6688/picks/render.sh` and then `python3 -B docs/renders/6688/picks/book.py` from the root with the prerequisites below. The original comparisons remain available.
+These are design previews. Edit [the lineup](picks/draw.py), [revised geometry](picks/revisions.py) and [fan](fans.py). The previous low-profile switch studies are preserved at revision `f7631d3`. Run `sh docs/renders/6688/picks/render.sh` and then `python3 -B docs/renders/6688/picks/book.py` from the root with the prerequisites below. The original comparisons remain available.
 
 ## Original exploration
 

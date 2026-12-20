@@ -16,7 +16,7 @@ def radial(b, angle, x, y, z, w, h, d, mat, **faces):
             w, h, d, mat, angle, **faces)
 
 
-def fan(b, v, blades=None):
+def fan(b, v, blades=None, *, plain=False):
     # The motor case sits between the snaps. Keep a narrow bearing seam
     # between the stationary shoulder and the rotating dome.
     if v == 0:
@@ -55,11 +55,17 @@ def fan(b, v, blades=None):
             b.box(sign*x, y+2+dy, sign*z, w, 1, d, mat, **faces)
 
         if v == 0:
-            # Long flexible oval paddle with a spine of seven emitters.
-            wing(5, 0, 3, 3)
-            wing(11.5, 0, 10, 5)
-            wing(17, 0, 1, 3)
-            wing(10, 0, 9, 1, 1, LED, up='001234566')
+            # The unlit paddle is a single moulding with a soft leading edge.
+            if plain:
+                wing(5, 0, 3, 3, mat='white', up='555 444 333')
+                wing(11.5, 0, 10, 5, mat='white', up='''
+                    6666655555 5555544444 4444444444 4444444443 3333333333''')
+                wing(17, 0, 1, 3, mat='white', up='5 4 3')
+            else:
+                wing(5, 0, 3, 3)
+                wing(11.5, 0, 10, 5)
+                wing(17, 0, 1, 3)
+                wing(10, 0, 9, 1, 1, LED, up='001234566')
         elif v == 1:
             # Swept blades, solid leading spars and offset trailing lips.
             wing(10, -1, 13, 1, mat='white')

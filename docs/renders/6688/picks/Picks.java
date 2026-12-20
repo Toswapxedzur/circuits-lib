@@ -44,7 +44,7 @@ public class Picks extends Catalog {
         g.setColor(BG);
         g.fillRect(0,0,W,height);
         label(g,first[1],52,80,51,LIGHT,false);
-        label(g,"CIRCUITSLIB    /    6688      •      "+(vibration?"ROUND  02":"SELECTION"),1480,73,24,ACCENT,true);
+        label(g,"CIRCUITSLIB    /    6688      •      "+(vibration?"ROUND  03":"SELECTION"),1480,73,24,ACCENT,true);
         for(int i=0;i<parts.size();i++) {
             var part=parts.get(i);
             int x=30+(i%cols)*step+step/2, y=118+(i/cols)*dy, scale=Integer.parseInt(part[5]);
@@ -71,6 +71,26 @@ public class Picks extends Catalog {
         System.out.println(first[1]);
     }
 
+    void changes() throws IOException {
+        var sheet=new BufferedImage(W,790,BufferedImage.TYPE_INT_RGB);
+        var g=sheet.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        g.setColor(BG);
+        g.fillRect(0,0,W,790);
+        String[] ids={"chosen_mic","chosen_fan","chosen_tilt"};
+        String[] labels={"Microphone","Fan","Tilt switch"};
+        for(int i=0;i<3;i++) {
+            int x=320+580*i;
+            label(g,labels[i],x,62,35,LIGHT,true);
+            view(g,ids[i],15,x,282,552,390,false);
+            var low=Artwork.capture(loader.model(ids[i]),11,BG,18,17,100,new ComponentEntity(),true);
+            if(low.getWidth()>552 || low.getHeight()>260) throw new IllegalArgumentException(ids[i]);
+            g.drawImage(low,x-low.getWidth()/2,745-low.getHeight(),null);
+        }
+        g.dispose();
+        ImageIO.write(sheet,"png",OUTPUT.resolve("changes.png").toFile());
+    }
+
     void profiles() throws IOException {
         var sheet=new BufferedImage(W,610,BufferedImage.TYPE_INT_RGB);
         var g=sheet.createGraphics();
@@ -82,7 +102,7 @@ public class Picks extends Catalog {
         g.setColor(RULE);
         g.drawLine(52,118,W-52,118);
         String[] keys={"reference_laser","chosen_spotlight","chosen_mic"};
-        String[] labels={"Laser  ·  7 × 7","Spotlight  ·  11 × 11","Microphone  ·  37° upward"};
+        String[] labels={"Laser  ·  7 × 7","Spotlight  ·  11 × 11","Microphone  ·  Upright"};
         for(int i=0;i<3;i++) {
             var im=Artwork.capture(loader.model(keys[i]),15,BG,i==2?118:42,24,100,new ComponentEntity(),true);
             int x=320+580*i;
@@ -103,6 +123,7 @@ public class Picks extends Catalog {
             }
             for(var parts:pages.values()) page(parts);
             profiles();
+            changes();
         } catch(IOException ex) {
             throw new IllegalStateException(ex);
         }

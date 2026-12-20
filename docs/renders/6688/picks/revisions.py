@@ -1,4 +1,4 @@
-"""Second pass. All coordinates use the original 6688 grid."""
+"""Selected parts. All coordinates use the original 6688 grid."""
 import json
 from pathlib import Path
 
@@ -25,49 +25,39 @@ def spotlight(b):
 
 
 def tilt(b):
-    # A's axial end contacts around a short cutaway of B's roller track.
+    # Keep the end ferrules, solid return and proportions of the A/B hybrid.
     for s in (-1,1):
         b.box(s*8,4,-3,1,4,1,'steel')
         b.box(s*6.5,7,-3,2,1,1,'steel')
         b.box(s*5,5,-3,1,5,5,'steel')
         b.box(s*4,5,-3,1,5,5,'iron')
-        b.box(s*3,6,-3,1,1,3,'gold')
-        b.box(0,6,-3+s*2,7,4,1,'black')
-    b.box(0,5,-3,7,1,5,'black')
     b.box(0,4,-3,3,1,3,'copper')
-    b.box(-1,6,-3,1,1,1,'steel')
-    b.box(-1,7,-3,3,2,3,'steel',up='665 554 432')
-    b.box(-1,9,-3,1,1,1,'white')
-    b.box(0,10,-3,7,0,3,'glass',up='6554444 4333333 4333332')
+    b.box(0,5,-3,7,5,5,'black',
+          up='5555444 4444443 4444433 3333332 3332222',
+          south='3333332 3322222 2222221 2222221 1111110')
 
 
 def microphone(b):
-    # C's capsule pitched up by atan(3/4). D's 3 by 3 pattern has real holes.
+    # The 7 × 7 cartridge sits directly on the strip. Its open grille faces +Y.
     for sign in (-1,1):
         b.print_on_board(sign*6,0,['s'*9],{'s':'CE2826'})
     b.print_on_board(8,2,transducers.CROSS,{'s':'CE2826'})
-    first = len(b.data['quads'])
-    def piece(x,y,z,w,h,d,mat,**faces):
-        b.blade(x,y,z,w,h,d,mat,0,**faces)
-    piece(0,4,0,7,7,5,'steel',up='6665554 5555443 5544443 5444443 4444332')
-    piece(0,4,3,7,7,1,'black',south='3333332 2212121 2111111 2111111 2111111 2111111 1111110')
-    for y in (4,6,8,10):
-        piece(0,y,4,7,1,1,'steel',south={10:'6665554',8:'5554443',6:'5444443',4:'4433332'}[y])
+    b.box(0,4,0,7,5,7,'steel',south='4555443 4554433 4544333 4443332 3332222',
+          east='3333322 3333222 3332222 3322222 2222111')
+    b.box(0,9,0,7,1,7,'black',up='2222222 1111111 1111111 1111111 1111111 1111111 1111111')
+    liner = (['kkkkkkk'],{'k':'111B2D'})
+    for z,row in zip((-3,-1,1,3),('6665554','5554443','5444443','4433332')):
+        inside = {}
+        if z<3:
+            inside['south'] = liner
+        if z>-3:
+            inside['north'] = liner
+        b.box(0,10,z,7,1,1,'steel',up=row,**inside)
     for x in (-3,-1,1,3):
-        for y in (5,7,9):
-            piece(x,y,4,1,1,1,'steel',south='5' if x<0 else '4')
-    def pitch(x,y,z):
-        h,d = y-4,z+2.5
-        return [x,4+.8*h+.6*d,-1.5-.6*h+.8*d]
-    for face in b.data['quads'][first:]:
-        # Adjacent faces share points in the original box.
-        face['corners'] = [pitch(*point) for point in face['corners']]
-        assert min(point[1] for point in face['corners'])>=4
-    # Concealed wedge under the cartridge. No side uprights or pivot hardware.
-    b.box(0,4,2.5,5,3,0,'white',south='44333 33332 22221')
-    for x in (-2.5,2.5):
-        a,c,d = [x,4,-1.5],[x,4,2.5],[x,7,2.5]
-        b.quad([c,d,d,a],assemble.sprite([['A9B8CCFF']*3]*4,'quad'))
+        for z in (-2,0,2):
+            inside = {f:(['k'],{'k':'111B2D'}) for f in ('east','west')
+                      if not (f=='east' and x==3 or f=='west' and x==-3)}
+            b.box(x,10,z,1,1,1,'steel',up='5' if x<0 else '4',**inside)
 
 
 def stock(name):
@@ -109,27 +99,47 @@ def button(b):
 
 
 def vibration(b,v):
-    if v<2:
-        import flush
-        flush.draw(b,v)
-        return
-    # Two alternative dark packages under the printed coil. The black dots
-    # flank the switch, with all of the white symbol work on the board.
-    ink = dict(w='F4FAEF',p='BAE7D0',k='162126',s='435058')
-    b.print_on_board(-7,0,[
-        '..www..','.w.....','w..ww..','w.wwwww','w..ww..','.w.....','..www..'
-    ],ink)
-    b.print_on_board(-10,0,['w'],ink)
-    b.print_on_board(8,0,['wwwww'],ink)
-    if v==2:
-        b.print_on_board(1,-1,['.pp.pp.pp.','w..w..w..w','.ww.ww.ww.'],ink)
-        for x in (-4,5):
-            b.print_on_board(x,2,['k'],ink)
-        b.box(.5,4,2,6,2,3,'black',up='554443 332222 222211',south='332221 111110')
-        b.box(-3,4,2,1,2,3,'iron',up='5 4 3')
+    # Each axial body spans x ±5.5. Move it two pixels toward the front
+    # so the crescent and winding remain visible above it.
+    ink = {'w':'F8FAEF','c':'C7EACA','k':'182436'}
+    b.print_on_board(-7.5,-1,['..www.', '.w....','w..w..','w.wwww','w..w..','.w....','..ww..'],ink)
+    b.print_on_board(0,-2,['.cc.cc.cc..','c..c..c..c.','w.cc.cc..ww'],ink)
+    if v==0:
+        b.print_on_board(8,0,['wwwww'],ink)
+        b.print_on_board(5,0,['w'],ink)
     else:
-        b.print_on_board(1,-1,['.ww.ww.ww.','w..w..w..w','.pp.pp.pp.'],ink)
-        for x in (-5,6):
-            b.print_on_board(x,2,['sk','kk'],ink)
-        b.box(.5,4,2,8,1,3,'iron',up='43333332 21111111 21111111')
-        b.box(.5,5,2,8,1,1,'black',up='54443332',south='21111111')
+        b.print_on_board(8,-1,['wwwww'],ink)
+    for sign in (-1,1):
+        b.print_on_board(sign*8,2,['k'],ink)
+    if v==0:
+        b.print_on_board(8,-3,['c.ccc','c.c.c','c.ccc'],ink)
+    start = len(b.data['elements'])
+    if v==0:
+        b.box(0,4,2,11,3,3,'black',up='55554444443 34444433332 33333332222',
+              south='33333333222 22222222221 11111111110')
+    elif v==1:
+        b.box(0,4,2,9,3,3,'black',up='455555443 344444332 233333222',
+              south='344443332 233332222 111111110')
+        for side in (-1,1):
+            b.box(5*side,4,2,1,3,3,'steel',up='6 5 3',south='4 3 2')
+    elif v==2:
+        b.box(0,4,2,7,3,3,'black',up='5555443 4443332 3332222',south='3333332 2222221 1111110')
+        for side in (-1,1):
+            b.box(4*side,4,2,1,3,3,'iron',up='5 4 3',south='3 2 1')
+            b.box(5*side,4,2,1,3,3,'black',up='4 3 2',south='2 1 0')
+    else:
+        b.box(0,4,2,11,3,3,'black',up='45555555443 33344443332 22233332221',
+              south='33344333222 22233222221 11122111110')
+    body = b.data['elements'][start:]
+    assert sum(e['to'][0]-e['from'][0] for e in body)==11
+    assert all(e['from'][1:]==[4,.5] and e['to'][1:]==[7,3.5] for e in body)
+    if v==3:
+        for sign in (-1,1):
+            b.box(6.5*sign,6,2,2,0,1,'steel')
+            b.box(7.5*sign,4,2,0,2,1,'steel')
+    else:
+        # Reuse the actual three-texel ribbons and shading of the stock resistor.
+        for lead in stock('resistor')['quads']:
+            for point in lead['corners']:
+                point[2]+=2
+            b.data['quads'].append(lead)
