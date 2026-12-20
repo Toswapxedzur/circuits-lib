@@ -114,6 +114,63 @@ public class Picks extends Catalog {
         ImageIO.write(sheet,"png",OUTPUT.resolve("profiles.png").toFile());
     }
 
+    /** Render the selection alone. Keep all alternative letters off the plate except switch B. */
+    void lineup(String name, boolean series) throws IOException {
+        var rows=Files.readAllLines(SOURCE.resolve(name+".tsv"));
+        int width=series?3584:1920, dy=340, height=136+rows.size()*dy;
+        var plate=new Selected.Plate(width,height);
+        var g=plate.g;
+        g.setColor(BG);
+        g.fillRect(0,0,width,height);
+        label(g,series?"CircuitsLib":"6688   /   Selected parts",54,86,55,LIGHT,false);
+        label(g,series?"SELECTED ARTWORK     /     FULL SERIES":"CIRCUITSLIB     /     33 PARTS",
+                width-(series?322:259),80,26,ACCENT,true);
+        for(int r=0;r<rows.size();r++) {
+            String[] cells=rows.get(r).split("\t");
+            int step=(width-64)/cells.length, y=132+r*dy;
+            g.setColor(RULE);
+            g.drawLine(52,y,width-52,y);
+            for(int c=0;c<cells.length;c++) {
+                String[] cell=cells[c].split("[|]");
+                String key=cell[0],id=cell[1],caption=cell[2];
+                int x=32+step*c+step/2;
+                boolean chosen=key.equals("vibration");
+                label(g,caption,x,y+dy-34,32,chosen?ACCENT:SOFT,true);
+                if(g.getFontMetrics().stringWidth(caption)>step-14)
+                    throw new IllegalStateException("Label too wide: "+caption);
+                if(key.equals("B_base_yellow")) {
+                    for(int side:new int[]{-1,1}) {
+                        var im=Artwork.capture(loader.model(id),7,BG,23,side*90,100,new ComponentEntity(),true);
+                        g.drawImage(im,x-im.getWidth()/2,y+135-side*63-im.getHeight()/2,null);
+                    }
+                    continue;
+                }
+                boolean lit=key.startsWith("lit_"), led=key.endsWith("_led");
+                var state=new ComponentEntity();
+                if(lit) state.emit(led?new com.badlogic.gdx.graphics.Color(.95f,.105f,.06f,1f)
+                                      :new com.badlogic.gdx.graphics.Color(.96f,.69f,.19f,1f),13f);
+                int pitch=switch(key) { case "D_speaker" -> 54; case "C_solar_panel","large_8" -> 144; default -> 100; };
+                int px=switch(key) {
+                    case "tree","C_solar_panel","dynamo_D" -> 6;
+                    case "snap","magnet" -> 15;
+                    case "holder","hooks" -> 12;
+                    case "large_8","cover","adapters" -> 9;
+                    default -> 11;
+                };
+                BufferedImage im;
+                do {
+                    im=Artwork.capture(loader.model(id),px,BG,28,pitch,100,state,true);
+                    if(im.getWidth()<=step-44 && im.getHeight()<=dy-92) break;
+                    if(--px<4) throw new IllegalStateException("Part too large: "+id);
+                } while(true);
+                if(lit) plate.light(im,x,y+137,px,led,true);
+                else g.drawImage(im,x-im.getWidth()/2,y+137-im.getHeight()/2,null);
+            }
+        }
+        g.dispose();
+        ImageIO.write(plate.page,"png",OUTPUT.resolve(name+".png").toFile());
+    }
+
     @Override public void create() {
         try {
             var pages=new LinkedHashMap<String,ArrayList<String[]>>();
@@ -124,6 +181,8 @@ public class Picks extends Catalog {
             for(var parts:pages.values()) page(parts);
             profiles();
             changes();
+            lineup("lineup",false);
+            lineup("series",true);
         } catch(IOException ex) {
             throw new IllegalStateException(ex);
         }

@@ -1,8 +1,10 @@
 # CircuitsLib · 6688
 
-[Current selections and revisions](picks/6688-picks.pdf) · [Original ten comparison sheets](6688.pdf)
+[Full series](picks/series.png) · [33 selected 6688 parts](picks/lineup.png) · [Selection PDF](picks/6688-picks.pdf) · [Original ten comparison sheets](6688.pdf)
 
 ## Selected parts and revisions
+
+The owner chose **vibration switch B from round 3**, the black 11 × 3 × 3 capsule with silver end caps and angled leads. Its label is highlighted on both lineups. The series sheet includes the earlier sensor, instrument, generator and laser choices and both power states of lamp B and LED A. The sheets use different magnifications to keep small accessories readable.
 
 [Updated microphone, fan and tilt switch](picks/changes.png) shows the three parts from above and near board height. The upright microphone sits directly on the board with nine openings in its top grille. The fan pairs housing C with plain white A blades. The tilt switch keeps A’s end contacts and B’s proportions inside an opaque black housing.
 
@@ -12,9 +14,9 @@ The [revised group](picks/revised.png) uses low-speed motor A, plain white fan, 
 
 [Optics, leads and accessories](picks/selected.png) retain A for the tree, holder, light guide, adapters, optical fiber, jumpers, metal wire, battery cover, magnet, maze probe and photodiode. Metal hooks, IR receiver and piezo sounder use B. Push button A already closes while held and springs open on release, so it covers the momentary key. The [shared cases and ratings](picks/shared.png) retain the single drawings from sheet 9. Unspecified families remain outside the current set.
 
-[Vibration switch, third round](picks/vibration.png) uses the same 11 × 3 × 3 dimensions as the axial resistor. Each green strip carries the white contact and coil behind the capsule. A has a continuous black sleeve, B has silver end caps, C has two crimped seams and D uses flat folded contacts. A–C reuse the resistor’s angled leads. The choice remains open.
+[Vibration switch, third round](picks/vibration.png) uses the same 11 × 3 × 3 dimensions as the axial resistor. Each green strip carries the white contact and coil behind the capsule. A has a continuous black sleeve, B has silver end caps, C has two crimped seams and D uses flat folded contacts. A–C reuse the resistor’s angled leads.
 
-These are design previews. Edit [the lineup](picks/draw.py), [revised geometry](picks/revisions.py) and [fan](fans.py). The previous low-profile switch studies are preserved at revision `f7631d3`. Run `sh docs/renders/6688/picks/render.sh` and then `python3 -B docs/renders/6688/picks/book.py` from the root with the prerequisites below. The original comparisons remain available.
+These are design previews. Edit [the two lineup layouts](picks/lineup.py), [the selection](picks/draw.py), [revised geometry](picks/revisions.py) and [fan](fans.py). The previous low-profile switch studies are preserved at revision `f7631d3`. Run `sh docs/renders/6688/picks/render.sh` and then `python3 -B docs/renders/6688/picks/book.py` from the root with the prerequisites below. The original comparisons remain available.
 
 ## Original exploration
 

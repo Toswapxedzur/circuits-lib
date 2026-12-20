@@ -1,4 +1,4 @@
-"""Bind the five selection views at their original aspect ratios."""
+"""Bind the lineups and detail views at their original aspect ratios."""
 from pathlib import Path
 from reportlab import rl_config
 from reportlab.pdfgen.canvas import Canvas
@@ -9,8 +9,9 @@ root = Path(__file__).resolve().parent
 book = Canvas(str(root/'6688-picks.pdf'),pageCompression=1,invariant=1)
 book.setTitle('CircuitsLib   /   6688 selections and revisions')
 book.setAuthor('CircuitsLib Design')
-for key,title in [('revised','Motors, light and controls'),('profiles','Head profiles'),
-                  ('vibration','Vibration switch'),('selected','Optics, leads and accessories'),
+for key,title in [('series','CircuitsLib selections'),('lineup','33 selected 6688 parts'),
+                  ('revised','Motors, light and controls'),('profiles','Head profiles'),
+                  ('changes','Microphone, fan and tilt switch'),('selected','Optics, leads and accessories'),
                   ('shared','Shared cases and ratings')]:
     image = ImageReader(str(root/(key+'.png')))
     w,h = image.getSize()
