@@ -58,8 +58,9 @@ if __name__=='__main__':
     groups=sys.argv[1:] or ['meters','digit','bars']
     index=[instruments(name) for name in groups if name!='sensors']
     if 'digit' in groups:
-        import small_digit
+        import small_digit,large_digit
         small_digit.generate()
+        large_digit.generate()
     (WORK/'index.tsv').write_text('\n'.join(index))
     (WORK/'sprites.json').write_text(json.dumps({key:rows for rows,key in assemble.SPRITES.items()}))
     path=Path('display/src/main/java/com/minecart/display/render/engine/InstancedShader.java')

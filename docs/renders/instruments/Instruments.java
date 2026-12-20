@@ -127,10 +127,10 @@ public class Instruments extends ApplicationAdapter {
         }
     }
 
-    BufferedImage small(String style,int value,int scale,int x,int y,int z) {
+    BufferedImage numeral(String style,int value,int scale,int x,int y,int z) {
         var img=Artwork.capture(loader.model(style+"_"+value),scale,Sensors.BG,
                 x,y,z,new ComponentEntity(),true);
-        if(value!=10) bloom(img,small(style,10,scale,x,y,z),scale);
+        if(value!=10) bloom(img,numeral(style,10,scale,x,y,z),scale);
         return img;
     }
 
@@ -141,9 +141,9 @@ public class Instruments extends ApplicationAdapter {
             int cx=430+860*i;
             s.label(i==0?"D1":"D2",cx-376,66,37,ACCENT);
             s.label(i==0?"Flat leads":"Sloping leads",cx-300,66,34,INK);
-            s.place(small(style,2,22,18,171,100),cx,290,820,370);
-            s.place(small(style,2,22,0,120,0),cx,620,820,228);
-            s.place(small(style,10,22,12,42,100),cx,889,820,257);
+            s.place(numeral(style,2,22,18,171,100),cx,290,820,370);
+            s.place(numeral(style,2,22,0,120,0),cx,620,820,228);
+            s.place(numeral(style,10,22,12,42,100),cx,889,820,257);
         }
         s.rule(95);
         s.rule(490);
@@ -151,11 +151,28 @@ public class Instruments extends ApplicationAdapter {
         s.rule(1025);
         for(int i=0;i<10;i++) {
             int scale=16;
-            var part=small("flat",i,scale,0,120,0);
+            var part=numeral("flat",i,scale,0,120,0);
             var face=part.getSubimage((part.getWidth()-5*scale)/2,(part.getHeight()-7*scale)/2,5*scale,7*scale);
             s.place(face,131+162*i,1100,100,125);
         }
         s.write("small-digit");
+    }
+
+    void largeDigit() throws IOException {
+        var s=new Sheet(1540,1030);
+        s.label("Seven-segment display",51,67,40,INK);
+        s.label("3 × 3     /     7 TERMINALS",1168,64,24,ACCENT);
+        s.rule(99);
+        s.place(numeral("large",2,18,20,155,100),393,464,738,704);
+        s.place(numeral("large",10,20,0,120,0),1155,464,708,704);
+        s.rule(829);
+        for(int i=0;i<10;i++) {
+            int scale=6;
+            var board=numeral("large",i,scale,0,120,0);
+            var lens=board.getSubimage(9*scale,9*scale,15*scale,23*scale);
+            s.place(lens,95+150*i,929,100,148);
+        }
+        s.write("large-digit");
     }
 
     @Override public void create() {
@@ -165,7 +182,10 @@ public class Instruments extends ApplicationAdapter {
                 String[] fields=row.split("\t");
                 if(fields[0].equals("meters")) meters(fields);
                 else displays(fields);
-                if(fields[0].equals("digit")) compactDigit();
+                if(fields[0].equals("digit")) {
+                    compactDigit();
+                    largeDigit();
+                }
             }
         } catch(IOException ex) {
             throw new IllegalStateException(ex);
