@@ -116,7 +116,7 @@ def plug(b, v, x, z):
     return (x+1, 5, z+5) if v == 1 else (x-(3 if v == 3 else 2), 5, z)
 
 
-def audio(b, v):
+def audio(b, v, clear=False):
     # Plug position, split, and the folded white cord between them.
     x, z, split, cord = [
         (2, -10, (-2, 5, 0), [(-9, 5, -10), (-14, 5, -6), (-14, 5, -2), (-10, 5, 0)]),
@@ -127,7 +127,12 @@ def audio(b, v):
                                  (-13, 5, 8), (-10, 5, 8), (-10, 5, 1), (-7, 5, -2)]),
     ][v]
     b.path([plug(b, v, x, z), *cord, split], 'white')
-    b.box(split[0], 4, split[2], 3, 2, 3, 'cream' if v == 0 else 'white')
+    if clear:
+        # The three white conductors meet inside the transparent Y sleeve.
+        b.box(split[0], 4, split[2], 3, 2, 3, 'glass',
+              up='655 534 442', south='544 222')
+    else:
+        b.box(split[0], 4, split[2], 3, 2, 3, 'cream' if v == 0 else 'white')
     for s, color in ((-1, 'green'), (1, 'red')):
         snap = terminal(b, v, s*(5, 11, 5, 5)[v], 12, color, -1)
         b.path([split, (snap[0], 5, split[2]+3), snap], 'white')

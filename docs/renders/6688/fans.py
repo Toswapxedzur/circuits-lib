@@ -16,7 +16,7 @@ def radial(b, angle, x, y, z, w, h, d, mat, **faces):
             w, h, d, mat, angle, **faces)
 
 
-def fan(b, v):
+def fan(b, v, blades=None):
     # The motor case sits between the snaps. Keep a narrow bearing seam
     # between the stationary shoulder and the rotating dome.
     if v == 0:
@@ -48,6 +48,8 @@ def fan(b, v):
     if v != 2:
         b.box(0, y+5, 0, 3, 1, 3, 'white')
 
+    if blades is not None:
+        v = blades
     for sign in (-1, 1):
         def wing(x, z, w, d, dy=0, mat=FROST, **faces):
             b.box(sign*x, y+2+dy, sign*z, w, 1, d, mat, **faces)
@@ -101,10 +103,11 @@ def hoop(b, radius, height):
                 b.box(i*q, 5, j*q, 1, height, 1, LIME)
 
 
-def rotor(b, v):
+def rotor(b, v, ring=True):
     radius = (17, 18, 19, 17)[v]
     thickness = 2 if v == 2 else 1
-    hoop(b, radius, thickness)
+    if ring:
+        hoop(b, radius, thickness)
     # Square drive socket, visible down to the base of the collar.
     s = 3 if v in (0, 2) else 4
     for side in (-1, 1):

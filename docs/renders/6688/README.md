@@ -1,6 +1,20 @@
 # CircuitsLib · 6688
 
-[Open the ten comparison sheets](6688.pdf)
+[Current selections and revisions](picks/6688-picks.pdf) · [Original ten comparison sheets](6688.pdf)
+
+## Selected parts and revisions
+
+The [revised group](picks/revised.png) uses low-speed motor A, multicolor fan C with A’s blades, fluorescent rotor A without its outer hoop, spotlight B, a combined A/B tilt switch, a C/D microphone, audio lead B with a transparent junction, wire #1 and FM radio C. The one-stud wire uses the end textures and hardware of wire #2 with the intervening pitch removed. The second wire beside it is for comparison.
+
+[Profiles at the same scale](picks/profiles.png) show the 7 × 7 laser head next to the enlarged 11 × 11 spotlight. Both dimensions of the spotlight body and lens increased by two pixels from B. The microphone uses C’s capsule pitched upward by 36.87°, D’s nine perforations and a wedge beneath the capsule. The tilt switch combines A’s end contacts with B’s visible weight.
+
+[Optics, leads and accessories](picks/selected.png) retain A for the tree, holder, light guide, adapters, optical fiber, jumpers, metal wire, battery cover, magnet, maze probe and photodiode. Metal hooks, IR receiver and piezo sounder use B. Push button A already closes while held and springs open on release, so it covers the momentary key. The [shared cases and ratings](picks/shared.png) retain the single drawings from sheet 9. Unspecified families remain outside the current set.
+
+[Vibration switch, second round](picks/vibration.png) replaces the four rejected proposals for selection. The reference has a white crescent, contact and coil above a small horizontal black insert on the green board. A prints the insert flush and includes the kit number. B recesses the stripe between two lips. C and D raise the insert by two units with different profiles. No second-round choice has been made.
+
+These are design previews. Edit [the lineup](picks/draw.py), [revised geometry](picks/revisions.py) and [flat switch art](picks/flush.py). Run `sh docs/renders/6688/picks/render.sh` and then `python3 -B docs/renders/6688/picks/book.py` from the root with the prerequisites below. The original comparisons remain available.
+
+## Original exploration
 
 Choose a letter independently for each row. On sheet 9 only the radio has four options. The rest of that sheet shows one treatment per function or rating. Sheet 10 shows the storage case from the catalog header, then three examples of how matching parts look together. The tree plugs and holders are paired by letter.
 
