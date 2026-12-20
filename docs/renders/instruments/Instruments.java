@@ -127,6 +127,37 @@ public class Instruments extends ApplicationAdapter {
         }
     }
 
+    BufferedImage small(String style,int value,int scale,int x,int y,int z) {
+        var img=Artwork.capture(loader.model(style+"_"+value),scale,Sensors.BG,
+                x,y,z,new ComponentEntity(),true);
+        if(value!=10) bloom(img,small(style,10,scale,x,y,z),scale);
+        return img;
+    }
+
+    void compactDigit() throws IOException {
+        var s=new Sheet(1720,1176);
+        for(int i=0;i<2;i++) {
+            String style=i==0?"flat":"slope";
+            int cx=430+860*i;
+            s.label(i==0?"D1":"D2",cx-376,66,37,ACCENT);
+            s.label(i==0?"Flat leads":"Sloping leads",cx-300,66,34,INK);
+            s.place(small(style,2,22,18,171,100),cx,290,820,370);
+            s.place(small(style,2,22,0,120,0),cx,620,820,228);
+            s.place(small(style,10,22,12,42,100),cx,889,820,257);
+        }
+        s.rule(95);
+        s.rule(490);
+        s.rule(750);
+        s.rule(1025);
+        for(int i=0;i<10;i++) {
+            int scale=16;
+            var part=small("flat",i,scale,0,120,0);
+            var face=part.getSubimage((part.getWidth()-5*scale)/2,(part.getHeight()-7*scale)/2,5*scale,7*scale);
+            s.place(face,131+162*i,1100,100,125);
+        }
+        s.write("small-digit");
+    }
+
     @Override public void create() {
         try {
             selection();
@@ -134,6 +165,7 @@ public class Instruments extends ApplicationAdapter {
                 String[] fields=row.split("\t");
                 if(fields[0].equals("meters")) meters(fields);
                 else displays(fields);
+                if(fields[0].equals("digit")) compactDigit();
             }
         } catch(IOException ex) {
             throw new IllegalStateException(ex);

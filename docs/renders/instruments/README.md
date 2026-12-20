@@ -2,6 +2,16 @@
 
 [Sensor selections](sensors.png) · [Voltmeter and ammeter pairs](meters.png) · [Digit on](digit.png) / [off](digit-off.png) · [Bar graph on](bars.png) / [off](bars-off.png)
 
+## Compact digit D
+
+[Two lead layouts and digits 0–9](small-digit.png) · [Editable artwork](small_digit.py)
+
+The original D has a 9 × 13 case with folded pins. Both revisions use the same 5 × 7 case set directly on the nine-pixel-wide white board. This leaves one pixel of board at the front and back. The cyan numeral occupies 3 × 5 pixels. Adjacent segments share their corner pixels so the uprights stay continuous on digits such as 1 and 0.
+
+D1 lays all six leads flat. The outer four angle toward the board corners and the middle pair line up with the stud traces. D2 tests the angle in side view, with each lead descending directly from the top edge to the board. Each lead is one 1 × 4 sheet. The flat preview lifts the metal print by 1/64 unit to keep it visible on the board surface.
+
+Run `sh docs/renders/instruments/render.sh digit` for the digit sheets and sensor selections. Neither lead layout specifies a pinout.
+
 ## Selected sensors
 
 The owner selected Series 02 photoresistor A with two simple downward leads, reed switch B and touch sensor B. The revised ceramic face omits the three-pixel silver markings. The two leads are thin upright sheets that land directly on the traces. B models reuse the [unchanged drawings](../sensors/simple/). The thermistor is deferred until temperature is available. None of the earlier thermistor designs was selected, so start fresh then.
@@ -16,6 +26,6 @@ These are static artwork studies. The two-post display bases illustrate size and
 
 ## Regenerate
 
-Run `sh docs/renders/instruments/render.sh` from the repository root in a graphical macOS session with JDK 21 and Python 3. Prepare the display libraries once with `./gradlew --max-workers=3 :display:installDist` if needed. The hidden renderer writes these six sheets and a separate model and texture set under `display/build/instruments/assets`. Keep its textures with its models. The local atlas identifiers can repeat between preview sets.
+Run `sh docs/renders/instruments/render.sh` from the repository root in a graphical macOS session with JDK 21 and Python 3. Prepare the display libraries once with `./gradlew --max-workers=3 :display:installDist` if needed. The hidden renderer writes these seven sheets and a separate model and texture set under `display/build/instruments/assets`. Keep its textures with its models. The local atlas identifiers can repeat between preview sets.
 
 Edit the analog faces in [meters.py](meters.py), the digit masks in [digit.py](digit.py), the bar graph cells in [bars.py](bars.py) and the photoresistor in [study.py](study.py). [Instruments.java](Instruments.java) contains cameras, layout and the preview glow.
