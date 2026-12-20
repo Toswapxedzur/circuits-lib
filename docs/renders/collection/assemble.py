@@ -31,7 +31,7 @@ def sprite(rows, face):
     return SPRITES.setdefault(key,'study_%04d' % len(SPRITES))
 
 
-def draw(name, v, source):
+def draw(name, v, source, finish=None):
     model = copy.deepcopy(source)
     stock = STOCK[name]
     faces = copy.deepcopy(stock)
@@ -67,6 +67,8 @@ def draw(name, v, source):
     for module,group in GROUPS.items():
         if name in group.split():
             importlib.import_module(module).draw(name,v,model,paint)
+    if finish:
+        finish(name,v,model,paint,faces)
     assert model==source
     boards.recesses(model, faces)
 

@@ -22,10 +22,10 @@ public class CollectionPreview extends ApplicationAdapter {
         Row(String id, String label, int scale) {this(id,label,scale,26,104,100);}
     }
 
-    public static void main(String[] args) throws IOException {
-        Path textures = WORK.resolve("assets/textures/parts");
+    static void writeSprites(Path work) throws IOException {
+        Path textures = work.resolve("assets/textures/parts");
         Files.createDirectories(textures);
-        var atlas = JsonParser.parseString(Files.readString(WORK.resolve("sprites.json"))).getAsJsonObject();
+        var atlas = JsonParser.parseString(Files.readString(work.resolve("sprites.json"))).getAsJsonObject();
         for (var entry : atlas.entrySet()) {
             var data = entry.getValue().getAsJsonArray();
             int w = data.get(0).getAsString().length()/8;
@@ -37,6 +37,10 @@ public class CollectionPreview extends ApplicationAdapter {
             }
             ImageIO.write(image,"png",textures.resolve(entry.getKey()+".png").toFile());
         }
+    }
+
+    public static void main(String[] args) throws IOException {
+        writeSprites(WORK);
         var config = new Lwjgl3ApplicationConfiguration();
         config.setInitialVisible(false);
         config.disableAudio(true);

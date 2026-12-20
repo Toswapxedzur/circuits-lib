@@ -157,3 +157,18 @@ The renderer checks the colour names against the project list and preserves the 
 
 The collection covers all 64 models and seven distinct symbols. The 15 rectangular boards
 keep BC3b and show four steel finishes. The T-boards have four separate plastic drawings.
+
+## Selected parts and lighting
+
+[Combined selection](selection/lineup.png) · [LED A and lamps A–D, unlit and lit](selection/lights.png)
+
+The selection uses B studs with A sockets throughout, motor B with rotor D and a B tee board
+with the A resistor assembly. Both transistor bodies use B. All four lamp housings remain
+under consideration. [The selection and powered pixel grids](selection/selected.py) reuse
+the collection drawings. [The sheet renderer](selection/Selected.java) uses an upper-left key,
+a preview shader for fill and emission, a local point light and a small bloom around each source.
+The lit images illustrate the intended appearance at one brightness. They do not simulate a circuit.
+
+Run `sh docs/renders/selection/render.sh` from the checkout root after the gallery installDist
+step with JDK 21 on macOS and Python 3.9 or later. The generated models, textures and shader
+stay under `display/build/selection`. The production display code and assets are unchanged.

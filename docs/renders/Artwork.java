@@ -115,11 +115,18 @@ public final class Artwork extends ApplicationAdapter {
     }
 
     static BufferedImage capture(ComponentModel model, int scale, Color backdrop, int xEye, int yEye, int zEye) {
+        return capture(model,scale,backdrop,xEye,yEye,zEye,new ComponentEntity(),false);
+    }
+
+    static BufferedImage capture(ComponentModel model, int scale, Color backdrop, int xEye, int yEye, int zEye,
+                                 ComponentEntity state, boolean upperLeft) {
         var engine = new EngineRenderer();
         int w = Gdx.graphics.getBackBufferWidth(), h = Gdx.graphics.getBackBufferHeight();
         try {
-            engine.add(new ComponentInstance(model, new Matrix4()));
+            engine.add(new ComponentInstance(model, new Matrix4(),state));
             engine.build();
+            // Keep the hand-drawn atlas and aim only the cast shadow pass.
+            if (upperLeft) engine.setLightDir(-0.63f, 1.1f, -0.38f);
             var cam = new OrthographicCamera((float) w / scale, (float) h / scale);
             var bounds = model.visual;
             if (xEye == 0 && zEye == 0) cam.up.set(0, 0, -1);
