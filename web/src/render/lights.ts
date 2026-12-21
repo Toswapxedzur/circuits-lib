@@ -2,6 +2,10 @@ import * as T from 'three'
 import type { Board, Part, Readings } from '../types'
 import { brightness, emission, lightSourceId, paths, powered, type Light } from '../lightPaths'
 
+// Camera exposure is applied in the display shaders only. Transport, source
+// thresholds, detector readings and light selection all use unscaled power.
+export const exposure = 1.6
+export const ambientResponse = 0.47
 export const shadowSlots = 8
 export const nearPlane = { package: 4, surface: 0.05 }
 export const profile = { bulb: 0, led: 1, spot: 2, bounce: 3, laser: 4 }

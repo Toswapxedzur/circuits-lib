@@ -12,6 +12,7 @@ import {
   graphicsKey,
   loadBookmarks,
   loadGraphics,
+  saveGraphics,
   pixelRatio,
   sunAngles,
   sunDirection,
@@ -72,6 +73,32 @@ test('ngspice applies temperature to series resistances, including sensor correc
       assert.ok(Math.abs(readings.lamp.current - adjusted * 2) < 1e-7)
     }
   }
+})
+
+test('old default backdrops brighten while explicit colors survive reloads', (t) => {
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const data = new Map<string, string>()
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key: string) => data.get(key),
+      setItem: (key: string, value: string) => data.set(key, value),
+    },
+  })
+  t.after(() => {
+    if (old) Object.defineProperty(globalThis, 'localStorage', old)
+    else Reflect.deleteProperty(globalThis, 'localStorage')
+  })
+  const options = { ...defaults, plate: '#ff0088', contact: false }
+  const previous = { ...options, background: '#1c202a' }
+  data.set(graphicsKey, JSON.stringify(previous))
+  assert.deepEqual(loadGraphics(), options)
+  assert.notEqual(loadGraphics().background, previous.background)
+  const custom = { ...options, background: '#24293a' }
+  data.set(graphicsKey, JSON.stringify(custom))
+  assert.deepEqual(loadGraphics(), custom)
+  saveGraphics(previous)
+  assert.deepEqual(loadGraphics(), previous)
 })
 
 test('local graphics and named camera recall preserve fit offset and project in CSS pixels', (t) => {

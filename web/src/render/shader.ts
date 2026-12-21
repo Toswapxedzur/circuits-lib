@@ -1,7 +1,7 @@
 import { baseboardSurface } from './baseboard'
 import { localShadow } from './occlusion'
 import { attenuation } from '../lightPaths'
-import { direct, local, profile, nearPlane } from './lights'
+import { direct, local, profile, nearPlane, exposure, ambientResponse } from './lights'
 
 // Baked skylight already shades every texel. Apply shadow and point lights in
 // display RGB, intentionally bypassing Three's default PBR/tone mapping path.
@@ -102,6 +102,7 @@ void illuminate(vec3 n, vec4 source, vec3 color, vec4 axis, vec4 profile,
   vec3 delta=worldPosition-source.xyz;
   float d2=dot(delta,delta);
   if (d2>=source.w*source.w) return;
+  color *= ${exposure};
   int kind=int(profile.x);
   bool directSource=profile.w==0.;
   bool spot=kind==${profile.spot};
@@ -145,18 +146,17 @@ void main() {
   #else
     vec4 texel = texture2D(atlas,faceUV);
   #endif
-  vec3 light = vec3(.08+.47*ambientLight);
+  vec3 light = vec3(.08+${ambientResponse * exposure}*ambientLight);
   #ifdef BASEBOARD
-    // Preserve the moulded highlights at the editor's reduced ambient level.
-    // They still follow the ambient slider and the same shadow pass as parts.
-    light += (worldPosition.y > 0. ? .44*max(0.,n.y) : .12) * ambientLight;
+    // Keep the raised posts distinct without clipping their lightest texels.
+    light += (worldPosition.y > 0. ? .22*max(0.,n.y) : .085) * ambientLight;
   #endif
   if (shadows) light *= shadowFactor(n);
   vec3 core=vec3(0.);
   if (detector.w>.999) {
     // Keep the active face faithful even when there are more projectors
     // than shadow maps or when the user turns off decorative shadows.
-    light=vec3(.08)+detector.rgb;
+    light=vec3(.08)+detector.rgb*${exposure};
   } else if (lightCount<=${direct}) {
     for (int i=0; i<${direct}; i++) {
       if (i>=lightCount) break;

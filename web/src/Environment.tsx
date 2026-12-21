@@ -9,7 +9,7 @@ import { limits } from './dynamics'
 import {
   camerasKey,
   defaults,
-  graphicsKey,
+  saveGraphics,
   loadBookmarks,
   sunAngles,
   sunDirection,
@@ -222,7 +222,7 @@ function Display({ controls, notice }: { controls: Controls; notice: Notice }) {
     controls.setGraphics(next)
     setOptions(next)
     try {
-      localStorage.setItem(graphicsKey, JSON.stringify(next))
+      saveGraphics(next)
     } catch {
       notice(
         t(

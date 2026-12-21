@@ -1,5 +1,5 @@
 import * as T from 'three'
-import type { Graphics } from '../viewSettings'
+import { defaults, type Graphics } from '../viewSettings'
 
 // The atlas and the lighting shader already produce display RGB. Keep both
 // the scene and the final copy in that space, including the offscreen clear.
@@ -116,7 +116,7 @@ void main() {
 `
 
 export class Finish {
-  private background = new T.Color(28 / 255, 32 / 255, 42 / 255)
+  private background = new T.Color()
   private size = new T.Vector2()
   private frame = new T.WebGLRenderTarget(1, 1, {
     samples: 4,
@@ -139,6 +139,7 @@ export class Finish {
   )
 
   constructor(private gl: T.WebGLRenderer) {
+    this.configure(defaults)
     this.screen.frustumCulled = false
   }
 
@@ -161,7 +162,6 @@ export class Finish {
     gl.clear()
     gl.render(scene, camera)
     gl.setRenderTarget(null)
-    gl.setClearColor(0x1c202a)
     gl.render(this.screen, camera)
   }
 

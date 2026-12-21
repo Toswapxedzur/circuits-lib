@@ -1,7 +1,7 @@
 import * as T from 'three'
 import type { Board, Part, Reading, Readings } from '../types'
 import { brightness, onDetector, powered, paths, type Light } from '../lightPaths'
-import { activeSources } from './lights'
+import { activeSources, ambientResponse, exposure } from './lights'
 export { emission, powered, sourcePose } from '../lightPaths'
 
 // Artwork frames use the measured magnitude, just like the strip in the
@@ -53,7 +53,7 @@ export function detectorColor(board: Board, part: Part, readings: Readings) {
     total += weight
   }
   if (total > 1 - base) light.multiplyScalar((1 - base) / total)
-  return light.addScalar(0.47 * base)
+  return light.addScalar(ambientResponse * base)
 }
 
 // Each beam quad has the same endpoints and power as one electrical ray.
@@ -105,7 +105,7 @@ function material(beam: boolean) {
           vec3 light = colorOut * k;
           if (marker > 1.5) light = colorOut * exp(-d/7.) + colorOut * exp(-d/1.2);
         #endif
-        gl_FragColor = vec4(light, 1.);
+        gl_FragColor = vec4(light * ${exposure}, 1.);
       }
     `,
   })

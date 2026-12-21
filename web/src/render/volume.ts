@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { localShadow } from './occlusion'
 import { falloff } from './shader'
-import { nearPlane, type Lights } from './lights'
+import { exposure, nearPlane, type Lights } from './lights'
 
 // Integrate between the eye and the first opaque surface. Each projector
 // carries its own remaining range, color and power after a lens or reflection.
@@ -71,7 +71,7 @@ export class Volume {
             float weight=rangeWeight(d2,r)*coneWeight(angle,cone.y,cone.z);
             if (weight>0.) density+=weight*transmission(p,cone.x,${nearPlane.surface});
           }
-          gl_FragColor=vec4(1.-exp(-energy*(density*stride*.007)),1.);
+          gl_FragColor=vec4(1.-exp(-energy*(density*stride*.007*${exposure})),1.);
         }`,
     })
     this.mesh = this.batch(1)

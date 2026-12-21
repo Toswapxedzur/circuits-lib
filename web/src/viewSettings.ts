@@ -10,7 +10,7 @@ export type Graphics = {
 }
 export const defaults: Graphics = {
   quality: 'Fine',
-  background: '#1c202a',
+  background: '#404a5d',
   plate: '#ffffff',
   contact: true,
   reflections: true,
@@ -40,6 +40,9 @@ function read(key: string) {
     return null
   }
 }
+export function saveGraphics(options: Graphics) {
+  localStorage.setItem(graphicsKey, JSON.stringify({ ...options, version: 2 }))
+}
 export function loadGraphics(): Graphics {
   const raw = read(graphicsKey)
   const color = (value: unknown) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
@@ -49,8 +52,13 @@ export function loadGraphics(): Graphics {
     color(raw.background) &&
     color(raw.plate) &&
     [raw.contact, raw.reflections, raw.volumes].every((v) => typeof v === 'boolean')
-  )
-    return raw
+  ) {
+    // Older clients saved the previous default even when only quality changed.
+    // A deliberate selection of that same shade in the new editor must stick.
+    const { version, ...settings } = raw
+    if (version === undefined && settings.background === '#1c202a') settings.background = defaults.background
+    return settings
+  }
   return defaults
 }
 

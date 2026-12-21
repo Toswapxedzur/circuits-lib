@@ -57,6 +57,16 @@ These PNGs preserve Chrome captures from the [production web editor](../../web/R
 | [web-2d-mobile.png](web-2d-mobile.png) | Open Parallel lights. |
 | [web-2d.png](web-2d.png) | In Parallel lights, set Resistor motion to Pivot, drag its centre down and left and close the inspector. |
 
+## Editor exposure
+
+[Previous lighting](lighting/workbench-before.png) and [brighter workbench](lighting/workbench-after.png) show the same solved frame. The new 3D backdrop is `#404a5d`. The renderer applies 1.6× exposure to ambient and emitted light, including surface illumination, beams and halos. The material response of the moulded posts keeps highlight detail. Solver power, light paths and sensor thresholds stay unchanged.
+
+To reproduce, use the previous revision `cd23727` for the first image and the current web editor for the second. From web, generate a paused test file from [the existing test circuit](../../web/src/showcase.ts) with the command below. Import it on an empty development origin at 1360 × 850, device scale 1 and default graphics. Advance exactly one 50 ms step, then capture the whole editor. The test circuit is absent from the production library.
+
+```sh
+node --import tsx --input-type=module -e "import {showcase} from './src/showcase.ts'; import {writeFileSync} from 'node:fs'; writeFileSync('build/lighting-check.json', JSON.stringify({format:'circuitslib-1',board:showcase(),charges:{},tick:0,running:false}))"
+```
+
 ## Power lab lighting study
 
 [Compare all six captures](lighting/compare.png) at the same camera angle. These are standalone WebGL previews with the editor's models and ngspice readings. Only optical sources contribute local light. The off state opens every switch and stops the generator. The preview approximates light spill and bloom and retains the directional shadow map. It does not change editor defaults.

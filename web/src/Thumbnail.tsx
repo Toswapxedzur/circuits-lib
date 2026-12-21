@@ -1,3 +1,4 @@
+import { defaults } from './viewSettings'
 import { t } from './i18n'
 import { useEffect, useRef, useState } from 'react'
 import type { World } from './worlds'
@@ -72,7 +73,7 @@ export function Thumbnail({ world, live = false }: { world: World; live?: boolea
         display: 'grid',
         placeItems: 'center',
         pointerEvents: 'none',
-        background: '#1c202a',
+        background: flat ? '#1c202a' : defaults.background,
       }}
     >
       {!flat && visible && (
