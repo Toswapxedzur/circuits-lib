@@ -15,6 +15,8 @@ public final class Square extends Catalog {
     static final Path SRC=Path.of("display/build/square"), OUT=Path.of("docs/renders/square");
     static final String LETTERS="ABCDEFGH";
     static final String[] SIZES={"XXS","XS","S","M","L","XL","XXL"};
+    final int[] widths=new int[7];
+    final java.util.Map<Integer,float[]> heights=new java.util.HashMap<>();
     final PartsStudy rig=new PartsStudy();
 
     public static void main(String[] args) throws IOException {
@@ -28,10 +30,11 @@ public final class Square extends Catalog {
         new Lwjgl3Application(new Square(),config);
     }
 
-    static BufferedImage pose(PartsStudy.Stage s,String id,float yaw,float pitch) {
+    BufferedImage pose(PartsStudy.Stage s,String id,float yaw,float pitch) {
         if(id.startsWith("pan_")) pitch=0;
         if(id.startsWith("tilt_")) yaw=0;
-        float axis=id.startsWith("lens_")?17.5f:11.5f;
+        int width=Integer.parseInt(id.substring(id.lastIndexOf('_')+1));
+        float axis=heights.get(width)[id.startsWith("lens_")?1:0];
         var children=s.instance.movables;
         if(!children.isEmpty()) {
             var support=children.get(0).local.idt().rotate(Vector3.Y,yaw);
@@ -42,7 +45,10 @@ public final class Square extends Catalog {
     }
 
     BufferedImage shot(String id,int scale,int x,int y,int h,int v) {
-        try(var s=rig.new Stage(id,scale,x,y,x==270?0:100,new Vector3(0,id.startsWith("convex")||id.startsWith("concave")?17.5f:11.5f,0))) {
+        boolean tube=id.startsWith("lens_")||id.startsWith("convex")||id.startsWith("concave");
+        int w=Integer.parseInt(id.substring(id.lastIndexOf('_')+1));
+        float target=heights.get(w)[tube?1:0];
+        try(var s=rig.new Stage(id,scale,x,y,100,new Vector3(0,target,0))) {
             return PartsStudy.trim(pose(s,id,h,v));
         }
     }
@@ -89,48 +95,78 @@ public final class Square extends Catalog {
         save(p,"settings");
     }
 
-    void sizes() throws IOException {
-        var p=new Sensors.Sheet(1680,1100);
-        p.label("Glass width and tube depth",48,72,44,LIGHT);
-        center(p,"Model pixels",1490,70,26,ACCENT);
+    void sizes(boolean lens) throws IOException {
+        int cell=500,small=lens?438:354,large=lens?625:474;
+        var p=new Sensors.Sheet(4*cell+48,133+small+large);
+        p.label(lens?"H    Nickel rims":"F    Twin glints",44,72,45,LIGHT);
+        center(p,lens?"Glass width × height    /    Tube depth":"Glass width × height    /    Stud positions",1615,69,28,ACCENT);
         for(int j=0;j<8;j++) {
-            int x=210+420*(j%4),top=108+490*(j/4);
+            int x=24+cell/2+cell*(j%4),top=110+small*(j/4),step=j<4?small:large;
             if(j%4==0)p.rule(top);
-            if(j==7) {
-                center(p,"XXL   /   Side view",x,top+56,30,ACCENT);
-                p.place(shot("convex_7_12",16,270,0,0,0),x,top+237,394,316);
-                center(p,"14 × 18 outer case",x,top+446,27,SOFT);
-                continue;
-            }
-            int w=6+j;
-            center(p,SIZES[j],x,top+56,30,ACCENT);
-            p.place(shot("lens_convex_7_"+w,10,34,55,-10,10),x,top+237,405,361);
-            center(p,w+" × "+w+"     /     "+((w*3+1)/2)+" deep",x,top+446,27,SOFT);
+            int idx=Math.min(j,6), w=widths[idx];
+            String name=j==7?(lens?"XXL    /    Concave":"XXL    /    Mirror"):SIZES[idx];
+            center(p,name,x,top+46,30,ACCENT);
+            String part=lens?(j==7?"lens_concave_7_":"lens_convex_7_"):(j==7?"both_silver_5_":"both_tint_5_");
+            var img=shot(part+w,9,26,53,lens?-8:-12,lens?8:9);
+            int h=step-123;
+            if(img.getWidth()>cell-20 || img.getHeight()>h)
+                throw new IllegalStateException(part+w+" exceeds cell "+img.getWidth()+" x "+img.getHeight());
+            // Align the boards by their feet so the physical size difference is visible.
+            p.place(img,x,top+step-76-img.getHeight()/2,cell-20,h);
+            String detail=lens?(3*w/2)+" deep":(w>12?"4 × 2":"3 × 2")+" base";
+            center(p,w+" × "+w+"     /     "+detail,x,top+step-26,28,SOFT);
         }
-        save(p,"sizes");
+        save(p,lens?"sizes":"panel-sizes");
+    }
+
+    void footprints() throws IOException {
+        var p=new Sensors.Sheet(1560,852);
+        p.label("Servo connections",46,68,44,LIGHT);
+        center(p,"3 × 2     /     4 × 2",1328,65,28,ACCENT);
+        String[] names={"Horizontal","Vertical","Both axes"};
+        String[] modes={"pan","tilt","both"};
+        for(int j=0;j<3;j++){
+            int x=260+520*j;
+            center(p,names[j],x,136,32,LIGHT);
+            for(int k=0;k<2;k++){
+                int w=k==0?12:24, y=317+330*k;
+                var img=shot("base"+modes[j]+"_"+w,10,0,253,0,0);
+                p.place(img,x,y,470,246);
+                int dx=k==0?120:180;
+                if(k==1 || j==2) {
+                    if(j!=1)center(p,"H",x-dx,y-125,24,ACCENT);
+                    if(j!=0)center(p,"V",x+dx,y-125,24,new Color(0xFFBC60));
+                }
+                center(p,"V+",x-dx,y+144,24,LIGHT);
+                center(p,"GND",x+dx,y+144,24,LIGHT);
+                if(k==0 && j!=2)center(p,j==0?"H":"V",x,y+144,24,j==0?ACCENT:new Color(0xFFBC60));
+            }
+        }
+        p.rule(483);
+        save(p,"bases");
     }
 
     void motion() throws IOException {
         int n=56;
         var frames=new BufferedImage[n];
         for(int k=0;k<n;k++) {
-            var p=new Sensors.Sheet(1380,455);
+            var p=new Sensors.Sheet(1440,552);
             String[] label={"Horizontal","Vertical","Both axes"};
-            for(int j=0;j<3;j++)center(p,label[j],230+460*j,46,28,LIGHT);
+            for(int j=0;j<3;j++)center(p,label[j],240+480*j,46,28,LIGHT);
             p.g.dispose();
             frames[k]=p.page;
         }
-        String[] ids={"pan_silver_5_12","tilt_tint_5_12","lens_convex_7_12"};
+        String[] ids={"pan_silver_5_24","tilt_tint_5_24","lens_convex_7_24"};
         for(int j=0;j<3;j++) {
             String id=ids[j];
-            try(var s=rig.new Stage(id,11,18,61,100,new Vector3(0,12,0))) {
+            try(var s=rig.new Stage(id,7,18,61,100,new Vector3(0,22,0))) {
                 for(int k=0;k<n;k++) {
                     double a=2*Math.PI*k/n;
                     var img=pose(s,id,(float)(54*Math.sin(a)),(float)(39*Math.cos(a)));
-                    var crop=img.getSubimage(250,160,460,400);
+                    var crop=img.getSubimage(240,110,480,500);
                     PartsStudy.trim(crop);
                     var g=frames[k].createGraphics();
-                    g.drawImage(crop,j*460,52,null);
+                    g.drawImage(crop,j*480,52,null);
                     g.dispose();
                 }
             }
@@ -141,10 +177,17 @@ public final class Square extends Catalog {
     @Override public void create() {
         try {
             var rows=Files.readAllLines(SRC.resolve("index.tsv"));
+            for(int j=0;j<7;j++) {
+                String[] a=rows.get(rows.size()-7+j).split("\t");
+                widths[j]=Integer.parseInt(a[0]);
+                heights.put(widths[j],new float[]{Float.parseFloat(a[1]),Float.parseFloat(a[2])});
+            }
             compare(false,rows.get(0).split("\t"));
             compare(true,rows.get(1).split("\t"));
             settings(rows);
-            sizes();
+            sizes(false);
+            sizes(true);
+            footprints();
             motion();
         } catch(IOException ex) {throw new IllegalStateException(ex);}
         Gdx.app.exit();
