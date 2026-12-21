@@ -1,5 +1,7 @@
 # Servo stands and removable optics
 
+The [square optics revision](../square/README.md) replaces these earlier insert shapes, makes a mirror a glass setting and raises the tube pivot for the longer body. The pin layout below still applies.
+
 [Motion preview](motion.gif) · [Panels](panels.png) · [Empty and fitted stands with pin map](swaps.png) · [Seven pairs of lens tubes](lenses.png)
 
 This design study revises the [passive mirror and lens studies](../optics/README.md). The stand carries the electronics. Its removable insert has no terminals. A stand can be empty, keep its current pose and accept an insert of its own family and size.

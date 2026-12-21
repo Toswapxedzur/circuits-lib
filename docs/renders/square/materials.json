@@ -1,0 +1,8 @@
+{
+  "clear":  {"color":"#80D9EE", "opacity":0.12, "reflectivity":0.04},
+  "tint":   {"color":"#42DDC6", "opacity":0.46, "reflectivity":0.10},
+  "smoke":  {"color":"#425880", "opacity":0.72, "reflectivity":0.12},
+  "bronze": {"color":"#F4B473", "opacity":0.35, "reflectivity":0.56},
+  "half":   {"color":"#C7DBF5", "opacity":0.00, "reflectivity":0.50},
+  "silver": {"color":"#C5E0EE", "opacity":0.00, "reflectivity":1.00}
+}
