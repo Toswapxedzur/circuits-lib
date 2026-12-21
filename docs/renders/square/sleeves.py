@@ -13,13 +13,13 @@ FINISHES = (
 
 # Tube H. The five-pixel badge and the two existing rim marks share one ink.
 POWER = {
-    -3: ('E52C38', 'FF5960'),
-    -2: ('F07416', 'FF9B40'),
-    -1: ('EFBF12', 'FFDF54'),
-     0: ('7E8DA1', 'A9B6C5'),
-     1: ('00AB9B', '20D9C6'),
+    -3: ('920F16', 'BC262A'),
+    -2: ('DA372F', 'F65537'),
+    -1: ('FA8581', 'FFADA9'),
+     0: ('85898F', 'ACB0B5'),
+     1: ('78B4FA', 'A2CEFF'),
      2: ('2366D9', '258BEF'),
-     3: ('8B44D6', 'AB72F4'),
+     3: ('12338C', '2754B5'),
 }
 
 
