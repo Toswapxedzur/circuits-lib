@@ -32,3 +32,15 @@ These PNGs preserve Chrome captures from the [production web editor](../../web/R
 | [web-battery.png](web-battery.png) | Pause, select the holder, choose Eject cell and capture during flight. |
 | [web-2d-mobile.png](web-2d-mobile.png) | Open Parallel lights. |
 | [web-2d.png](web-2d.png) | In Parallel lights, set Resistor motion to Pivot, drag its centre down and left and close the inspector. |
+
+## Power lab lighting study
+
+[Compare all six captures](lighting/compare.png) at the same camera angle. These are standalone WebGL previews with the editor's models and ngspice readings. Only optical sources contribute local light. The off state opens every switch and stops the generator. The preview approximates light spill and bloom and retains the directional shadow map. It does not change editor defaults.
+
+| Variant | Ambient | Sun | Emission | Bloom strength | 1920 × 1080 PNGs |
+| --- | ---: | ---: | ---: | ---: | --- |
+| A · Soft daylight | 0.80 | 0.75 | 1.5× | 0.20 | [On](lighting/a-on.png) · [Off](lighting/a-off.png) |
+| B · Dim workshop | 0.55 | 0.55 | 2.5× | 0.55 | [On](lighting/b-on.png) · [Off](lighting/b-off.png) |
+| C · Night lab | 0.30 | 0.35 | 4× | 0.90 | [On](lighting/c-on.png) · [Off](lighting/c-off.png) |
+
+To regenerate, run `npm run dev` in `web/` with dependencies installed. Open the [study page](http://127.0.0.1:4875/scripts/lighting.html) in Chrome and save the seven PNG links below the sheet to `docs/renders/lighting/`. The [page](../../web/scripts/lighting.html) loads the [capture script and preview shader](../../web/scripts/lighting.js).
