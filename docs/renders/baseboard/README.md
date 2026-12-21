@@ -1,5 +1,20 @@
 # Snap baseboards
 
+## Surface options for the selected joinable plate
+
+[Blue](patterns-blue.png) · [Translucent](patterns-clear.png) · [Diode and resistor across joins](patterns-joined.png)
+
+All eight options use the shape of board A. The letters on these sheets identify only the surface artwork. A uses broad patches, B uses short diagonal reflections, C frames the posts and D follows stepped contours. E–H use offset bars, a square weave, broken traces and ripples. The pattern stays at one texel per model pixel at every size. The lighting varies gently over the plate while the marks around each post stay subdued.
+
+[patterns.py](patterns.py) and [pattern_alt.py](pattern_alt.py) define the pixel clusters. The joined examples use the layout coordinates of each plate as offsets into the same pattern. The plates keep their own edge highlights. For a translucent plate the pattern changes the colour value at a constant 30% face opacity.
+
+Run the first command to redraw all three contact sheets. The second exports texture A in both finishes for an 8 × 5 board under `display/build/baseboard/A_8x5/`. Substitute any letter A–H and positive stud counts.
+
+```sh
+sh docs/renders/baseboard/render.sh --patterns
+sh docs/renders/baseboard/render.sh --pattern A 8 5
+```
+
 ## Selected shape A · Joinable plates
 
 [Blue and translucent plates](plain-A.png) · [Separate and joined, top view](plain-fit.png)

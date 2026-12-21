@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from draw import PAINT, preview, WORK
+import patterns
 
 PITCH = 12
 EDGE = PITCH // 2
@@ -15,17 +16,19 @@ BLUE = PAINT['A'][1]
 LEVELS = 'abcdefghijklm'
 
 
-def ramp(clear):
+def ramp(clear,patterned=False):
     # The transparent field has constant coverage. Only the edge catches
     # and studs are more opaque. All shades are baked at one texel per pixel.
     light,shade = ('D6EAF64D','829FBA4D') if clear else ('66B1F3FF','2F6AB9FF')
+    if clear and patterned:
+        light,shade="F4FBFF4D","5574904D"
     a,b=bytes.fromhex(light),bytes.fromhex(shade)
     return {key:bytes(round(x+(y-x)*i/(len(LEVELS)-1)) for x,y in zip(a,b)).hex()
             for i,key in enumerate(LEVELS)}
 
 
 @lru_cache(None)
-def surface(w,h):
+def surface(w,h,pattern=None,origin=(0,0)):
     def pixel(x,z):
         if x==0 or z==0: return '5'
         if x==w-1 or z==h-1: return '1'
@@ -33,6 +36,12 @@ def surface(w,h):
         u,v=(x+.5)/w,(z+.5)/h
         t=.45*u+.55*v
         shade=round((len(LEVELS)-1)*(t+.16*t*(1-t)*(1-2*t)))
+        if pattern is not None:
+            # Let the pixel shapes carry the contrast. Keep the base light
+            # gentle and mask the nearest pixels around the actual post.
+            shade=3+shade//2
+            if not (4<=x%PITCH<=7 and 4<=z%PITCH<=7):
+                shade+=patterns.tone(pattern,x+origin[0],z+origin[1])
         if min(x,z)==1: shade-=2
         if min(w-1-x,h-1-z)==1: shade+=2
         # A short contact shadow on the lower right of each post.
@@ -43,11 +52,11 @@ def surface(w,h):
     return [''.join(pixel(x,z) for x in range(w)) for z in range(h)]
 
 
-def tile(b,cols,rows,clear,left,back):
+def tile(b,cols,rows,clear,left,back,pattern=None,origin=(0,0)):
     if cols<1 or rows<1: raise ValueError('Both dimensions must be positive')
     w,h=cols*PITCH,rows*PITCH
     resin=RESIN if clear else BLUE
-    b.box(left+w/2,4,back+h/2,w,2,h,resin,up=(surface(w,h),ramp(clear)),
+    b.box(left+w/2,4,back+h/2,w,2,h,resin,up=(surface(w,h,pattern,origin),ramp(clear,pattern is not None)),
           down=['1'*w]*h,south=['2'*w,'1'*w],north=['2'*w,'1'*w],
           west=['3'*h,'2'*h],east=['1'*h,'0'*h])
     posts={}
@@ -105,12 +114,13 @@ def bridge(b,boards,name,x,z,turn):
     return hosts
 
 
-def single(cols,rows,clear):
+def single(cols,rows,clear,pattern=None):
     name='plain_%s_%dx%d'%('clear' if clear else 'blue',cols,rows)
+    if pattern is not None: name=chr(65+pattern)+'_'+name
     b=preview.Study(name)
     w,h=cols*PITCH,rows*PITCH
     b.limits=w/2,h/2,7
-    tile(b,cols,rows,clear,-w/2,-h/2)
+    tile(b,cols,rows,clear,-w/2,-h/2,pattern)
     # Bounds come from the generated boxes. A regular grid guarantees a
     # disjoint footprint, without a quadratic all-pairs overlap pass.
     for k in ('visual','collision'):
@@ -119,10 +129,12 @@ def single(cols,rows,clear):
     return name
 
 
-def joined(clear,gap):
-    b=preview.Study(('apart_' if gap else 'joined_')+('clear' if clear else 'blue'))
-    boards=[tile(b,6,7,clear,-60,-42),tile(b,4,4,clear,12+gap,-42),
-            tile(b,4,3,clear,12+gap,6+gap)]
+def joined(clear,gap,pattern=None):
+    prefix='' if pattern is None else chr(65+pattern)+'_'
+    b=preview.Study(prefix+('apart_' if gap else 'joined_')+('clear' if clear else 'blue'))
+    boards=[tile(b,6,7,clear,-60,-42,pattern),
+            tile(b,4,4,clear,12+gap,-42,pattern,(72,0)),
+            tile(b,4,3,clear,12+gap,6+gap,pattern,(72,48))]
     if not gap:
         full=set(product(range(-54,55,12),range(-36,37,12)))
         assert set().union(*boards)==full and sum(map(len,boards))==len(full)
@@ -134,12 +146,24 @@ def joined(clear,gap):
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
+    parser.add_argument('--pattern',choices='ABCDEFGH')
+    parser.add_argument('--patterns',action='store_true')
     parser.add_argument('columns',type=int,nargs='?',default=10)
     parser.add_argument('rows',type=int,nargs='?',default=7)
     args=parser.parse_args()
     if min(args.columns,args.rows)<1: parser.error('Give positive stud counts')
+    if args.patterns:
+        names=[]
+        for i,name in enumerate(patterns.NAMES):
+            names.append(chr(65+i)+'\t'+name)
+            for clear in (False,True):
+                single(10,7,clear,i)
+                joined(clear,0,i)
+        preview.write_preview(WORK,names)
+        print('Eight motifs in both finishes, single and joined boards')
+        sys.exit(0)
     for clear in (False,True):
-        print(single(args.columns,args.rows,clear))
+        print(single(args.columns,args.rows,clear,ord(args.pattern)-65 if args.pattern else None))
         if not sys.argv[1:]:
             for cols,rows in ((1,1),(1,8),(7,1),(3,4)):
                 single(cols,rows,clear)

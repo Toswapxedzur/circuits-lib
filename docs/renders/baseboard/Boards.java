@@ -148,14 +148,39 @@ public final class Boards extends ApplicationAdapter {
         return Artwork.capture(loader.model(id),scale,bg,plan?0:24,plan?140:99,plan?0:100,new ComponentEntity(),true);
     }
 
+    void patterns() throws IOException {
+        var names=Files.readAllLines(WORK.resolve("index.tsv"));
+        for(String kind:new String[]{"blue","clear","joined"}) {
+            var s=new Sheet(1824,2410);
+            boolean join=kind.equals("joined");
+            s.label("Baseboard textures",53,77,46,INK,false);
+            s.label(join?"Across both joins":kind.equals("clear")?"Translucent    ·    30%":"Blue    ·    10 × 7",1550,73,30,MUTED,true);
+            for(int i=0;i<8;i++){
+                String[] row=names.get(i).split("\t");
+                int x=456+912*(i%2),y=118+570*(i/2);
+                if(i%2==0) s.rule(43,y,1781,y);
+                s.label(row[0],x-393,y+54,37,MINT,false);
+                s.label(row[1],x-338,y+53,32,INK,false);
+                String id=row[0]+"_"+(join?"joined_blue":"plain_"+kind+"_10x7");
+                s.place(shot(id,6,false,BG),x,y+312,875,505);
+            }
+            s.save("patterns-"+kind);
+        }
+    }
+
     void plain() throws IOException {
+        String modelPrefix="";
+        if(options[0].equals("--pattern")) {
+            modelPrefix=options[1]+"_";
+            options=new String[]{"--plain",options.length>2?options[2]:"10",options.length>3?options[3]:"7"};
+        }
         int cols=options.length>1?Integer.parseInt(options[1]):10;
         int rows=options.length>2?Integer.parseInt(options[2]):7;
         String key=cols+"x"+rows;
         if(options.length>1) {
             // Export the actual baked top sprites even beyond the camera's
             // fixed field of view. Standard proofs always use 10 by 7.
-            Path target=WORK.resolve(key);
+            Path target=WORK.resolve(modelPrefix+key);
             Files.createDirectories(target);
             var sprites=com.google.gson.JsonParser.parseString(Files.readString(
                 WORK.resolve("sprites.json"))).getAsJsonObject();
@@ -165,7 +190,7 @@ public final class Boards extends ApplicationAdapter {
                     StandardCopyOption.REPLACE_EXISTING);
             }
             for(String kind:new String[]{"blue","clear"}) {
-                String id="plain_"+kind+"_"+key;
+                String id=modelPrefix+"plain_"+kind+"_"+key;
                 String model=id+".json";
                 Files.copy(WORK.resolve("assets/models/parts/"+model),target.resolve(model),
                     StandardCopyOption.REPLACE_EXISTING);
@@ -217,7 +242,11 @@ public final class Boards extends ApplicationAdapter {
     }
 
     @Override public void create() {
-        try { if(options.length>0) plain(); else compare(); }
+        try {
+            if(options.length==0) compare();
+            else if(options[0].equals("--patterns")) patterns();
+            else plain();
+        }
         catch(IOException ex) {throw new IllegalStateException(ex);}
         Gdx.app.exit();
     }

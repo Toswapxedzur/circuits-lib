@@ -13,6 +13,8 @@ if [ "${1-}" = "--plain" ]; then
   shift
   python3 -B "$src/plain.py" "$@"
   set -- --plain "$@"
+elif [ "${1-}" = "--patterns" ] || [ "${1-}" = "--pattern" ]; then
+  python3 -B "$src/plain.py" "$@"
 else
   python3 -B "$src/draw.py"
 fi
