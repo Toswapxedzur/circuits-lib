@@ -1,5 +1,7 @@
 # Lighting studies · Optics 25–32
 
+The [servo stand revision](../stands/README.md) supersedes the passive mirror mount and exposed lens sections below. It adds independent position inputs, removable panels and seven sizes of enclosed lens tubes.
+
 [Comparison book](optics.pdf) · [Turning mirror](reflection.gif) · [Converging and diverging rays](rays.png) · [Earlier expansion choices](../expansion/selected.png)
 
 The optics share the white BC3b strip. Both studs hold the part in place. These passive studies use no electrical terminals. The centre of each working area lines up with the [level laser](../crank-laser/tilt.png) at 11.5 units above the bottom of the strip.
