@@ -94,8 +94,47 @@ public final class Magnetics extends Catalog {
         if(count==2) PartsStudy.writeLoop(pages,OUT.resolve(key+".gif").toAbsolutePath().toString(),130);
     }
 
+    static float pitch(int frame,int count) {
+        double t=Math.sin(2*Math.PI*frame/count);
+        return (float)(32.5*t+7.5*t*t);
+    }
+
+    void selected(PartsStudy rig) throws IOException {
+        var page=new Sensors.Sheet(2250,660);
+        String[] titles={"Relay   A","Electromagnet   C","Solenoid   H"};
+        String[] ids={"relay_A","pivot_C","solenoid_H"};
+        page.rule(102);
+        for(int i=0;i<ids.length;i++) {
+            int x=375+750*i;
+            label(page.g,titles[i],x,70,39,LIGHT,true);
+            try(var stage=rig.new Stage(ids[i],17,32,85,100,new Vector3(0,10,0))) {
+                page.place(PartsStudy.trim(stage.frame(0)),x,375,700,530);
+            }
+        }
+        page.g.dispose();
+        ImageIO.write(page.page,"png",OUT.resolve("trio.png").toFile());
+
+        var motion=new BufferedImage[64];
+        try(var stage=rig.new Stage("pivot_C",21,97,64,100,new Vector3(0,7,0))) {
+            for(int j=0;j<motion.length;j++) {
+                var frame=stage.frame(pitch(j,motion.length));
+                var crop=PartsStudy.trim(frame);
+                int left=-crop.getRaster().getSampleModelTranslateX();
+                int top=-crop.getRaster().getSampleModelTranslateY();
+                if(left<=52||top<=30||left+crop.getWidth()>=908||top+crop.getHeight()>=690)
+                    throw new IllegalStateException("Cropped electromagnet at frame "+j);
+                motion[j]=new BufferedImage(856,660,BufferedImage.TYPE_INT_RGB);
+                var g=motion[j].createGraphics();
+                g.drawImage(frame,-52,-30,null);
+                g.dispose();
+            }
+        }
+        PartsStudy.writeLoop(motion,OUT.resolve("pivot-C.gif").toAbsolutePath().toString(),6);
+    }
+
     void pivot(String[] names) throws IOException {
         var rig=new PartsStudy();
+        selected(rig);
         var picks=new Sensors.Sheet(1500,660);
         picks.label("Relay   A",52,70,37,LIGHT);
         picks.label("Solenoid   H",802,70,37,LIGHT);
@@ -142,8 +181,7 @@ public final class Magnetics extends Catalog {
         for(int i=0;i<8;i++) {
             try(var stage=rig.new Stage("pivot_"+(char)('A'+i),9,126,57,100,new Vector3(0,10,0))) {
                 for(int j=0;j<frames.length;j++) {
-                    double t=Math.sin(2*Math.PI*j/frames.length);
-                    float pitch=(float)(32.5*t+7.5*t*t);
+                    float pitch=pitch(j,frames.length);
                     var img=PartsStudy.trim(stage.frame(pitch));
                     int left=-(img.getRaster().getSampleModelTranslateX()+PartsStudy.W/2);
                     int top=-(img.getRaster().getSampleModelTranslateY()+PartsStudy.H/2);

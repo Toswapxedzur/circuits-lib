@@ -1,6 +1,6 @@
 # Magnetic components
 
-The owner selected [relay A and solenoid H](selected.png) for the artwork. The electromagnet needs an adjustable head. Its eight revised options are still open. This folder contains art and motion studies only.
+The owner selected [relay A, adjustable electromagnet C and solenoid H](trio.png) for the artwork. C is the [tilting broad blade](pivot-C.gif) from the pivot revision. Its 13 × 7 × 7 copper winding and broad steel pole faces move together around the axle at y = 12.5. The selected relay has a straight blade and the solenoid has a twin plunger with a common crosshead. This folder contains art and motion studies only.
 
 ## Adjustable electromagnets
 
@@ -33,4 +33,4 @@ sh docs/renders/magnetics/render.sh
 python3 -B docs/renders/magnetics/book.py
 ```
 
-For a single proof, pass `relay`, `magnet`, `solenoid` or `pivot` to the render script. The pivot proof includes the two selected parts. Run the full set before binding the book.
+For a single proof, pass `relay`, `magnet`, `solenoid` or `pivot` to the render script. The pivot proof also renders the [original pair](selected.png), the selected trio and the close-up of C. Run the full set before binding the book.
