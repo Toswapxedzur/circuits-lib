@@ -1,6 +1,7 @@
 package com.minecart.display.render.engine;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
 import java.awt.*;
@@ -93,10 +94,75 @@ public final class Magnetics extends Catalog {
         if(count==2) PartsStudy.writeLoop(pages,OUT.resolve(key+".gif").toAbsolutePath().toString(),130);
     }
 
+    void pivot(String[] names) throws IOException {
+        var rig=new PartsStudy();
+        var picks=new Sensors.Sheet(1500,660);
+        picks.label("Relay   A",52,70,37,LIGHT);
+        picks.label("Solenoid   H",802,70,37,LIGHT);
+        picks.rule(102);
+        for(int i=0;i<2;i++) {
+            try(var stage=rig.new Stage(i==0?"relay_A":"solenoid_H",17,28,89,100,new Vector3(0,10,0))) {
+                picks.place(PartsStudy.trim(stage.frame(0)),375+750*i,375,700,530);
+            }
+        }
+        picks.g.dispose();
+        ImageIO.write(picks.page,"png",OUT.resolve("selected.png").toFile());
+
+        var proof=new Sensors.Sheet(1500,2620);
+        proof.label("Adjustable electromagnets",52,73,48,LIGHT);
+        proof.label("1 × 3     /     2 snaps",1195,69,26,ACCENT);
+        for(int i=0;i<8;i++) {
+            int x=i%2*750, y=118+i/2*620;
+            if(i%2==0) proof.rule(y);
+            char letter=(char)('A'+i);
+            proof.label(""+letter,x+52,y+53,34,ACCENT);
+            proof.label(names[i+1],x+104,y+53,32,LIGHT);
+            try(var stage=rig.new Stage("pivot_"+letter,17,52,85,100,new Vector3(0,10,0))) {
+                proof.place(PartsStudy.trim(stage.frame(0)),x+375,y+340,700,536);
+            }
+        }
+        proof.g.dispose();
+        ImageIO.write(proof.page,"png",OUT.resolve("pivot.png").toFile());
+
+        // Every head uses the same pitch as the selected laser. Fixed lens and board.
+        var frames=new BufferedImage[48];
+        for(int j=0;j<frames.length;j++) {
+            var page=new Sensors.Sheet(1344,760);
+            page.label("Electromagnets",38,55,33,LIGHT);
+            page.label("DOWN 25°     /     LEVEL     /     UP 40°",875,52,22,ACCENT);
+            for(int i=0;i<8;i++) {
+                int x=i%4*336,y=80+i/4*338;
+                if(i%4==0) page.rule(y);
+                page.label(""+(char)('A'+i),x+39,y+42,26,ACCENT);
+                page.label(names[i+1],x+77,y+42,22,LIGHT);
+            }
+            page.g.dispose();
+            frames[j]=page.page;
+        }
+        for(int i=0;i<8;i++) {
+            try(var stage=rig.new Stage("pivot_"+(char)('A'+i),9,126,57,100,new Vector3(0,10,0))) {
+                for(int j=0;j<frames.length;j++) {
+                    double t=Math.sin(2*Math.PI*j/frames.length);
+                    float pitch=(float)(32.5*t+7.5*t*t);
+                    var img=PartsStudy.trim(stage.frame(pitch));
+                    int left=-(img.getRaster().getSampleModelTranslateX()+PartsStudy.W/2);
+                    int top=-(img.getRaster().getSampleModelTranslateY()+PartsStudy.H/2);
+                    if(left<=-166||left+img.getWidth()>=166||top<=-140||top+img.getHeight()>=140)
+                        throw new IllegalStateException("Cropped "+i+" at "+pitch+" "+left+" "+top+" "+img.getHeight());
+                    var g=frames[j].createGraphics();
+                    g.drawImage(img,168+i%4*336+left,273+i/4*338+top,null);
+                    g.dispose();
+                }
+            }
+        }
+        PartsStudy.writeLoop(frames,OUT.resolve("pivot.gif").toAbsolutePath().toString(),8);
+    }
+
     @Override public void create() {
         try {
             for(String line:Files.readAllLines(SRC.resolve("index.tsv"))) {
                 String[] row=line.split("\t");
+                if(row[0].equals("pivot")) {pivot(row); continue;}
                 proof(row,false);
                 proof(row,true);
             }

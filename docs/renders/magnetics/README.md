@@ -1,6 +1,16 @@
 # Magnetic components
 
-These are editable design proposals. The board colours, snap assignments and moving poses are provisional. No option has been selected for integration.
+The owner selected [relay A and solenoid H](selected.png) for the artwork. The electromagnet needs an adjustable head. Its eight revised options are still open. This folder contains art and motion studies only.
+
+## Adjustable electromagnets
+
+[Head designs A–H](pivot.png) • [Animated tilt comparison](pivot.gif) • [Editable geometry](pivot.py)
+
+The 1 × 3 strip and the two slotted axle caps stay still. The entire winding and iron core pitch as one rigid part. A proposed drag on the head aims the pole faces up or down and leaves the head at the chosen angle, independent of coil power. The loop uses the laser preview range of 25° down to 40° up. The final limits and controls are open.
+
+The generator checks the swept volume of the head against the stationary mount. The head can extend beyond the front and back of the strip. Check nearby parts and stacked wires before integration. The art does not specify field strength or electrical behaviour.
+
+## Original options
 
 [Comparison book](magnetics.pdf) • [Relay motion](relay.gif) • [Solenoid motion](solenoid.gif)
 
@@ -23,4 +33,4 @@ sh docs/renders/magnetics/render.sh
 python3 -B docs/renders/magnetics/book.py
 ```
 
-For a single proof, pass `relay`, `magnet` or `solenoid` to the render script. Run the full set before binding the book.
+For a single proof, pass `relay`, `magnet`, `solenoid` or `pivot` to the render script. The pivot proof includes the two selected parts. Run the full set before binding the book.

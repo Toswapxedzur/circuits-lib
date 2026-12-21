@@ -105,7 +105,16 @@ def family(key):
 
 
 if __name__=='__main__':
-    lines=[family(key) for key in sys.argv[1:] or FAMILIES]
+    keys = sys.argv[1:] or [*FAMILIES, 'pivot']
+    lines = [family(key) for key in keys if key != 'pivot']
+    if 'pivot' in keys:
+        import pivot
+        lines.append(pivot.generate(Study, OUT))
+        # The two selections use the original drawings, staged in the same atlas.
+        for key, letter, module, v in [('relay','A','relay_a',0), ('solenoid','H','solenoid_e',3)]:
+            b = Study(key+'_'+letter, FAMILIES[key][1], 11)
+            import_module(module).draw(b, v, False)
+            b.finish()
     (WORK/'index.tsv').write_text('\n'.join(lines))
     (WORK/'sprites.json').write_text(json.dumps({key:rows for rows,key in assemble.SPRITES.items()}))
     src=Path('display/src/main/java/com/minecart/display/render/engine/InstancedShader.java').read_text()
