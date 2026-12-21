@@ -99,12 +99,13 @@ public final class Fibre extends Catalog {
         save(p,"clear");
 
         p=new Sensors.Sheet(1800,1152);
-        p.label("Plain sleeve",46,70,45,Color.WHITE);
-        center(p,"A    /    Jacket widths",1550,65,28,soft);
+        int pick=Integer.parseInt(Files.readString(SRC.resolve("example.txt")));
+        p.label(names.get(pick),46,70,45,Color.WHITE);
+        center(p,(char)('A'+pick)+"    /    Jacket widths",1550,65,28,soft);
         for(int i=0;i<4;i++){
             int x=450+i%2*900, top=106+i/2*328;
             if(i%2==0)p.rule(top);
-            p.place(shot("lead0_"+(i+1),12,0,114,100,12),x,top+144,849,273);
+            p.place(shot("lead"+pick+"_"+(i+1),12,0,114,100,12),x,top+144,849,273);
             center(p,(i+1)+" px",x,top+302,30,soft);
         }
         p.rule(762);

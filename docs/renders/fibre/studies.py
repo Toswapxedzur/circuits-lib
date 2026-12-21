@@ -7,6 +7,7 @@ import links,ports,clear
 
 CLEAR='--clear' in sys.argv
 ART=clear if CLEAR else ports
+EXAMPLE=ART.NAMES.index("Ribbed grip") if CLEAR else 0
 
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE.parent/'magnetics'))
@@ -108,7 +109,7 @@ COLOURS=[
     ('63738A','394E66','1C2A40','506581','88DEF3')]
 
 
-def cable(b,pts,w,v=0):
+def cable(b,pts,w,v=EXAMPLE):
     rings,turn=links.sections(pts,w)
     for i,(a,c) in enumerate(zip(rings,rings[1:])):
         for j in range(4):
@@ -153,7 +154,7 @@ def terminal():
     for gap in (0,6):
         b=Study(f'free{gap}')
         cable(b,[(0,12,-12),(0,12,-8),(0,12,-4),(0,12,0)],3)
-        part(b,'plug0_3',0,12,0,centre=12)
+        part(b,f'plug{EXAMPLE}_3',0,12,0,centre=12)
         part(b,'cap_free12',0,12,12+gap,180,centre=20)
         save(b)
 
@@ -189,7 +190,7 @@ def devices():
             def shift(d): return (0,y+d,z) if up else (0,y,z+d)
             part(b,'cap_'+key+'12',*shift(gap),pitch=-90 if up else 0,centre=20)
             end=12+2*gap
-            part(b,'plug0_2',*shift(end),yaw=0 if up else 180,pitch=90 if up else 0,centre=12)
+            part(b,f'plug{EXAMPLE}_2',*shift(end),yaw=0 if up else 180,pitch=90 if up else 0,centre=12)
             cable(b,[shift(end+j*4) for j in range(3)],2)
             save(b)
 
@@ -203,12 +204,12 @@ def demo():
         angles.append(cable(b,pts,3))
         part(b,'laser',-18,0,-42)
         part(b,'cap_laser12',-18,11.5,-37.5,centre=20)
-        part(b,'plug0_3',*pts[0],180,centre=12)
+        part(b,f'plug{EXAMPLE}_3',*pts[0],180,centre=12)
         part(b,'board',18,0,42)
         for name in ('stand','tube'):
             part(b,name,18,0,42,degrees(a))
         part(b,'cap_tube12',18-9*sin(a),17.5,42-9*cos(a),180+degrees(a),centre=20)
-        part(b,'plug0_3',*pts[-1],degrees(a),centre=12)
+        part(b,f'plug{EXAMPLE}_3',*pts[-1],degrees(a),centre=12)
         assert dist(pts[-1],(18-21*sin(a),17.5,42-21*cos(a)))<1e-6
         assert dist(links.plus(pts[0],(0,0,4)),pts[1])<1e-6
         assert dist(links.plus(pts[-2],(4*sin(a),0,4*cos(a))),pts[-1])<1e-6
@@ -223,6 +224,7 @@ def demo():
 
 if __name__=='__main__':
     if CLEAR:
+        (WORK/'example.txt').write_text(str(EXAMPLE))
         (WORK/'names.txt').write_text('\n'.join(ART.NAMES))
     assets()
     samples()

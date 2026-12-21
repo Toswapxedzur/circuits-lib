@@ -2,22 +2,24 @@
 
 [Eight clear designs](clear.png) · [Four widths and removable collimator](clear-widths.png) · [Clear adapters on devices](clear-devices.png) · [Moving connection](clear-bend.gif)
 
-## Colourless options
+## Selected artwork · C
 
-The current A–H sheet compares one 3-pixel jacket on the same bend with a close-up of each plug. Each design supports widths of 1, 2, 3 and 4 pixels. The 5 × 5 tip seats 2 pixels into the shared adapter. The fitted examples use A to illustrate the connection. All eight are open for selection.
+The owner selected **C · Ribbed grip** from the colourless comparison at `26ece75`. The cable has frosted faces, dark seams at the bends and no visible inner strand. The four width samples, removable collimator, device connections and moving laser example all use C.
+
+The current A–H sheet compares one 3-pixel jacket on the same bend with a close-up of each plug. Each design supports widths of 1, 2, 3 and 4 pixels. The 5 × 5 tip seats 2 pixels into the shared adapter.
 
 | Option | Plug | Jacket |
 | --- | --- | --- |
 | A | Plain sleeve | Broad, even face shading |
 | B | Twin collars | A pale ring at each joint |
-| C | Ribbed grip | Frosted faces and dark seams |
+| **C** | **Ribbed grip** | Frosted faces and dark seams |
 | D | Square flange | Subtle changes in reflection along the bends |
 | E | Flat grip | Smooth frosted faces |
 | F | Stepped boot | Alternating glints along one edge |
 | G | Side rails | Short side marks at the joints |
 | H | Top key | A white band every third link |
 
-The cable has no visible inner strand. Highlights span a face or mark a joint. The cable, plugs, clips and collimator use only translucent greyscale texels. The devices retain their original colours. [clear.py](clear.py) draws the jackets, A–D plugs and adapter materials. [clear_tips.py](clear_tips.py) draws E–H. To regenerate these previews, run the following from the design checkout.
+Highlights span a face or mark a joint. The cable, plugs, clips and collimator use only translucent greyscale texels. The devices retain their original colours. [clear.py](clear.py) draws the jackets, A–D plugs and adapter materials. [clear_tips.py](clear_tips.py) draws E–H. To regenerate these previews, run the following from the design checkout.
 
 ```sh
 sh docs/renders/fibre/render.sh --clear
