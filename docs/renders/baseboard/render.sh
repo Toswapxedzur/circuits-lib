@@ -9,7 +9,13 @@ mkdir -p "$out/assets" display/build/collection
   docs/renders/collection/Stock.java docs/renders/collection/CollectionPreview.java "$src/Boards.java"
 "$JAVA_HOME/bin/java" -cp "$out:$lib" Stock
 python3 -B docs/renders/selection/selected.py
-python3 -B "$src/draw.py"
+if [ "${1-}" = "--plain" ]; then
+  shift
+  python3 -B "$src/plain.py" "$@"
+  set -- --plain "$@"
+else
+  python3 -B "$src/draw.py"
+fi
 "$JAVA_HOME/bin/javac" -cp "$lib" -d "$out" "$out/InstancedShader.java"
 "$JAVA_HOME/bin/java" -XstartOnFirstThread -Djava.awt.headless=true \
-  -cp "$out:$out/assets:$lib" com.minecart.display.render.engine.Boards
+  -cp "$out:$out/assets:$lib" com.minecart.display.render.engine.Boards "$@"

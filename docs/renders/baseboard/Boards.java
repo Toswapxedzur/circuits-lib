@@ -17,7 +17,10 @@ public final class Boards extends ApplicationAdapter {
         MUTED=new Color(0xBDCBDB), MINT=new Color(0x80E8D5), LINE=new Color(0x405063);
     final ModelLoader loader=new ModelLoader();
 
+    static String[] options;
+
     public static void main(String[] args) throws IOException {
+        options=args;
         CollectionPreview.writeSprites(WORK);
         var config=new Lwjgl3ApplicationConfiguration();
         config.setInitialVisible(false);
@@ -67,11 +70,15 @@ public final class Boards extends ApplicationAdapter {
     void pair(Sheet s,String letter,int y) {
         s.place(capture(letter,false,false,BG),502,y,880,493);
         var resin=capture(letter,true,false,BG);
-        s.place(resin,1413,y,880,493);
         // Compare the same translucent geometry over two backing colours.
         // The strip extends beyond the part so it can be tracked through it.
         Color backing=new Color(0x637791);
         var over=capture(letter,true,false,backing);
+        backed(s,y,resin,over,backing);
+    }
+
+    void backed(Sheet s,int y,BufferedImage resin,BufferedImage over,Color backing) {
+        s.place(resin,1413,y,880,512);
         if(over.getWidth()!=resin.getWidth() || over.getHeight()!=resin.getHeight())
             throw new IllegalStateException("Backing changed crop");
         var stripe=new Polygon(new int[]{1510,1668,1438,1280},
@@ -79,7 +86,7 @@ public final class Boards extends ApplicationAdapter {
         s.g.setClip(stripe);
         s.g.setColor(backing);
         s.g.fillRect(980,y-259,878,518);
-        s.place(over,1413,y,880,493);
+        s.place(over,1413,y,880,512);
         s.g.setClip(null);
     }
 
@@ -137,8 +144,80 @@ public final class Boards extends ApplicationAdapter {
         }
     }
 
+    BufferedImage shot(String id,int scale,boolean plan,Color bg) {
+        return Artwork.capture(loader.model(id),scale,bg,plan?0:24,plan?140:99,plan?0:100,new ComponentEntity(),true);
+    }
+
+    void plain() throws IOException {
+        int cols=options.length>1?Integer.parseInt(options[1]):10;
+        int rows=options.length>2?Integer.parseInt(options[2]):7;
+        String key=cols+"x"+rows;
+        if(options.length>1) {
+            // Export the actual baked top sprites even beyond the camera's
+            // fixed field of view. Standard proofs always use 10 by 7.
+            Path target=WORK.resolve(key);
+            Files.createDirectories(target);
+            var sprites=com.google.gson.JsonParser.parseString(Files.readString(
+                WORK.resolve("sprites.json"))).getAsJsonObject();
+            for(String token:sprites.keySet()) {
+                String file=token+".png";
+                Files.copy(WORK.resolve("assets/textures/parts/"+file),target.resolve(file),
+                    StandardCopyOption.REPLACE_EXISTING);
+            }
+            for(String kind:new String[]{"blue","clear"}) {
+                String id="plain_"+kind+"_"+key;
+                String model=id+".json";
+                Files.copy(WORK.resolve("assets/models/parts/"+model),target.resolve(model),
+                    StandardCopyOption.REPLACE_EXISTING);
+                double width=12*(cols+.24*rows),height=12*(rows+.24*cols)*.72+4;
+                int zoom=(int)Math.min(10,Math.min(920/width,680/height));
+                // Respect the fixed near/far planes and 16-bit mesh indices.
+                double distance=Math.sqrt(24*24+99*99+100*100);
+                double extent=(6*(24*cols+100*rows)+1.5*99)/distance;
+                if(zoom>=1 && extent<distance-1 && (cols*rows+1L)*24<65536)
+                    ImageIO.write(shot(id,zoom,false,BG),"png",target.resolve(kind+".png").toFile());
+            }
+            System.out.println("Generated "+target);
+            return;
+        }
+        var page=new Sheet(1900,1334);
+        page.label("A    Plain baseboard",53,73,47,INK,false);
+        page.label("10 × 7 studs     /     120 × 84 px",1560,70,30,MUTED,true);
+        page.rule(44,107,1856,107);
+        page.label("Blue",502,163,35,MINT,true);
+        page.label("Translucent    ·    30% opacity",1413,163,35,MINT,true);
+        for(int i=0;i<2;i++) {
+            int y=438+626*i;
+            String prefix=i==0?"plain_":"joined_";
+            String suffix=i==0?"_10x7":"";
+            page.place(shot(prefix+"blue"+suffix,6,false,BG),502,y,875,512);
+            String id=prefix+"clear"+suffix;
+            var resin=shot(id,6,false,BG);
+            var backing=new Color(0x637791);
+            var over=shot(id,6,false,backing);
+            backed(page,y,resin,over,backing);
+        }
+        page.rule(44,730,1856,730);
+        page.label("Three boards joined",54,790,39,INK,false);
+        page.label("6 × 7    +    4 × 4    +    4 × 3",1530,787,29,MUTED,true);
+        page.save("plain-A");
+
+        var fit=new Sheet(1850,932);
+        fit.label("A    Joining boards",48,73,46,INK,false);
+        fit.label("Top view",1660,70,30,MUTED,true);
+        fit.rule(40,104,1810,104);
+        fit.label("Separate",462,163,34,MINT,true);
+        fit.label("Joined",1387,163,34,MINT,true);
+        fit.place(shot("apart_blue",6,true,BG),462,478,830,580);
+        fit.place(shot("joined_blue",6,true,BG),1387,478,830,580);
+        fit.rule(40,790,1810,790);
+        fit.label("6 px from each edge to the nearest stud centre",462,864,29,INK,true);
+        fit.label("12 px between centres across both joins",1387,864,29,INK,true);
+        fit.save("plain-fit");
+    }
+
     @Override public void create() {
-        try { compare(); }
+        try { if(options.length>0) plain(); else compare(); }
         catch(IOException ex) {throw new IllegalStateException(ex);}
         Gdx.app.exit();
     }

@@ -1,5 +1,28 @@
 # Snap baseboards
 
+## Selected shape A · Joinable plates
+
+[Blue and translucent plates](plain-A.png) · [Separate and joined, top view](plain-fit.png)
+
+The owner selected plain A from the comparison at `8be3c8e` and requested pixel shading, variable dimensions, a half-pitch edge and greater transparency. The new sample uses a 13-shade upper-left gradient baked across each complete plate. The translucent surface uses about 30% opacity (77/255), with stronger edge and stud highlights. The pale band behind it belongs to the comparison sheet.
+
+A plate with C columns and R rows measures 12C × 12R model pixels. Stud centres measured from a corner are (6 + 12i, 6 + 12j) for zero-based column i and row j. The slab is 2 pixels thick. The 3 × 3 posts rise 1 pixel. Flush plates at the same height share the grid when their corners align on the same 12-pixel lattice.
+
+The proof combines 6 × 7, 4 × 4 and 4 × 3 plates into the same 70 sites as a single 10 × 7. The diode and resistor each have their two sockets on different plates. [plain.py](plain.py) checks centre distances, coverage, socket ownership and physical clearance. This is an artwork and placement prototype. Game placement across separate board objects still needs implementation and play testing.
+
+### Generate a size
+
+The first command rebuilds the comparison. The second takes columns and rows in studs and exports both finishes into `display/build/baseboard/8x5/`. Run from the checkout root with JDK 21 and the display distribution available.
+
+```sh
+sh docs/renders/baseboard/render.sh --plain
+sh docs/renders/baseboard/render.sh --plain 8 5
+```
+
+The custom folder contains model JSON and the referenced PNG textures. For sizes within the preview camera and mesh limits it also contains `blue.png` and `clear.png`. The generator works offline. Rebuild each desired size before using it. The single-plate JSON describes geometry and artwork only.
+
+## Earlier A–H comparison
+
 [Designs A–D](A-D.png) · [Designs E–H](E-H.png) · [Colour from above](colour.png) · [Translucent from above](translucent.png) · [Mounted diode and resistor](mounted.png)
 
 Each design pairs coloured plastic with the same shape in translucent plastic. The pale diagonal strip sits behind the translucent sample to show what remains visible through it. The two top views show the boards against a uniform background. Colours are examples and can be exchanged independently of the layout.
