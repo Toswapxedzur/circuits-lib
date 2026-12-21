@@ -130,6 +130,38 @@ test('changing gravity in flight preserves the loose body and immediately change
 
 const loose: Part = { id: 'free', model: 'wire_1', turn: 1, x: 48, y: 0, z: 36, loose: true }
 
+test('an oversized magnet lands on a one-post plate without wedging between travel limits', () => {
+  const scene = new BoardPhysics(bullet)
+  const tiny = { ...board({ ...loose, x: 0, z: 0, model: 'magnet' }), cols: 1, rows: 1 }
+  for (let i = 0; i < 300; i++) scene.update(tiny, tick)
+  const [x, y, z] = scene.advance(tiny, 0).free.position
+  assert.ok(Math.abs(y + 1) < 0.01 && Math.abs(x) < 6 && Math.abs(z) < 6)
+  scene.dispose()
+})
+
+test('shrinking a plate or loading a wider checkpoint keeps loose bodies in reach without relaunching', () => {
+  const scene = new BoardPhysics(bullet)
+  const design = board({ ...loose, model: 'cover' }, holder)
+  const bodies = { ...scene.advance(design, 0) }
+  bodies.free = { ...bodies.free, position: [132, 24, 28], velocity: [-2, 3, 1], angular: [1, 2, 3] }
+  const runtime = { bodies, rotors: {}, reeds: {} }
+  const large = { ...design, runtime }
+  const small = { ...large, cols: 6, rows: 5 }
+  const previous = structuredClone(runtime)
+  scene.advance(large, 0)
+  const shifted = scene.advance(small, 0)
+  const x = shifted.free.position[0]
+  assert.ok(x > 55 && x < 66)
+  assert.deepEqual(shifted.free, { ...bodies.free, position: [x, 24, 28] })
+  assert.deepEqual(shifted.source, bodies.source)
+  assert.deepEqual(runtime, previous)
+  const restored = new BoardPhysics(bullet)
+  assert.deepEqual(restored.advance(small, 0), shifted)
+  assert.ok(scene.advance({ ...small, runtime: { ...runtime, bodies: shifted } }, tick).free.position[1] > 24)
+  scene.dispose()
+  restored.dispose()
+})
+
 test('launch velocity is applied once and a wrench acts throughout the fixed ticks', () => {
   const scene = new BoardPhysics(bullet)
   const b = { ...board({ ...loose, mass: 2, impulse: [2, 0, -1] }), gravity: 0 }
@@ -237,4 +269,27 @@ test('a driven loose assembly exports only its free rotation and carries its mov
   assert.ok(Math.abs(bodies.fan.position[0] - 98) < 0.001)
   assert.equal(scene.bodyCount, 3, 'fan moves with its blades in one compound')
   scene.dispose()
+})
+
+test('a wide loose guide does not let smaller parts fall off a one-column board', () => {
+  const scene = new BoardPhysics(bullet)
+  const b: Board = {
+    ...board(
+      { id: 'guide', model: 'guide', loose: true, x: 0, y: 0, z: 0, turn: 0 },
+      { id: 'wire', model: 'wire_1', loose: true, x: 0, y: 0, z: 36, turn: 0, impulse: [14, 0, 0] },
+    ),
+    cols: 1,
+    rows: 5,
+  }
+  try {
+    for (let i = 0; i < 240; i++) {
+      const { wire } = scene.advance(b, tick)
+      assert.ok(
+        wire.position[1] >= -1 && Math.abs(wire.position[0]) < 6,
+        'wire left slab at ' + wire.position,
+      )
+    }
+  } finally {
+    scene.dispose()
+  }
 })

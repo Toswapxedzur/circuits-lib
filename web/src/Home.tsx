@@ -1,3 +1,4 @@
+import { BoardFields, boardValues } from './BoardFields'
 import { message as localizeMessage } from './messages'
 import { LanguageSetting } from './LanguageSetting'
 import { t, language, localizedCopyLabel } from './i18n'
@@ -28,7 +29,6 @@ import {
   Trash2,
   Undo2,
   UserRound,
-  Workflow,
   X,
 } from 'lucide-react'
 import { Button } from './ui'
@@ -128,7 +128,6 @@ export function Home({
     initialJoin ? 'join' : '',
   )
   const [chosen, choose] = useState<Entry>()
-  const [mode, setMode] = useState<'3d' | '2d'>('3d')
   const [register, signup] = useState(false)
   const [busy, pending] = useState(false)
   const [error, fail] = useState('')
@@ -503,27 +502,10 @@ export function Home({
                     <img src="/circuit.svg" alt="" />
                     <h2>{t('Start a design', '开始设计')}</h2>
                     <div className="row">
-                      {(['3d', '2d'] as const).map((m) => (
-                        <button
-                          key={m}
-                          onClick={() => {
-                            setMode(m)
-                            show('new')
-                          }}
-                        >
-                          {m === '3d' ? (
-                            <>
-                              <Box />
-                              {t('Snap board', '拼装板')}
-                            </>
-                          ) : (
-                            <>
-                              <Workflow />
-                              {t('Schematic', '原理图')}
-                            </>
-                          )}
-                        </button>
-                      ))}
+                      <button onClick={() => show('new')}>
+                        <Box />
+                        {t('Snap board', '拼装板')}
+                      </button>
                     </div>
                   </>
                 ) : (
@@ -550,9 +532,8 @@ export function Home({
               run(async () => {
                 const board = {
                   title: String(f.get('title')).trim(),
-                  mode,
-                  cols: Number(f.get('cols') ?? 16),
-                  rows: Number(f.get('rows') ?? 12),
+                  mode: '3d' as const,
+                  ...boardValues(f),
                   parts: [],
                 }
                 validate(board)
@@ -569,33 +550,7 @@ export function Home({
               autoFocus
               onFocus={(e) => e.target.select()}
             />
-            <div className="row">
-              {(['3d', '2d'] as const).map((m) => (
-                <button key={m} type="button" aria-pressed={m === mode} onClick={() => setMode(m)}>
-                  {m === '3d' ? (
-                    <>
-                      <Box />
-                      {t('Snap board', '拼装板')}
-                    </>
-                  ) : (
-                    <>
-                      <Workflow />
-                      {t('Schematic', '原理图')}
-                    </>
-                  )}
-                </button>
-              ))}
-            </div>
-            {mode === '3d' && (
-              <div className="row">
-                {['cols', 'rows'].map((k, i) => (
-                  <label key={k}>
-                    {i ? t('Rows', '行数') : t('Columns', '列数')}
-                    <input type="number" name={k} required min={1} max={4096} defaultValue={i ? 8 : 12} />
-                  </label>
-                ))}
-              </div>
-            )}
+            <BoardFields />
             <label>
               {t('Storage', '保存位置')}
               <select name="storage" defaultValue={user && area === 'Cloud' ? 'cloud' : 'local'}>

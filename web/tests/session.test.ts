@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Session } from '../src/sim/session'
+import { boardSizes, finishes } from '../src/baseboard'
 import { demo, devices } from '../src/board'
 import { world, exported, imported, load, validate, type World } from '../src/worlds'
 import type { Board, PhysicalState, Readings } from '../src/types'
@@ -104,6 +105,52 @@ test('exports omit invite credentials and reject invalid placements and incompat
   const ejected = { ...w.board.parts[0], ejected: true }
   assert.deepEqual(devices({ ...w.board, parts: [ejected] })[0].params, [])
 })
+
+test('board dimensions retain the legacy per-axis and area limits', () => {
+  const template: Board = { title: 'Custom', mode: '3d', cols: 400, rows: 250, parts: [] }
+  validate(template)
+  validate({ ...template, cols: 4096, rows: 1 })
+  for (const [cols, rows] of [[400, 251], [4097, 1], [1, 0], [2.5, 8]])
+    assert.throws(() => validate({ ...template, cols, rows }), /dimensions/)
+})
+
+test('size and finish survive undo, redo, local save and download without rewriting legacy boards', () => {
+  const w = world({ title: 'Legacy', mode: '3d', cols: 11, rows: 7, parts: [] })
+  const s = new Session({ ...w, running: false })
+  try {
+    s.start()
+    const changed: Board = { ...w.board, cols: 24, rows: 16, finish: 'lgray' }
+    s.change(changed)
+    assert.deepEqual(s.get().board, changed)
+    s.undo()
+    assert.deepEqual(s.get().board, w.board)
+    s.undo(true)
+    s.persist()
+    assert.deepEqual(load(w.id).board, changed)
+    assert.deepEqual(imported(JSON.parse(exported(s.snapshot()))).board, changed)
+  } finally {
+    s.stop()
+  }
+})
+
+test('imports preserve old boards and reject invalid or schematic finishes', () => {
+  const raw = JSON.parse(exported(world({ title: 'Legacy', mode: '3d', cols: 11, rows: 7, parts: [] })))
+  assert.deepEqual(imported(raw).board, raw.board)
+  for (const finish of [null, 0, true, ['red'], {}, '#ffffff', 'unknown', 'constructor']) {
+    raw.board.finish = finish
+    assert.throws(() => imported(raw), /finish/)
+  }
+  for (const [cols, rows] of boardSizes)
+    for (const finish of finishes) {
+      Object.assign(raw.board, { cols, rows, finish })
+      assert.deepEqual(imported(raw).board, raw.board)
+    }
+  raw.board.mode = '2d'
+  assert.throws(() => imported(raw), /finish/)
+  delete raw.board.finish
+  assert.deepEqual(imported(raw).board, raw.board)
+})
+
 test('a pending paused step cannot survive reset and a stale worker cannot change another world', async () => {
   const session = new Session({ ...world(demo()), running: false })
   try {

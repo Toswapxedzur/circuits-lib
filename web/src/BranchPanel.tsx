@@ -1,4 +1,6 @@
 import { message as localizeMessage } from './messages'
+import { isBoardFinish } from './baseboard'
+import { finishName } from './BoardFields'
 import { t, language } from './i18n'
 import { useMemo, useState } from 'react'
 import { GitBranch, GitMerge, Plus, Trash2 } from 'lucide-react'
@@ -99,7 +101,8 @@ const settingNames: Record<string, string> = {
   blue: '蓝色',
   white: '白色',
 }
-function describe(value: Value) {
+function describe(key: string, value: Value) {
+  if (key === 'finish') return finishName(isBoardFinish(value) ? value : 'clear')
   if (value === undefined) return t('Default', '默认值')
   if (Array.isArray(value)) return value.join(', ')
   if (typeof value === 'boolean') return t(String(value), value ? '是' : '否')
@@ -122,6 +125,7 @@ function describe(value: Value) {
 function title(change: Change) {
   const { key, before, after } = change
   if (key === 'layout') return t('Incompatible layouts', '布局不兼容')
+  if (key === 'finish') return t('Board color', '底板颜色')
   if (!key.startsWith('part/')) return t(key[0].toUpperCase() + key.slice(1), propertyNames[key] ?? key)
   const verb =
     before === undefined
@@ -146,8 +150,8 @@ function Diff({ changes, caption }: { changes: Change[]; caption: string }) {
           return (
             <div key={key}>
               <strong>{title(change)}</strong>
-              {(!key.startsWith('part/') || before !== undefined) && <small>− {describe(before)}</small>}
-              {(!key.startsWith('part/') || after !== undefined) && <small>+ {describe(after)}</small>}
+              {(!key.startsWith('part/') || before !== undefined) && <small>− {describe(key, before)}</small>}
+              {(!key.startsWith('part/') || after !== undefined) && <small>+ {describe(key, after)}</small>}
             </div>
           )
         })}
@@ -234,7 +238,7 @@ function MergeBranch({ p, name, run }: { p: Project; name: string; run: Run }) {
                       ? value + t(' parts', ' 个元件')
                       : key.startsWith('part/') && value === undefined
                         ? t('Deleted', '已删除')
-                        : describe(value)}
+                        : describe(key, value)}
                   </small>
                 </button>
               )

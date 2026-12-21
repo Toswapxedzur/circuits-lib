@@ -29,13 +29,13 @@ export function fieldGlyphs(board: Board, readings: Readings) {
   const out: Glyph[] = []
   if (!board.showFields) return out
   const { fans, magnets, waterLevel, flow, magnetic } = sampleFields(board, readings)
-  const width = (board.cols + 2) * 12
-  const depth = (board.rows + 2) * 12
+  const width = board.cols * 12
+  const depth = board.rows * 12
   if (waterLevel !== undefined)
     out.push({
       kind: 'surface',
       color: water,
-      origin: new T.Vector3(-18, waterLevel, -18),
+      origin: new T.Vector3(-6, waterLevel, -6),
       span: new T.Vector3(width, 0, depth),
     })
 
@@ -55,7 +55,7 @@ export function fieldGlyphs(board: Board, readings: Readings) {
       nz = Math.max(1, Math.floor(depth / step))
     for (let i = 0; i < nx; i++)
       for (let j = 0; j < nz; j++) {
-        const at = new T.Vector3(((i + 0.5) * width) / nx - 18, y, ((j + 0.5) * depth) / nz - 18)
+        const at = new T.Vector3(((i + 0.5) * width) / nx - 6, y, ((j + 0.5) * depth) / nz - 6)
         arrow(at, flow(at.toArray()), color, 16)
       }
   }

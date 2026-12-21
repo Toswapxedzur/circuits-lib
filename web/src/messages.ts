@@ -3,6 +3,7 @@ import { language } from './i18n'
 // Translate protocol and validation messages only at the presentation boundary.
 // Keep diagnostics and serialized projects independent of the viewer's language.
 const chinese: Record<string, string> = {
+  'Invalid physical board finish': '底板材质或颜色无效',
   'Invalid physical part': '元件无效',
   'Place loose accessories on the board': '请将独立配件放在拼装板上',
   'Align all terminals with board posts': '请将所有接线端与底板上的接点对齐',

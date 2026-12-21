@@ -75,7 +75,7 @@ test('maximum velocity launches stay inside the plate and can settle', async () 
   for (let i = 0; i < 600; i++) {
     const { runtime, moving } = await live.physics()
     const [x, y, z] = runtime.bodies.cover.position
-    assert.ok(y >= -2 && x >= -18 && x < 150 && z >= -18 && z < 102)
+    assert.ok(y >= -2 && x >= -6 && x < 138 && z >= -6 && z < 90)
     if (!moving) return
   }
   assert.fail('Motion never settled')

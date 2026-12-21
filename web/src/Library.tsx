@@ -1,8 +1,11 @@
+import { BoardFields, boardValues, finishName } from './BoardFields'
+import { invalidPlacementIndex } from './board'
+import { validSize } from './baseboard'
 import { message } from './messages'
 import { LanguageSetting } from './LanguageSetting'
 import { t } from './i18n'
 import { useState } from 'react'
-import { FileDown, GitBranch, Check, Home, Presentation, Keyboard } from 'lucide-react'
+import { Grid3X3, FileDown, GitBranch, Check, Home, Presentation, Keyboard } from 'lucide-react'
 import { Button, Panel } from './ui'
 import { exported, imported, type World } from './worlds'
 import { exportDesktop, importDesktop } from './geometry/desktop'
@@ -63,6 +66,59 @@ export function Library({
   const b = session.get().board
   const [exportError, setExportError] = useState('')
   const [title, setTitle] = useState(b.title)
+  const [editing, edit] = useState(false)
+  const [blocked, block] = useState(false)
+  if (editing && b.mode === '3d')
+    return (
+      <Panel title={t('Baseboard', '底板')} close={close}>
+        <form
+          className="board-edit"
+          onChange={() => block(false)}
+          onSubmit={(e) => {
+            e.preventDefault()
+            const current = session.get().board
+            const values = boardValues(new FormData(e.currentTarget))
+            if (!validSize(values.cols, values.rows)) return
+            const next = { ...current, ...values }
+            if ((next.cols < current.cols || next.rows < current.rows) && invalidPlacementIndex(next) >= 0) {
+              block(true)
+              return
+            }
+            if (
+              values.cols !== current.cols ||
+              values.rows !== current.rows ||
+              values.finish !== (current.finish ?? 'clear')
+            )
+              session.change(next)
+            close()
+          }}
+        >
+          <BoardFields board={b} onResize={() => block(false)} />
+          {blocked && (
+            <p role="alert">
+              {t(
+                'Some parts would be outside the board. Move them first or choose a larger size.',
+                '部分元件会超出底板。请先移动元件或选择更大的尺寸。',
+              )}
+            </p>
+          )}
+          <div className="row">
+            <button
+              type="button"
+              onClick={() => {
+                block(false)
+                edit(false)
+              }}
+            >
+              {t('Cancel', '取消')}
+            </button>
+            <button className="primary" disabled={session.get().connection !== 'connected'}>
+              {t('Apply', '应用')}
+            </button>
+          </div>
+        </form>
+      </Panel>
+    )
   return (
     <Panel title={t('Design', '设计')} close={close}>
       <form
@@ -93,6 +149,15 @@ export function Library({
         {storage} · {project.branches.length}{' '}
         {t(project.branches.length === 1 ? 'branch' : 'branches', '个分支')}
       </p>
+      {b.mode === '3d' && (
+        <button className="entry" onClick={() => edit(true)}>
+          <Grid3X3 />
+          {t('Baseboard', '底板')}
+          <span className="board-summary">
+            {b.cols} × {b.rows} · {finishName(b.finish ?? 'clear')}
+          </span>
+        </button>
+      )}
       <button className="entry" onClick={history}>
         <GitBranch />
         {t('Branches & history', '分支与历史')}

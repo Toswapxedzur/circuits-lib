@@ -363,3 +363,35 @@ test('the yaw handle and electrical aperture use the same packed optical head', 
   }
   stage.dispose()
 })
+
+test('baseboard resizes leave exactly half a socket pitch around every outer post', () => {
+  const plate = new T.MeshBasicMaterial()
+  const scene = new Instances(models, plate, plate, plate)
+  for (const [cols, rows] of [
+    [1, 1],
+    [13, 10],
+    [24, 14],
+    [1, 8],
+  ]) {
+    scene.update({ ...board(), cols, rows }, {}, null, 0)
+    const slab = scene.scene.children.find(
+      (c) => c instanceof T.Mesh && c.geometry === models.get('$cell')!.solid,
+    )!
+    const studs = scene.scene.children.find(
+      (c) => c instanceof T.InstancedMesh && c.geometry === models.get('$stud')!.solid,
+    ) as T.InstancedMesh
+    const box = new T.Box3().setFromObject(slab)
+    assert.deepEqual(box.min.toArray(), [-6, -2, -6])
+    assert.deepEqual(box.max.toArray(), [12 * cols - 6, 0, 12 * rows - 6])
+    assert.equal(studs.count, cols * rows)
+    const matrix = new T.Matrix4()
+    studs.getMatrixAt(studs.count - 1, matrix)
+    assert.deepEqual(new T.Vector3().setFromMatrixPosition(matrix).toArray(), [
+      12 * (cols - 1),
+      0,
+      12 * (rows - 1),
+    ])
+  }
+  scene.dispose()
+  plate.dispose()
+})

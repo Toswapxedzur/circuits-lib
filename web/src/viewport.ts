@@ -1,9 +1,9 @@
 import { t } from './i18n'
 import { message } from './messages'
 import { reconcile } from './worldModel'
-import { MathUtils, Plane, Raycaster, Vector2, Vector3 } from 'three'
+import { Box3, MathUtils, Plane, Raycaster, Vector2, Vector3 } from 'three'
 import type { Renderer } from './render'
-import { isExpansion, anchorPoints, invalidPlacementIndex, momentary, snap, toggled } from './board'
+import { isExpansion, anchorPoints, invalidPlacementIndex, momentary, snap, toggled, visualBounds } from './board'
 import { isOptic, opticYaw } from './opticalParts'
 import type { Board, EditorProps, Part } from './types'
 import { loadGraphics, type CameraPosition, type Graphics } from './viewSettings'
@@ -98,29 +98,37 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     camera.far = 300000
     camera.aspect = aspect
     camera.updateProjectionMatrix()
-    target.set((board.cols - 1) * 6, 2, (board.rows - 1) * 6)
+    // The first socket stays at the origin. A valid part can extend past a
+    // half-pitch edge, especially on a single row or column.
+    const bounds = new Box3(new Vector3(-6, -2, -6), new Vector3(board.cols * 12 - 6, 1, board.rows * 12 - 6))
+    const point = new Vector3()
+    for (const part of board.parts) {
+      const box = visualBounds(part)
+      bounds.expandByPoint(point.fromArray(box))
+      bounds.expandByPoint(point.fromArray(box, 3))
+    }
+    bounds.getCenter(target)
+    target.y = Math.max(2, target.y)
     distance = 1
     position()
     // Fit all corners, accounting for perspective and the floating controls.
     const k = Math.tan((camera.fov * Math.PI) / 360)
     const w = k * aspect * (width < 640 ? 0.94 : 0.89),
       h = k * clamp(1 - 205 / height, 0.48, 0.82)
-    for (const x of [-1, 1])
-      for (const z of [-1, 1])
-        for (const y of [-2, 10]) {
-          const p = new Vector3(x * (board.cols + 2) * 6, y, z * (board.rows + 2) * 6).applyQuaternion(
-            camera.quaternion.clone().invert(),
-          )
+    const inverse = camera.quaternion.clone().invert()
+    const corners = []
+    for (const x of [bounds.min.x, bounds.max.x])
+      for (const z of [bounds.min.z, bounds.max.z])
+        for (const y of [bounds.min.y, bounds.max.y]) {
+          const corner = new Vector3(x, y, z)
+          corners.push(corner)
+          const p = point.copy(corner).sub(target).applyQuaternion(inverse)
           distance = Math.max(distance, p.z + Math.max(Math.abs(p.x) / w, Math.abs(p.y) / h))
         }
     position()
     // Perspective makes the front edge larger. Center the projected footprint.
-    const corners = []
-    for (const x of [-18, board.cols * 12 + 6])
-      for (const z of [-18, board.rows * 12 + 6]) corners.push(new Vector3(x, 0, z).project(camera))
-    const middle = (a: number[]) => (Math.min(...a) + Math.max(...a)) / 2
-    const centerX = middle(corners.map((v) => v.x)),
-      centerY = middle(corners.map((v) => v.y))
+    for (const corner of corners) corner.project(camera)
+    const { x: centerX, y: centerY } = bounds.setFromPoints(corners).getCenter(point)
     camera.setViewOffset(width, height, (width * centerX) / 2, (-height * centerY) / 2, width, height)
   }
   function zoom(ratio: number) {
@@ -429,12 +437,13 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     const dt = Math.min(0.1, (now - last) / 1000)
     last = now
     if (s.board.mode === '3d' && canvas.clientWidth && canvas.clientHeight) {
-      if (prev?.resetView !== s.resetView) {
+      const reset =
+        prev?.resetView !== s.resetView || scene?.cols !== s.board.cols || scene?.rows !== s.board.rows
+      if (reset) {
         cancel()
         pointers.clear()
       }
-      if (prev?.resetView !== s.resetView || width !== canvas.clientWidth || height !== canvas.clientHeight)
-        fit()
+      if (reset || width !== canvas.clientWidth || height !== canvas.clientHeight) fit()
       if (s.flying) {
         if (!prev?.flying) camera.clearViewOffset()
         const dir = (a: string, b: string) => Number(keys.has(a)) - Number(keys.has(b))
@@ -456,7 +465,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         prev?.terminal !== s.terminal
       )
         preview = previewAt(hover)
-      if (!scene || prev?.board !== s.board || (dynamic && prev?.runtime !== s.runtime)) {
+      if (!scene || reset || prev?.board !== s.board || (dynamic && prev?.runtime !== s.runtime)) {
         const runtime = s.runtime ?? reconcile(s.board)
         scene = { ...s.board, runtime }
         dynamic =

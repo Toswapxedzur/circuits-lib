@@ -114,7 +114,8 @@ test('local graphics and named camera recall preserve fit offset and project in 
       if (graphics) assert.deepEqual(graphics, options)
     },
   } as unknown as Renderer
-  const viewport3D = viewport(canvas, renderer, () => ({ board, resetView: 0 }) as SceneProps)
+  let current = board
+  const viewport3D = viewport(canvas, renderer, () => ({ board: current, resetView: 0 }) as SceneProps)
   frame!(performance.now())
   const saved = viewport3D.capture()!
   const screen = viewport3D.projectPoint(54, 2, 42)!
@@ -135,6 +136,24 @@ test('local graphics and named camera recall preserve fit offset and project in 
   viewport3D.restore(loadBookmarks('a')[0])
   assert.deepEqual(viewport3D.capture(), saved)
   assert.deepEqual(viewport3D.projectPoint(54, 2, 42), screen)
+  // A finish-only edit keeps the current camera. Resizing, including
+  // undo and redo, fits the new plate even without an explicit reset.
+  viewport3D.view('closer')
+  const close = viewport3D.capture()
+  current = { ...board, finish: 'red' }
+  frame!(performance.now())
+  assert.deepEqual(viewport3D.capture(), close)
+  const large = { ...board, cols: 24, rows: 14 }
+  for (current of [large, board, large]) {
+    frame!(performance.now())
+    assert.deepEqual(viewport3D.capture()!.target, [(current.cols - 1) * 6, 2, (current.rows - 1) * 6])
+    for (const x of [-6, current.cols * 12 - 6])
+      for (const z of [-6, current.rows * 12 - 6]) assert.ok(viewport3D.projectPoint(x, -2, z))
+  }
+  current = { ...board, cols: 1, rows: 1, parts: [{ model: 'cover', id: 'p', x: 0, y: 0, z: 0, turn: 0 }] }
+  frame!(performance.now())
+  for (const x of [-10.5, 10.5])
+    for (const z of [-8.5, 8.5]) assert.ok(viewport3D.projectPoint(x, 7, z))
   entries.set(graphicsKey, '{')
   assert.deepEqual(loadGraphics(), defaults)
   viewport3D.dispose()

@@ -120,6 +120,24 @@ test('three-way merge preserves disjoint part and environment edits and tracks b
   validateProject(merged)
 })
 
+test('board finishes merge independently of size and survive project backups and restores', () => {
+  const side = save(createBranch(start(), 'paint'), { finish: 'azure' })
+  assert.deepEqual(compare(empty(), { ...empty(), finish: 'clear' }), [])
+  const main = save(switchBranch(side, 'main'), { cols: 24, rows: 16, finish: 'clear' })
+  const merged = merge(main, 'paint')
+  const copy: Project = JSON.parse(JSON.stringify(sanitizeProject(merged)))
+  validateProject(copy)
+  assert.equal(copy.commits.at(-1)?.board.finish, 'azure')
+  assert.deepEqual(working(copy).board, { ...empty(), cols: 24, rows: 16, finish: 'azure' })
+  assert.deepEqual(working(restore(copy, copy.commits[0].id)).board, empty())
+
+  const painted = save(main, { finish: 'red' })
+  assert.deepEqual(previewMerge(painted, 'paint').conflicts, [
+    { key: 'finish', before: 'red', after: 'azure' },
+  ])
+  assert.equal(working(merge(painted, 'paint', { finish: 'theirs' })).board.finish, 'azure')
+})
+
 test('edit/delete and divergent title conflicts require explicit, independent choices', () => {
   const resistor = part('a', 0)
   const p = save(start(), { parts: [resistor] })
@@ -198,6 +216,8 @@ test('network validation checks every snapshot, head, parent, simulation and roo
     (q) => (q.commits[1].id = q.commits[0].id),
     (q) => (q.commits[1].parents = []),
     (q) => (q.commits[0].board.cols = 0),
+    (q) => Object.assign(q.commits[0].board, { finish: 'unknown' }),
+    (q) => Object.assign(q.branches[0].world.board, { finish: null }),
     (q) => (q.commits[0].board.parts[0].turn = 42),
     (q) => Object.assign(q.commits[1], { room: 'hidden' }),
     (q) => Object.assign(q.commits[1].board, { room: 'hidden' }),

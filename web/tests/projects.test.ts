@@ -29,10 +29,14 @@ test('a round trip to the device creates a new cloud identity without losing bra
   const remote = server(),
     a = await local(),
     b = await local()
-  const original = await a.insert(entry(createBranch(fresh(), 'side')))
+  const design = createProject(
+    world({ title: 'First', mode: '3d', cols: 24, rows: 14, finish: 'pink', parts: [] }),
+  )
+  const original = await a.insert(entry(createBranch(design, 'side')))
   const first = await a.move(original, owner)
   await b.sync(owner)
   const stale = (await b.list(owner))[0]
+  assert.deepEqual(working(stale.project).board, working(design).board)
   const device = await a.move(first, null)
   const second = await a.move({ ...device }, owner)
   assert.notEqual(second.project.id, first.project.id)

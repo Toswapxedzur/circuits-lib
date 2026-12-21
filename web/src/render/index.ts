@@ -1,3 +1,4 @@
+import { plateColors } from './baseboard'
 import { Finish } from './finish'
 import { Occlusion } from './occlusion'
 import { Volume } from './volume'
@@ -58,7 +59,14 @@ export async function createRenderer(
     fit?: (camera: T.PerspectiveCamera, bounds: T.Box3) => void
   },
 ): Promise<Renderer> {
-  const { models, atlas } = await loadAssets()
+  const [{ models, atlas }, clouds] = await Promise.all([
+    loadAssets(),
+    new T.TextureLoader().loadAsync(import.meta.env.BASE_URL + 'cloud.png'),
+  ])
+  clouds.flipY = false
+  clouds.wrapS = clouds.wrapT = T.MirroredRepeatWrapping
+  clouds.minFilter = clouds.magFilter = T.NearestFilter
+  clouds.generateMipmaps = false
   const gl = new T.WebGLRenderer({ canvas, antialias: true, alpha: false })
   gl.autoClear = false
   gl.info.autoReset = false
@@ -109,7 +117,17 @@ export async function createRenderer(
   const solid = material(),
     glass = material(true),
     clear = material(true, 0.32),
-    plate = material(true, 0.55)
+    plate = material(true)
+  plate.defines = { BASEBOARD: 1 }
+  const sheetSize = new T.Vector2()
+  const colors = plateColors('clear')
+  let tint = ''
+  Object.assign(plate.uniforms, {
+    sheetSize: { value: sheetSize },
+    clouds: { value: clouds },
+    rim: { value: colors.rim },
+    face: { value: colors.face },
+  })
   plate.depthWrite = true
   const volume = new Volume(finish.depth, occlusion.texture)
   const instances = new Instances(models, solid, glass, plate, clear)
@@ -134,7 +152,6 @@ export async function createRenderer(
       if (shadows !== undefined) uniforms.shadows.value = shadows
       if (next) {
         graphics = next
-        plate.uniforms.tint.value.setStyle(next.plate, T.LinearSRGBColorSpace)
         finish.configure(next)
       }
     },
@@ -150,6 +167,18 @@ export async function createRenderer(
         camera.updateProjectionMatrix()
       }
       gl.info.reset()
+      sheetSize.set(board.cols * 12, board.rows * 12)
+      const finishId = board.finish ?? 'clear'
+      if (!lastBoard || finishId !== (lastBoard.finish ?? 'clear')) {
+        const palette = plateColors(finishId)
+        plate.uniforms.rim.value = palette.rim
+        plate.uniforms.face.value = palette.face
+      }
+      const nextTint = finishId === 'clear' ? graphics.plate : '#ffffff'
+      if (nextTint !== tint) {
+        tint = nextTint
+        plate.uniforms.tint.value.setStyle(tint, T.LinearSRGBColorSpace)
+      }
       const edited =
         board.parts !== lastBoard?.parts ||
         board.cols !== lastBoard.cols ||
@@ -225,6 +254,7 @@ export async function createRenderer(
         glass,
         clear,
         plate,
+        clouds,
         depth,
         atlas,
         target,

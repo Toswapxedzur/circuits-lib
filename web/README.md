@@ -1,6 +1,12 @@
 # CircuitsLib web editor
 
-Open [CircuitsLib](https://circuit.blopybox.net/) or the [local editor](http://127.0.0.1:4876/) on Mini2. Home shows personal designs with whole-board previews, search, sorting, folders, favorites and trash. Hover a thumbnail to run an isolated preview. A fresh library starts empty. Use **New design** for a blank snap board or schematic, or import a file.
+Open [CircuitsLib](https://circuit.blopybox.net/) or the [local editor](http://127.0.0.1:4876/) on Mini2. Home shows personal designs with whole-board previews, search, sorting, folders, favorites and trash. Hover a thumbnail to run an isolated preview. A fresh library starts empty. Use **New design** for a blank snap board or import a file. Existing schematics still open.
+
+## Baseboards
+
+Choose 8 × 5, 12 × 8, 16 × 9 or 24 × 14, or type the column and row counts. The default is a translucent 12 × 8 plate. Each side accepts 1–4,096 posts, up to 100,000 total. The live preview shows the plate and its finish. The 15 opaque finishes use the same colors as the rectangular component bases.
+
+Open **Design → Baseboard** to change a board later. The first post stays fixed. Move any parts that would lose their mounting points before shrinking. Undo and redo include size and color. The design, history, web exports and home thumbnail retain the finish. Legacy desktop layout files contain placement only. The translucent plate tint under Graphics is a local view preference.
 
 ## Language
 

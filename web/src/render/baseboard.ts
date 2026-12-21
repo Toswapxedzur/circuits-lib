@@ -1,0 +1,55 @@
+import * as T from 'three'
+import { palettes, type BoardFinish } from '../baseboard'
+
+function rgba(color: string) {
+  const [r, g, b, a = 255] = color.match(/../g)!.map((s) => parseInt(s, 16))
+  return new T.Vector4(r, g, b, a).divideScalar(255)
+}
+
+export function plateColors(finish: BoardFinish) {
+  const rim = palettes[finish].split(' ').map(rgba)
+  // The clear sheet uses the separate 30% face ramp from clouded A.
+  const face = finish === 'clear' ? [rgba('F4FBFF4D'), rgba('5574904D')] : [rim[5], rim[1]]
+  return { rim, face }
+}
+
+// The slab is stretched only in X/Z. Sample the baked sheet in model pixels
+// so changing a dimension reveals more strokes at exactly the same pitch.
+export const baseboardSurface = `
+#ifdef BASEBOARD
+uniform vec2 sheetSize;
+uniform sampler2D clouds;
+uniform vec4 rim[7];
+uniform vec4 face[2];
+
+vec4 boardTexel(vec3 n) {
+  // Only the raised posts occupy y > 0. The plate top is exactly y = 0.
+  if (worldPosition.y > 0.) {
+    if (n.y < .5) return n.x > .5 ? rim[1] : n.z > .5 ? rim[2] : rim[3];
+    ivec2 post = ivec2(floor(mod(worldPosition.xz+1.5,12.)));
+    return rim[clamp(6 - (post.x+post.y+1)/2, 4, 6)];
+  }
+  if (n.y < -.5) return rim[1];
+  if (n.y < .5) {
+    int side = n.x < -.5 ? 3 : n.x > .5 ? 1 : 2;
+    return rim[side - int(worldPosition.y < -1.)];
+  }
+  vec2 p = clamp(floor(worldPosition.xz+6.),vec2(0.),sheetSize-1.);
+  vec2 farEdge = sheetSize - 1. - p;
+  if (min(p.x,p.y)==0.) return rim[5];
+  if (min(farEdge.x,farEdge.y)==0.) return rim[1];
+  vec2 site = mod(p,12.) - 6.;
+  float t = dot((p+.5)/sheetSize,vec2(.45,.55));
+  float level = 3. + floor(round(12.*(t+.16*t*(1.-t)*(1.-2.*t)))*.5);
+  if (min(site.x,site.y)<-2. || max(site.x,site.y)>1.) {
+    vec2 uv = (p+.5)/vec2(textureSize(clouds,0));
+    level += round(texture2D(clouds,uv).r*255.)-3.;
+  }
+  if (min(p.x,p.y)==1.) level -= 2.;
+  if (min(farEdge.x,farEdge.y)==1.) level += 2.;
+  if ((site.x==2. && abs(site.y)<=1.) || (site.y==2. && abs(site.x)<=1.)) level += 2.;
+  float weight = clamp(level/12.,0.,1.);
+  return mix(face[0],face[1],weight);
+}
+#endif
+`

@@ -137,7 +137,7 @@ export class LightGeometry {
   readonly apertures = new Grid<Aperture>()
   readonly bounds: T.Box3
   constructor(board: Board) {
-    this.slab = new T.Box3(vec().set(-18, -2, -18), vec().set(board.cols * 12 + 6, 0, board.rows * 12 + 6))
+    this.slab = new T.Box3(vec().set(-6, -2, -6), vec().set(board.cols * 12 - 6, 0, board.rows * 12 - 6))
     this.bounds = this.slab.clone()
     for (const part of board.parts) {
       const cell = cellPose(board, part)
@@ -232,8 +232,8 @@ export class LightGeometry {
       const stud = new T.Box3()
       const x0 = Math.max(0, Math.ceil((Math.min(a.x, b.x) - 1.5) / 12))
       const z0 = Math.max(0, Math.ceil((Math.min(a.z, b.z) - 1.5) / 12))
-      const x1 = Math.min(this.slab.max.x - 18, Math.max(a.x, b.x) + 1.5)
-      const z1 = Math.min(this.slab.max.z - 18, Math.max(a.z, b.z) + 1.5)
+      const x1 = Math.min(this.slab.max.x - 6, Math.max(a.x, b.x) + 1.5)
+      const z1 = Math.min(this.slab.max.z - 6, Math.max(a.z, b.z) + 1.5)
       for (let x = 12 * x0; x <= x1; x += 12)
         for (let z = 12 * z0; z <= z1; z += 12) {
           stud.min.set(x - 1.5, 0, z - 1.5)

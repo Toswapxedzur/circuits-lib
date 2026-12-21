@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { devices, snap } from '../src/board'
 import { paths } from '../src/lightPaths'
+import { LightGeometry } from '../src/lightGeometry'
+import { Vector3 } from 'three'
 import { Lights } from '../src/render/lights'
 import { validate } from '../src/worlds'
 import type { Board, Part } from '../src/types'
@@ -12,6 +14,19 @@ function part(model: string, x: number, z: number, control = 0): Part {
 const board = (...parts: Part[]): Board => ({ cols: 20, rows: 20, title: 'Light paths', mode: '3d', parts })
 const link = (target: Part, ...others: Part[]) =>
   devices(board(target, ...others))[0].optical?.links[0]?.weight ?? 0
+
+test('the slab stops rays half a pitch beyond its end posts on all four edges', () => {
+  const geometry = new LightGeometry({ ...board(), cols: 3, rows: 2 })
+  const down = (x: number, z: number) => geometry.trace(new Vector3(x, 5, z), new Vector3(0, -1, 0), 10)
+  assert.equal(down(0, 0).point.y, 1)
+  assert.equal(down(24, 12).point.y, 1)
+  for (const x of [-6, 30])
+    for (const z of [-6, 18]) {
+      assert.equal(down(x, z).point.y, 0)
+      assert.equal(down(x + Math.sign(x) * 0.01, z).surface, false)
+      assert.equal(down(x, z + Math.sign(z) * 0.01).surface, false)
+    }
+})
 
 test('spotlight width, tilt, blocker and rotation control actual photodiode exposure', () => {
   const sensor = part('photodiode', 60, 72)

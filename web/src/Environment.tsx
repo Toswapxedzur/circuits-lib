@@ -274,7 +274,7 @@ function Display({ controls, notice }: { controls: Controls; notice: Notice }) {
         {(
           [
             ['background', t('Backdrop', '背景')],
-            ['plate', t('Plate tint', '底板颜色')],
+            ['plate', t('Translucent tint', '半透明板色调')],
           ] as const
         ).map(([key, label]) => (
           <label key={key} className="env-option">

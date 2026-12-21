@@ -45,6 +45,8 @@ final class WebCircuit {
             "control", "beamWidth", "focalLength", "splitRatio", "rigid", "locked", "oriented", "pivot", "angle", "ejected", "pins", "params");
     private static final Set<String> BOARD_KEYS = Set.of("title", "cols", "rows", "mode", "parts", "sun",
             "ambient", "gravity", "temperature");
+    private static final Set<String> BOARD_FINISHES = Set.of("clear", "red", "orange", "yellow", "lime",
+            "green", "teal", "cyan", "azure", "blue", "violet", "purple", "pink", "white", "lgray", "dgray");
     private static final Set<String> RESERVED_IDS = Set.of("__proto__", "constructor", "toString", "valueOf",
             "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toLocaleString", "__defineGetter__",
             "__defineSetter__", "__lookupGetter__", "__lookupSetter__");
@@ -92,6 +94,7 @@ final class WebCircuit {
             if (BOARD_KEYS.contains(key)) continue;
             require(mode.equals("3d"));
             switch (key) {
+                case "finish" -> require(BOARD_FINISHES.contains(string(board, key)));
                 case "wind", "flow" -> vector(board, key, 3, 100);
                 case "waterLevel" -> number(board.get(key), -20, 100);
                 case "showFields" -> bool(board, key);

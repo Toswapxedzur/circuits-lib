@@ -148,7 +148,7 @@ export class Instances {
       this.slab.layers.enable(1)
       this.scene.add(this.slab)
     }
-    this.slab.scale.set(cols + 2, 1, rows + 2)
+    this.slab.scale.set(cols, 1, rows)
     this.slab.position.set((cols - 1) * 6, 0, (rows - 1) * 6)
     if (this.posts) {
       this.scene.remove(this.posts)
@@ -173,8 +173,8 @@ export class Instances {
     this.pieces.clear()
     this.ejected.length = this.animated.length = this.detectors.length = 0
     this.mobile.clear()
-    this.fixedBounds.min.set(-18, -2, -18)
-    this.fixedBounds.max.set(board.cols * 12 + 6, 1, board.rows * 12 + 6)
+    this.fixedBounds.min.set(-6, -2, -6)
+    this.fixedBounds.max.set(board.cols * 12 - 6, 1, board.rows * 12 - 6)
     const values = new Map<string, number>()
     const box = new T.Box3()
     const register = (name: string, instance: Instance) => {

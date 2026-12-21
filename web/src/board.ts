@@ -220,6 +220,19 @@ export function validPlacement(board: Board, p: Part): boolean {
   return obstacle(board, p) === undefined
 }
 
+// Include the full sweep of moving heads in the camera fit and the placement grid.
+export function visualBounds(p: Part) {
+  const box = bounds(p, 'visual')
+  const s = sweep(p)
+  if (s) {
+    box[0] = Math.min(box[0], s.x - s.radius)
+    box[2] = Math.min(box[2], s.z - s.radius)
+    box[3] = Math.max(box[3], s.x + s.radius)
+    box[5] = Math.max(box[5], s.z + s.radius)
+  }
+  return box
+}
+
 // Batch check for imports. Compare a part only with the nearby plates
 // which can intersect or support it, regardless of placement order.
 export function invalidPlacementIndex(board: Board): number {
@@ -230,14 +243,7 @@ export function invalidPlacementIndex(board: Board): number {
   if (bad >= 0) return bad
   const buckets = new Map<string, Part[]>()
   const groups = board.parts.map((p) => {
-    const box = bounds(p, 'visual')
-    const s = sweep(p)
-    if (s) {
-      box[0] = Math.min(box[0], s.x - s.radius)
-      box[2] = Math.min(box[2], s.z - s.radius)
-      box[3] = Math.max(box[3], s.x + s.radius)
-      box[5] = Math.max(box[5], s.z + s.radius)
-    }
+    const box = visualBounds(p)
     const nearby: Part[][] = []
     // Include the 1.6 unit support tolerance on bucket boundaries.
     const cell = (v: number) => Math.floor(v / (2 * pitch))

@@ -1,3 +1,4 @@
+import { isBoardFinish, validSize } from './baseboard'
 import { catalog, invalidPlacementIndex, isHolder, released } from './board'
 import type { Board, Charges, Frame, PhysicalState } from './types'
 import { validateDynamics, validateRuntime } from './worldModel'
@@ -124,15 +125,13 @@ export function feedbackOf(frame: Frame) {
 }
 const legal = (n: number) => Number.isFinite(n) && Math.abs(n) <= 1e6
 export function validate(b: Board) {
-  const sizes = [b?.cols, b?.rows]
   if (
     !b ||
     !['2d', '3d'].includes(b.mode) ||
     typeof b.title !== 'string' ||
     !b.title.trim() ||
     b.title.length > 256 ||
-    !sizes.every((v) => Number.isInteger(v) && v >= 1 && v <= 4096) ||
-    b.cols * b.rows > 100000 ||
+    !validSize(b.cols, b.rows) ||
     !Array.isArray(b.parts) ||
     b.parts.length > 20000 ||
     (b.ambient !== undefined && (!legal(b.ambient) || b.ambient < 0 || b.ambient > 1)) ||
@@ -142,6 +141,8 @@ export function validate(b: Board) {
       (!Array.isArray(b.sun) || b.sun.length !== 3 || !b.sun.every(legal) || b.sun[1] <= 0))
   )
     throw Error('Invalid world dimensions, name or lighting')
+  if (b.finish !== undefined && (b.mode !== '3d' || !isBoardFinish(b.finish)))
+    throw Error('Invalid physical board finish')
   const ids = new Set<string>()
   for (const p of b.parts) {
     const spec = catalog.find((c) => c.model === p.model)

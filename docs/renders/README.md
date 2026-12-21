@@ -88,3 +88,7 @@ Use the [web editor](../../web/README.md) on an empty development origin with Ch
 1. At 1360 × 850 with the Shanghai time zone and Automatic selected, capture [Home](zh-home.png).
 2. Create a local snap board named `中文 LED · 01`. Open the design menu, switch to 简体中文 and capture the [running editor](zh-menu.png).
 3. At 390 × 844 open 元件 and select 仪器. Capture the [seven instruments](zh-parts.png). Search separately for 示波器 and Oscillo and confirm both show just the oscilloscope.
+
+## Baseboards
+
+Use the [board controls](../../web/src/BoardFields.tsx) with the [clouded plate](../../web/art/README.md#clouded-baseboard) in the Chinese web editor at device scale 1. At 1360 × 850 choose 新建设计 and select [16 × 9 in azure](board-new.png). Create the design and capture the [assembled slab](board-azure.png). In the design menu open 底板 and apply [24 × 14 in translucent plastic](board-clear.png). Return to 16 × 9 azure, then at 390 × 844 preview [13 × 10 in teal](board-phone.png) before applying. Verify that undo and redo restore the size and finish together.

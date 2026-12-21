@@ -37,9 +37,9 @@ const stopped = sweep()
 stopped.title = 'Overload disconnect'
 stopped.parts.find((p) => p.model === 'slowmotor')!.tripCurrent = 0.08
 const cases: [Board, number][] = [
-  [bench(), 24],
+  [{ ...bench(), finish: 'azure' }, 24],
   [transitions(), 24],
-  [sweep(), 22],
+  [{ ...sweep(), finish: 'clear' }, 22],
   [stopped, 3],
   [opticsLab(), 3],
   [warm, 3],
@@ -109,7 +109,8 @@ try {
         revision: revision < 0 ? undefined : revision,
       }),
     )
-    await receive('state', ++revision, 0)
+    const state = await receive('state', ++revision, 0)
+    if (board.finish) assert.equal(state.board.finish, board.finish)
     let maxError = 0
     for (let tick = 1; tick <= count; tick++) {
       if (tick === 51) {

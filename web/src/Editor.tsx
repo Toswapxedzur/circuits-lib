@@ -292,12 +292,7 @@ export function Editor({
   const offline = s.connection !== 'connected'
   const error =
     (s.error && localizeMessage(s.error)) ||
-    (!flat &&
-      failure &&
-      t(
-        '3D needs WebGL 2 and the board assets. You can still open a schematic from Home.',
-        '3D 模式需要 WebGL 2 和拼装板资源。你仍可在主页打开原理图。',
-      )) ||
+    (!flat && failure && t('3D needs WebGL 2 and the board assets.', '3D 模式需要 WebGL 2 和拼装板资源。')) ||
     (s.storageError &&
       t(
         'Browser storage full or unavailable. Export to keep this world.',

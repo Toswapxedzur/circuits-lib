@@ -1,5 +1,6 @@
 import type Ammo from 'ammojs3'
 import * as T from 'three'
+import { visualBounds } from '../board'
 import { bindings, colliders, initialBody, massProp, skin } from '../geometry/colliders'
 import { angleOf, modelOf } from '../partState'
 import { bindStand, standBinding, standSpec } from '../stands'
@@ -48,6 +49,7 @@ export function createEntityWorld(a: Bullet) {
   const world = new a.btDiscreteDynamicsWorld(dispatcher, broadphase, solver, config)
   const vector = new a.btVector3(0, -30, 0)
   const zero = new a.btVector3(0, 0, 0)
+  const upper = new a.btVector3(0, 0, 0)
   const rotation = new a.btQuaternion(0, 0, 0, 1)
   const start = new a.btTransform()
   const q = new T.Quaternion()
@@ -111,19 +113,17 @@ export function createEntityWorld(a: Bullet) {
 
   // Keep free parts in reach even at zero gravity. The collision tray is a
   // single static body with a plate and five invisible travel limits.
-  function tray(cols: number, rows: number, height: number) {
+  function tray(cols: number, rows: number, height: number, w = cols * 6, d = rows * 6) {
     const shape = new a.btCompoundShape()
     const children: Ammo.btBoxShape[] = []
-    const w = (cols + 2) * 6,
-      d = (rows + 2) * 6,
-      h = height / 2
+    const h = height / 2
     function panel(x: number, y: number, z: number, dx: number, dy: number, dz: number) {
       vector.setValue(dx, dy, dz)
       const box = new a.btBoxShape(vector)
       children.push(box)
       shape.addChildShape(transform(new T.Matrix4().makeTranslation(x, y, z)), box)
     }
-    panel(0, -2, 0, w, 2, d)
+    panel(0, -1, 0, cols * 6, 1, rows * 6)
     panel(0, height + 2, 0, w, 2, d)
     for (const sign of [-1, 1]) {
       panel(sign * (w + 2), h, 0, 2, h, d)
@@ -214,6 +214,35 @@ export function createEntityWorld(a: Bullet) {
     }
   }
 
+  // An old checkpoint or a resize can leave a body entirely beyond the
+  // new walls. Shift only the overhanging axes, keeping the launch, spin
+  // and elevation intact. Center an oversized accessory on a narrow tray.
+  function contain(body: Body, board: Board, travel?: { x: boolean; z: boolean }) {
+    body.rigid.getAabb(vector, upper)
+    function correction(low: number, high: number, count: number) {
+      const min = -6 - low
+      const max = count * 12 - 6 - high
+      // Oversized bodies already meet the wider physical walls during travel.
+      if (min > max) return travel ? 0 : (min + max) / 2
+      return T.MathUtils.clamp(0, min, max)
+    }
+    const dx = travel && !travel.x ? 0 : correction(vector.x(), upper.x(), board.cols)
+    const dz = travel && !travel.z ? 0 : correction(vector.z(), upper.z(), board.rows)
+    if (!dx && !dz) return
+    const offset = new T.Vector3(dx, 0, dz)
+    const matrix = pose(body, new T.Matrix4())
+    matrix.elements[12] += dx
+    matrix.elements[14] += dz
+    move(body, matrix)
+    if (travel) {
+      const v = body.rigid.getLinearVelocity()
+      const bounce = -body.rigid.getRestitution()
+      vector.setValue(dx * v.x() < 0 ? bounce * v.x() : v.x(), v.y(), dz * v.z() < 0 ? bounce * v.z() : v.z())
+      body.rigid.setLinearVelocity(vector)
+    }
+    return offset
+  }
+
   function spawn(model: string, pose: T.Matrix4, mass: number, value: Drive, state: BodyState) {
     const props = massProp(model, emptyStand(value))
     const inertia = props.inertia.map((v) => (v * mass) / props.mass) as V3
@@ -269,7 +298,18 @@ export function createEntityWorld(a: Bullet) {
     for (const body of bodies) remove(body)
     for (const model of fixed.values()) model.release()
     fixed.clear()
-    for (const resource of [start, rotation, vector, zero, world, solver, broadphase, dispatcher, config])
+    for (const resource of [
+      start,
+      rotation,
+      vector,
+      zero,
+      upper,
+      world,
+      solver,
+      broadphase,
+      dispatcher,
+      config,
+    ])
       a.destroy(resource)
   }
   return {
@@ -278,6 +318,7 @@ export function createEntityWorld(a: Bullet) {
     mount,
     move,
     spawn,
+    contain,
     apply,
     setGravity,
     remove,
@@ -332,6 +373,8 @@ export class BoardPhysics {
   private fixed = new Map<string, Mounted[]>()
   private floor?: Body
   private ceiling = 0
+  private wallX = 0
+  private wallZ = 0
   private previous?: Board
 
   constructor(a: Bullet) {
@@ -435,6 +478,14 @@ export class BoardPhysics {
       this.poses.set(p.id, pose)
       changed = true
     }
+    if (changed || board.cols !== this.previous?.cols || board.rows !== this.previous?.rows) {
+      const offset = this.world.contain(entry.body, board)
+      if (offset) {
+        const position = offset.add(new T.Vector3(...entry.state.position)).toArray()
+        entry.state = { ...entry.state, position }
+        this.poses.get(p.id)!.setPosition(...position)
+      }
+    }
     if (!sameDrive(entry.value, value)) {
       entry.articulate(value)
       entry.value = value
@@ -450,22 +501,44 @@ export class BoardPhysics {
     return changed
   }
 
+  private syncTray(board: Board) {
+    let ceiling = 144,
+      wallX = board.cols * 6,
+      wallZ = board.rows * 6
+    for (const p of board.parts) {
+      ceiling = Math.max(ceiling, p.y + 96)
+      if (!p.loose) continue
+      // A detached part wider than the entire plate would wedge between
+      // the invisible travel limits. Leave it room to land on the actual slab.
+      const box = visualBounds(p)
+      wallX = Math.max(wallX, (box[3] - box[0]) / 2 + 0.1)
+      wallZ = Math.max(wallZ, (box[5] - box[2]) / 2 + 0.1)
+    }
+    const resize =
+      board.cols !== this.previous?.cols ||
+      board.rows !== this.previous?.rows ||
+      ceiling !== this.ceiling ||
+      wallX !== this.wallX ||
+      wallZ !== this.wallZ
+    if (!resize) return false
+
+    this.ceiling = ceiling
+    this.wallX = wallX
+    this.wallZ = wallZ
+    if (this.floor) this.world.remove(this.floor)
+    this.floor = this.world.tray(board.cols, board.rows, ceiling, wallX, wallZ)
+    // Bullet multiplies the two restitution coefficients on contact.
+    this.floor.rigid.setRestitution(1)
+    return true
+  }
+
   private sync(board: Board) {
     if (board.gravity !== this.previous?.gravity) this.world.setGravity(board.gravity ?? 1)
-    const ceiling = board.parts.reduce((h, p) => Math.max(h, p.y + 96), 144)
-    const resize =
-      board.cols !== this.previous?.cols || board.rows !== this.previous?.rows || ceiling !== this.ceiling
-    let changed = resize
-    if (resize) {
-      this.ceiling = ceiling
-      if (this.floor) this.world.remove(this.floor)
-      this.floor = this.world.tray(board.cols, board.rows, ceiling)
-      // Bullet multiplies the two restitution coefficients on contact.
-      this.floor.rigid.setRestitution(1)
-    }
     // A simulation tick shares the immutable placement list with its
     // predecessor. Only driven parts and loose bodies need synchronizing.
     const edited = board.parts !== this.previous?.parts
+    const resized = board.cols !== this.previous?.cols || board.rows !== this.previous?.rows
+    let changed = (edited || resized) && this.syncTray(board)
     if (edited && this.prune(board)) changed = true
     for (const p of board.parts) {
       const rotor = board.runtime?.rotors[p.id]
@@ -496,10 +569,14 @@ export class BoardPhysics {
       for (const [id, { body }] of this.loose)
         if (Object.hasOwn(forces, id)) this.world.apply(body, forces[id])
     })
+    // A very wide accessory can push a shared wall past the edge of the
+    // slab. Keep smaller pieces over the floor on just those widened axes.
+    const travel = { x: this.wallX > board.cols * 6, z: this.wallZ > board.rows * 6 }
     const result: Record<string, BodyState> = Object.create(null)
     for (const [id, entry] of this.loose) {
       if (ticks) {
         const { body, toModel, bearing } = entry
+        if (travel.x || travel.z) this.world.contain(body, board, travel)
         const worldPose = this.world.pose(body, this.poses.get(id)!).multiply(toModel)
         const pose = bearing === origin ? worldPose : worldPose.clone().multiply(bearing.clone().transpose())
         entry.state = {

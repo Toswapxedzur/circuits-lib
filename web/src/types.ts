@@ -1,3 +1,4 @@
+import type { BoardFinish } from './baseboard'
 import type { PhysicalBoard, PhysicalPart, PhysicalState } from './dynamics'
 export type * from './dynamics'
 export type Kind =
@@ -56,6 +57,7 @@ export interface Board extends PhysicalBoard {
   cols: number
   rows: number
   mode: '3d' | '2d'
+  finish?: BoardFinish
   ambient?: number
   gravity?: number
   temperature?: number

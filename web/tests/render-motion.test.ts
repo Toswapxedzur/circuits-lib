@@ -177,7 +177,8 @@ test('field vectors distinguish water and air, reverse with fan rotation and mag
   const currents: Board = { ...air, showFields: true, wind: [12, 0, 0], flow: [0, 0, -8], waterLevel: 10 }
   const glyphs = fieldGlyphs(currents, {})
   assert.equal(glyphs[0].kind, 'surface')
-  assert.equal(glyphs[0].origin.y, 10)
+  assert.deepEqual(glyphs[0].origin.toArray(), [-6, 10, -6])
+  assert.deepEqual(glyphs[0].span.toArray(), [144, 0, 120])
   assert.ok(glyphs.some((g) => g.origin.y > 10 && g.span.x > 0))
   assert.ok(glyphs.some((g) => g.origin.y < 10 && g.span.z < 0))
   const fan = board(part('fan', { motor: true }))

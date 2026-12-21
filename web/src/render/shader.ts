@@ -1,3 +1,4 @@
+import { baseboardSurface } from './baseboard'
 import { localShadow } from './occlusion'
 import { attenuation } from '../lightPaths'
 import { direct, local, profile, nearPlane } from './lights'
@@ -89,6 +90,7 @@ float coneWeight(float cosine, float inner, float outer) {
 export const fragment =
   surface +
   `
+${baseboardSurface}
 ${localShadow}
 ${falloff}
 uniform vec4 axes[${direct}];
@@ -126,15 +128,29 @@ void illuminate(vec3 n, vec4 source, vec3 color, vec4 axis, vec4 profile,
   // The translucent plate scatters grazing light more than molded plastic.
   float diffuse=max(0.,ndl);
   float wrap=mix(diffuse,.5+.5*ndl,.5*smoothstep(49.,400.,d2));
-  float response=spot ? .21+1.36*diffuse : wrap*(opacity<1.?1.4:1.);
+  #ifdef BASEBOARD
+    float scatter = face[0].a < 1. ? 1.4 : 1.;
+  #else
+    float scatter = opacity < 1. ? 1.4 : 1.;
+  #endif
+  float response=spot ? .21+1.36*diffuse : wrap*scatter;
   if (directSource && !spot) response*=mix(.24,1.,smoothstep(20.,180.,d2));
   light+=color*power*response;
 }
 
 void main() {
-  vec4 texel = texture2D(atlas,faceUV);
   vec3 n = normalize(worldNormal);
+  #ifdef BASEBOARD
+    vec4 texel = boardTexel(n);
+  #else
+    vec4 texel = texture2D(atlas,faceUV);
+  #endif
   vec3 light = vec3(.08+.47*ambientLight);
+  #ifdef BASEBOARD
+    // Preserve the moulded highlights at the editor's reduced ambient level.
+    // They still follow the ambient slider and the same shadow pass as parts.
+    light += (worldPosition.y > 0. ? .44*max(0.,n.y) : .12) * ambientLight;
+  #endif
   if (shadows) light *= shadowFactor(n);
   vec3 core=vec3(0.);
   if (detector.w>.999) {

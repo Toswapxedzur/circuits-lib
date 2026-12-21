@@ -27,3 +27,9 @@ The importer extracts the pinned drawing sources into a disposable build directo
 - [Fibre importer](../scripts/fibre.py) bakes the collimator, clear C jacket links, ribbed grips and device-specific adapters. The renderer positions the fittings and spans each adjacent pair of joint rings. The original fixed coil and adapters remain available for older designs.
 
 The 9 V battery and conveyor remain deferred. The USB input, prism, aperture and projection screen have no selected artwork in this handoff.
+
+## Clouded baseboard
+
+Design revision `7546a49` provides the selected joinable plate A, the varied cloud field from `docs/renders/baseboard/cloud.py` and the BC3b palettes from `docs/renders/base/colours/palettes.txt`. The [offline generator](cloud.py) includes its original run profiles. From web, run `python3 art/cloud.py` to rebuild [cloud.png](../public/cloud.png). Its grayscale values 0–6 encode shade offsets −3 through +3. The generator checks all 56 old tile locations on the 24 × 14 study for distinct patches.
+
+The [plate shader](../src/render/baseboard.ts) reads one texel per model pixel, mirrors the sheet beyond 128 posts per axis and applies the selected whole-plate lighting ramp, contact shadows and moulded rim. The translucent top uses alpha 77/255. The [item palettes](../src/baseboard.ts) supply the solid variants. The slab is 2 units thick with one 3 × 1 × 3 raised post per 12 × 12 cell.

@@ -165,6 +165,7 @@ const settings = [
   'mode',
   'cols',
   'rows',
+  'finish',
   'sun',
   'ambient',
   'gravity',
@@ -232,7 +233,9 @@ export type Value = Board[(typeof settings)[number]] | Part
 export type Change = { key: string; before: Value; after: Value }
 
 const comparisonKeys = [...partKeys, 'target', 'width', 'links']
-function equal(a: Value, b: Value) {
+function equal(key: string, a: Value, b: Value) {
+  // Resizing a legacy board can make its translucent default explicit.
+  if (key === 'finish') return (a ?? 'clear') === (b ?? 'clear')
   return a === b || JSON.stringify(a, comparisonKeys) === JSON.stringify(b, comparisonKeys)
 }
 
@@ -243,7 +246,7 @@ function byId(board: Board) {
 export function compare(before: Board, after: Board): Change[] {
   const changes: Change[] = []
   const add = (key: string, before: Value, after: Value) => {
-    if (!equal(before, after)) changes.push({ key, before, after })
+    if (!equal(key, before, after)) changes.push({ key, before, after })
   }
   const a = byId(released(before)),
     b = byId(released(after))
@@ -305,8 +308,8 @@ export function previewMerge(p: Project, name: string, choices: Choices = {}): M
 
   const conflicts: Change[] = []
   function resolve<T extends Value>(key: string, a: T, b: T, base: T[]): T {
-    if (equal(a, b) || base.every((v) => equal(v, b))) return a
-    if (base.every((v) => equal(v, a))) return b
+    if (equal(key, a, b) || base.every((v) => equal(key, v, b))) return a
+    if (base.every((v) => equal(key, v, a))) return b
     conflicts.push({ key, before: a, after: b })
     return choices[key] === 'theirs' ? b : a
   }
@@ -322,6 +325,7 @@ export function previewMerge(p: Project, name: string, choices: Choices = {}): M
     mode: setting('mode'),
     cols: setting('cols'),
     rows: setting('rows'),
+    finish: setting('finish'),
     sun: setting('sun'),
     parts: [],
     ambient: setting('ambient'),

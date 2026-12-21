@@ -69,6 +69,27 @@ class WorldValidationTest {
         return WebCircuit.computed(board, request.getAsJsonArray("devices"), Map.of(), 10);
     }
 
+    @Test void onlySnapBoardsAcceptPaletteFinishes() {
+        var design = JsonParser.parseString("""
+                {"title":"Base","mode":"3d","cols":24,"rows":16,"parts":[]}
+                """).getAsJsonObject();
+        WebCircuit.validateBoard(design, 10);
+        for (String finish : new String[]{"clear", "red", "orange", "yellow", "lime", "green", "teal", "cyan",
+                "azure", "blue", "violet", "purple", "pink", "white", "lgray", "dgray"}) {
+            design.addProperty("finish", finish);
+            WebCircuit.validateBoard(design, 10);
+        }
+        for (String invalid : new String[]{"null", "true", "1", "[\"red\"]", "\"#FFFFFF\"", "\"unknown\""}) {
+            design.add("finish", JsonParser.parseString(invalid));
+            assertThrows(IllegalArgumentException.class, () -> WebCircuit.validateBoard(design, 10), invalid);
+        }
+        design.remove("finish");
+        design.addProperty("mode", "2d");
+        WebCircuit.validateBoard(design, 10);
+        design.addProperty("finish", "clear");
+        assertThrows(IllegalArgumentException.class, () -> WebCircuit.validateBoard(design, 10));
+    }
+
     @Test void everyExpansionModelProducesAValidNativePlanBeforeAndAfterMotion() throws Exception {
         var all = JsonParser.parseString("""
                 {"title":"Catalog","mode":"3d","cols":72,"rows":72,"parts":[]}
