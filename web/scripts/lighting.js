@@ -10,15 +10,20 @@ import { emission, powered, Optics, sourcePose } from '../src/render/optics'
 import { vertex, fragment } from '../src/render/shader'
 import { direct } from '../src/render/lights'
 
-const variants = [
+const dimStudy = new URLSearchParams(location.search).has('dim')
+const workshop = ['b', 'Dim workshop', 0.55, 0.55, 2.5, 0.55]
+const variants = dimStudy ? [
+  ['d', 'Dim workshop', 0.55, 0.55, 1, 0.55],
+  workshop,
+] : [
   ['a', 'Soft daylight', 0.80, 0.75, 1.5, 0.2],
-  ['b', 'Dim workshop', 0.55, 0.55, 2.5, 0.55],
+  workshop,
   ['c', 'Night lab', 0.30, 0.35, 4, 0.9],
 ]
 const width = 1920, height = 1080
 const sheet = document.createElement('canvas')
 sheet.width = width
-sheet.height = (height / 2 + 78) * variants.length
+sheet.height = (height / 2 + 78) * (dimStudy ? 1 : variants.length)
 const ctx = sheet.getContext('2d')
 ctx.fillStyle = '#11141b'
 ctx.fillRect(0, 0, sheet.width, sheet.height)
@@ -150,7 +155,10 @@ async function run() {
       bloom.render(renderer, null, frame)
       renderer.setRenderTarget(null)
       renderer.render(display, camera)
-      const x = column*width/2, y = row*(height/2+78)
+      await capture(renderer.domElement, key + '-' + state)
+      // At zero current both emission gains give the same off frame.
+      if (dimStudy && column) continue
+      const x = (dimStudy ? row : column)*width/2, y = dimStudy ? 0 : row*(height/2+78)
       ctx.drawImage(renderer.domElement, x, y+78, width/2, height/2)
       ctx.fillStyle = '#f3f6ff'
       ctx.font = '600 32px system-ui'
@@ -161,11 +169,10 @@ async function run() {
       ctx.fillStyle = column ? '#b8c3d4' : '#90ecc7'
       ctx.font = '600 24px system-ui'
       ctx.fillText('Power ' + state, x+797, y+49)
-      await capture(renderer.domElement, key + '-' + state)
     }
   }
   worker.terminate()
-  await capture(sheet,'compare')
+  await capture(sheet, dimStudy ? 'dim-compare' : 'compare')
   document.querySelector('main').replaceChildren(sheet)
   renderer.dispose()
 }

@@ -44,3 +44,5 @@ These PNGs preserve Chrome captures from the [production web editor](../../web/R
 | C · Night lab | 0.30 | 0.35 | 4× | 0.90 | [On](lighting/c-on.png) · [Off](lighting/c-off.png) |
 
 To regenerate, run `npm run dev` in `web/` with dependencies installed. Open the [study page](http://127.0.0.1:4875/scripts/lighting.html) in Chrome and save the seven PNG links below the sheet to `docs/renders/lighting/`. The [page](../../web/scripts/lighting.html) loads the [capture script and preview shader](../../web/scripts/lighting.js).
+
+[Dim workshop at 1× and 2.5× emission](lighting/dim-compare.png) holds ambient, sun and bloom strength at 0.55. [D at 1×](lighting/d-on.png) and [B at 2.5×](lighting/b-on.png) share the [same power-off capture](lighting/b-off.png). To regenerate, open the [dim comparison](http://127.0.0.1:4875/scripts/lighting.html?dim) and save `d-on.png` and `dim-compare.png`.
