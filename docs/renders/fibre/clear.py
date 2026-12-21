@@ -29,7 +29,6 @@ def plug(b,v,w):
             block(2*i+1,1,6,SATIN,up='655443')
     else:
         block(0,4,max(3,w),POLISH)
-        block(0,8,1,SATIN,up='5 5 5 5 5 5 5 5')
         block(4,2,7,GLASS,up='6555544 5433333',south='6544444 5333333 4333333 4333333 4333333 4333333 3222221')
     block(6,2,5,POLISH,up='43334 55554',south='65554 53333 43633 43333 44442')
 
@@ -46,43 +45,25 @@ def adapter(b,kind,w):
 
 
 def surface(v,face,w,index):
-    # One row per longitudinal pixel. The continuous edge reflects the light
-    # from above-left. The far surfaces remain visible through the clear skin.
-    lit=face==0
-    side=face==1
-    line=['3' if lit else '2' if side else '1' if face==2 else '3']*w
-    if lit:
-        line[0]='5'
-    elif side:
-        line[-1]='4' if w>=2 else '2'
-    rows=[line[:] for _ in range(4)]
-    if v==0:                         # polished, continuous edge
-        if lit and index%5==1:
-            rows[0][0]=rows[1][0]='6'
-    elif v==1:                       # narrow white rings at the joints
-        rows[-1]=['5' if lit else '4' if side else '2']*w
-    elif v==2:                       # satin broad face and a darker seam
-        if lit:
-            for row in rows: row[-1]='4'
-        rows[-1]=['2' if lit else '0']*w
-        if lit: rows[-1][0]='5'
-    elif v==3:                       # plain clear jacket over a fine strand
-        if lit: rows[0][0]='4'
-    elif v==4:                       # paired polished edges
-        if lit:
-            for row in rows: row[-1]='5'
+    # Shade each face across its full width. Long bright edges seen through
+    # the other faces can read as a wire along the centre of the jacket.
+    tones=['4322'[face]]*4
+    if v==1:                         # narrow white rings at the joints
+        tones[-1]='5423'[face]
+    elif v==2:                       # satin face and a darker seam
+        tones[-1]='2112'[face]
+    elif v==3:                       # broad reflections on the bends
+        if index%5 in (1,2): tones=['4333'[face]]*4
+    elif v==4:                       # smooth frosted surface
+        tones=['4332'[face]]*4
     elif v==5:                       # alternating long and short glints
-        if lit:
-            for row in rows[:3 if index%2 else 1]: row[0]='6'
-        if side: rows[-1]=['0']*w
-    elif v==6:                       # single bright centre stripe
-        if lit or side:
-            for row in rows:
-                row[0]='3'
-                row[(w-1)//2]='5' if lit else '4'
-            if w>1:
-                rows[0][-1]='5' if lit else '2'
-    elif v==7:                       # long clear sections with sparse cuffs
-        if index%3==1: rows[-1]=['6' if lit else '4' if side else '1']*w
+        if face==0:
+            n=2 if index%2 else 1
+            tones[:n]=['5']*n
+        if face==1: tones[-1]='1'
+    elif v==6:                       # short marks on the sides of the joints
+        if face in (1,3): tones[0]='5'
+    elif v==7 and index%3==1:        # sparse cuffs
+        tones[-1]='6424'[face]
     ramp=(SATIN if v==2 else POLISH if v in (0,3,4,7) else GLASS).split()
-    return [[ramp[int(t)] for t in row] for row in rows]
+    return [[ramp[int(t)]]*w for t in tones]

@@ -8,16 +8,16 @@ The current A–H sheet compares one 3-pixel jacket on the same bend with a clos
 
 | Option | Plug | Jacket |
 | --- | --- | --- |
-| A | Plain sleeve | A continuous polished edge |
+| A | Plain sleeve | Broad, even face shading |
 | B | Twin collars | A pale ring at each joint |
-| C | Ribbed grip | Frosted faces and a dark seam beside the highlight |
-| D | Square flange | A fine strand visible through the jacket and plug |
-| E | Flat grip | Two parallel highlights |
+| C | Ribbed grip | Frosted faces and dark seams |
+| D | Square flange | Subtle changes in reflection along the bends |
+| E | Flat grip | Smooth frosted faces |
 | F | Stepped boot | Alternating glints along one edge |
-| G | Side rails | A central stripe and small marks along the edge |
+| G | Side rails | Short side marks at the joints |
 | H | Top key | A white band every third link |
 
-The cable, plugs, clips and collimator use only translucent greyscale texels. The devices retain their original colours. [clear.py](clear.py) draws the jackets, A–D plugs and adapter materials. [clear_tips.py](clear_tips.py) draws E–H. To regenerate these previews, run the following from the design checkout.
+The cable has no visible inner strand. Highlights span a face or mark a joint. The cable, plugs, clips and collimator use only translucent greyscale texels. The devices retain their original colours. [clear.py](clear.py) draws the jackets, A–D plugs and adapter materials. [clear_tips.py](clear_tips.py) draws E–H. To regenerate these previews, run the following from the design checkout.
 
 ```sh
 sh docs/renders/fibre/render.sh --clear

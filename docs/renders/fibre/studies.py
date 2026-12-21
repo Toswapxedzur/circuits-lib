@@ -110,14 +110,6 @@ COLOURS=[
 
 def cable(b,pts,w,v=0):
     rings,turn=links.sections(pts,w)
-    strand=CLEAR and v==3 and w>1
-    if strand:
-        core,_=links.sections(pts,1)
-        for a,c in zip(core,core[1:]):
-            for j in range(4):
-                k=(j+1)%4
-                sprite=preview.assemble.sprite([['FFFFFF58' if j==0 else 'FFFFFF23']],'quad')
-                b.quad([a[j],a[k],c[k],c[j]],sprite)
     for i,(a,c) in enumerate(zip(rings,rings[1:])):
         for j in range(4):
             k=(j+1)%4
@@ -136,7 +128,7 @@ def cable(b,pts,w,v=0):
             # the last of four longitudinal pixels at every jacket width.
             texture=list(zip(*rows))
             b.quad([a[j],a[k],c[k],c[j]],preview.assemble.sprite(texture,'quad'))
-    assert len(b.data['quads'])==(8 if strand else 4)*(len(pts)-1)
+    assert len(b.data['quads'])==4*(len(pts)-1)
     return turn
 
 
