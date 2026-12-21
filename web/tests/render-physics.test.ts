@@ -112,3 +112,18 @@ test('the 3 V holder ejects one cell, keeps it across edits and accepts reinsert
   assert.equal(scene.bodyCount, 2)
   scene.dispose()
 })
+
+test('changing gravity in flight preserves the loose body and immediately changes acceleration', () => {
+  const scene = new BoardPhysics(bullet)
+  const zero = { ...board(holder), gravity: 0 }
+  const strong = { ...zero, gravity: 4 }
+  scene.update(zero, 0)
+  const pose = scene.poses.get(holder.id)!
+  for (let i = 0; i < 12; i++) scene.update(zero, tick)
+  const high = pose.elements[13]
+  assert.ok(Math.abs(high - (14 + 9 * 0.2)) < 1e-4)
+  for (let i = 0; i < 12; i++) scene.update(strong, tick)
+  assert.equal(scene.poses.get(holder.id), pose)
+  assert.ok(pose.elements[13] < high)
+  scene.dispose()
+})

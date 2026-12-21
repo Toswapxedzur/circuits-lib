@@ -340,3 +340,26 @@ test('swiveling heads and their light sources share the same aperture at every s
   optics.dispose()
   lights.grid.value.dispose()
 })
+
+test('the yaw handle and electrical aperture use the same packed optical head', async () => {
+  const { paths } = await import('../src/lightPaths')
+  const stage = new Instances(
+    models,
+    new T.MeshBasicMaterial(),
+    new T.MeshBasicMaterial(),
+    new T.MeshBasicMaterial(),
+  )
+  for (const model of ['mirror', 'splitter', 'lens']) {
+    const optic = { ...part(model, 48), z: 48 }
+    const source = { ...part('laser', 48), z: 12 }
+    const circuit = board(source, optic)
+    stage.update(circuit, {}, null, 0)
+    const { center, normal } = paths(circuit).beam(source)!.aperture!
+    const hit = stage.pick(new T.Raycaster(center.clone().addScaledVector(normal, 20), normal.clone().negate()))
+    assert.equal(hit?.id, model)
+    assert.equal(hit?.channel, 'yaw')
+    assert.ok(Math.abs(hit!.point.distanceTo(center) - (model === 'lens' ? 2.5 : 0.5)) < 1e-5)
+    assert.equal(!!models.get('$' + model)!.glass, model !== 'mirror')
+  }
+  stage.dispose()
+})

@@ -36,6 +36,8 @@ varying vec3 worldPosition;
 varying vec3 worldNormal;
 uniform sampler2D atlas;
 uniform float opacity;
+uniform vec3 tint;
+uniform float ambientLight;
 uniform bool shadows;
 uniform vec3 sun;
 uniform mat4 sunProjection;
@@ -110,7 +112,9 @@ void illuminate(vec3 n, vec4 source, vec3 color, vec4 axis,
 void main() {
   vec4 texel = texture2D(atlas,faceUV);
   vec3 n = normalize(worldNormal);
-  vec3 light = vec3(.55*(shadows ? shadowFactor(n) : 1.));
+  // Leave a faint modeling light for editing when all environmental light is off.
+  vec3 light = vec3(.08+.47*ambientLight);
+  if (shadows) light *= shadowFactor(n);
   vec3 core=vec3(0.), spill=vec3(0.);
   float nearest=1.e6;
   if (lightCount<=${direct}) {
@@ -132,7 +136,7 @@ void main() {
       addr.x+=2;
     }
   }
-  vec3 surface=texel.rgb*(light+spill*smoothstep(49.,169.,nearest));
+  vec3 surface=texel.rgb*tint*(light+spill*smoothstep(49.,169.,nearest));
   float peak=max(surface.r,max(surface.g,surface.b));
   if (peak>.78) surface*=(.78+.2*(1.-exp(-5.*(peak-.78))))/peak;
   vec3 c=surface+core;

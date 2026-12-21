@@ -3,6 +3,7 @@ import { Occlusion } from './occlusion'
 import { Volume } from './volume'
 import * as T from 'three'
 import type { Board, Part, Readings } from '../types'
+import { defaults, defaultSun, pixelRatio, type Graphics } from '../viewSettings'
 import { Instances } from './instances'
 import { Lights } from './lights'
 import { Optics } from './optics'
@@ -24,12 +25,10 @@ export interface Renderer {
   ): void
   pick(ndc: T.Vector2): { id: string; point: T.Vector3; channel?: string } | null
   thumbnail(model: string, vertical?: boolean): string
-  setOptions(options: { shadows?: boolean }): void
+  setOptions(options: { shadows?: boolean; graphics?: Graphics }): void
   stats: { drawCalls: number; triangles: number; lights: number; shadowPasses: number; entities: number }
   dispose(): void
 }
-
-const defaultSun: [number, number, number] = [0.5, 0.7071, 0.5]
 
 export function fitShadow(cam: T.OrthographicCamera, bounds: T.Box3, sun: T.Vector3) {
   const center = bounds.getCenter(new T.Vector3())
@@ -49,7 +48,15 @@ export function fitShadow(cam: T.OrthographicCamera, bounds: T.Box3, sun: T.Vect
   return new T.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
 }
 
-export async function createRenderer(canvas: HTMLCanvasElement): Promise<Renderer> {
+export async function createRenderer(
+  canvas: HTMLCanvasElement,
+  size?: {
+    width: number
+    height: number
+    pixelRatio: number
+    fit?: (camera: T.PerspectiveCamera, bounds: T.Box3) => void
+  },
+): Promise<Renderer> {
   const [{ models, atlas }, bullet] = await Promise.all([loadAssets(), loadBullet()])
   const gl = new T.WebGLRenderer({ canvas, antialias: true, alpha: false })
   const physics = new BoardPhysics(bullet)
@@ -60,6 +67,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   const stats = { drawCalls: 0, triangles: 0, lights: 0, shadowPasses: 0, entities: 0 }
   const lights = new Lights()
   const finish = new Finish(gl)
+  let graphics = defaults
   const occlusion = new Occlusion()
   const sun = new T.Vector3()
   const octant = { value: 0 }
@@ -75,6 +83,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
     atlas: { value: atlas },
     octant,
     sun: { value: sun },
+    ambientLight: { value: 1 },
     shadows: { value: true },
     shadowDepth: { value: null as T.DepthTexture | null },
     sunProjection: { value: new T.Matrix4() },
@@ -91,7 +100,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
     return new T.ShaderMaterial({
       vertexShader: vertex,
       fragmentShader: fragment,
-      uniforms: { ...uniforms, opacity: { value: opacity } },
+      uniforms: { ...uniforms, opacity: { value: opacity }, tint: { value: new T.Color(1, 1, 1) } },
       transparent,
       depthWrite: !transparent,
     })
@@ -116,13 +125,18 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
     camera,
     stats,
     thumbnail: (model, vertical) => previews.thumbnail(model, vertical),
-    setOptions({ shadows }) {
+    setOptions({ shadows, graphics: next }) {
       if (shadows !== undefined) uniforms.shadows.value = shadows
+      if (next) {
+        graphics = next
+        plate.uniforms.tint.value.setStyle(next.plate, T.LinearSRGBColorSpace)
+        finish.configure(next)
+      }
     },
     draw(board, readings, ghost, valid, selected, dt, running = true) {
-      const w = Math.max(1, canvas.clientWidth),
-        h = Math.max(1, canvas.clientHeight)
-      const ratio = Math.min(2, window.devicePixelRatio || 1)
+      const w = Math.max(1, size?.width ?? canvas.clientWidth),
+        h = Math.max(1, size?.height ?? canvas.clientHeight)
+      const ratio = size?.pixelRatio ?? pixelRatio(graphics.quality, window.devicePixelRatio || 1)
       if (canvas.width !== Math.floor(w * ratio) || canvas.height !== Math.floor(h * ratio)) {
         gl.setDrawingBufferSize(w, h, ratio)
       }
@@ -138,6 +152,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
         lastBoard = board
         lastReadings = readings
       }
+      uniforms.ambientLight.value = board.ambient ?? 1
       direction.fromArray(board.sun ?? defaultSun)
       if (!direction.lengthSq()) direction.fromArray(defaultSun)
       direction.normalize()
@@ -150,6 +165,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
       physics.update(board, dt)
       stats.entities = physics.poses.size
       const moving = instances.update(board, readings, selected, dt, running, physics.poses)
+      size?.fit?.(camera, instances.bounds)
       if (moving) shadowDirty = true
       // Moving the eye and interacting with a preview never invalidate a
       // directional shadow. Only the light and real scene can change it.
@@ -167,7 +183,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
       }
       if (uniforms.shadows.value) occlusion.draw(gl, instances.scene, lights.casters, edited, moving)
       finish.draw(instances.scene, camera)
-      volume.draw(gl, camera, lights.spots)
+      if (graphics.volumes) volume.draw(gl, camera, lights.spots)
       previews.ghost(camera, ghost, valid, dt)
       stats.drawCalls = gl.info.render.calls
       stats.triangles = gl.info.render.triangles

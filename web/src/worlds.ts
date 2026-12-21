@@ -1,4 +1,4 @@
-import { catalog, demo, invalidPlacementIndex, isHolder, released } from './board'
+import { catalog, invalidPlacementIndex, isHolder, released } from './board'
 import type { Board, Charges, Frame } from './types'
 export const uid = () => crypto.getRandomValues(new Uint32Array(4)).join('-')
 export type Mode = 'local' | 'cloud' | 'shared'
@@ -61,7 +61,7 @@ export function initial() {
   } catch {
     /* An unavailable store must not prevent a new session. */
   }
-  return world(demo())
+  return world({ title: 'Untitled', mode: '3d', cols: 12, rows: 8, parts: [] })
 }
 export function save(item: World, recent = true) {
   // Opening or closing an unchanged world should not invalidate another tab.
@@ -116,6 +116,9 @@ export function validate(b: Board) {
     b.cols * b.rows > 100000 ||
     !Array.isArray(b.parts) ||
     b.parts.length > 20000 ||
+    (b.ambient !== undefined && (!legal(b.ambient) || b.ambient < 0 || b.ambient > 1)) ||
+    (b.gravity !== undefined && (!legal(b.gravity) || b.gravity < 0 || b.gravity > 4)) ||
+    (b.temperature !== undefined && (!legal(b.temperature) || b.temperature < -40 || b.temperature > 125)) ||
     (b.sun !== undefined &&
       (!Array.isArray(b.sun) || b.sun.length !== 3 || !b.sun.every(legal) || b.sun[1] <= 0))
   )
@@ -134,7 +137,12 @@ export function validate(b: Board) {
       p.id in Object.prototype ||
       ids.has(p.id) ||
       (p.control !== undefined && (!legal(p.control) || p.control < 0 || p.control > 1)) ||
-      (p.beamWidth !== undefined && (p.model !== 'spotlight' || !legal(p.beamWidth) || p.beamWidth < 16 || p.beamWidth > 64)) ||
+      (p.focalLength !== undefined &&
+        (p.model !== 'lens' || !legal(p.focalLength) || p.focalLength < 12 || p.focalLength > 120)) ||
+      (p.splitRatio !== undefined &&
+        (p.model !== 'splitter' || !legal(p.splitRatio) || p.splitRatio < 0 || p.splitRatio > 1)) ||
+      (p.beamWidth !== undefined &&
+        (p.model !== 'spotlight' || !legal(p.beamWidth) || p.beamWidth < 16 || p.beamWidth > 64)) ||
       (p.ejected !== undefined &&
         (typeof p.ejected !== 'boolean' || !isHolder(p.model) || b.mode !== '3d')) ||
       (p.angle !== undefined && (!legal(p.angle) || b.mode !== '2d')) ||

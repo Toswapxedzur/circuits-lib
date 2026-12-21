@@ -28,8 +28,11 @@ const blocked = opticsLab()
 blocked.title = 'Optics lab blocked'
 blocked.parts.find((p) => p.model === 'spotlight')!.beamWidth = 56
 Object.assign(blocked.parts.find((p) => p.model === 'speaker')!, { x: 24, z: 48 })
+const warm = { ...opticsLab(), title: 'Warm sensor', gravity: 0, ambient: 0.5, temperature: 77 }
+warm.parts.find((p) => p.model === 'photo')!.control = 0.5
 const cases: [Board, number][] = [
   [opticsLab(), 3],
+  [warm, 3],
   [blocked, 3],
   [demo(), 1],
   [showcase(), 1],
@@ -81,7 +84,7 @@ try {
   let revision = -1
   for (const [board, count] of cases) {
     const plan = devices(board)
-    wasm.configure(plan)
+    wasm.configure(plan, board.temperature)
     const charges: Charges = {}
     const lights: Record<string, number> = {}
     socket.send(

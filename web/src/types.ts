@@ -37,6 +37,8 @@ export interface Part {
   control?: number
   // Full spotlight cone angle in degrees.
   beamWidth?: number
+  focalLength?: number
+  splitRatio?: number
   params?: number[]
   locked?: boolean
   rigid?: boolean
@@ -52,6 +54,9 @@ export interface Board {
   cols: number
   rows: number
   mode: '3d' | '2d'
+  ambient?: number
+  gravity?: number
+  temperature?: number
   sun?: [number, number, number]
   parts: Part[]
 }

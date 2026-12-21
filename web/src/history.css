@@ -1,0 +1,103 @@
+.panel:has(> .history) {
+  width: min(372px, 100vw - 2 * var(--edge));
+}
+.history {
+  overflow-wrap: anywhere;
+}
+.history .row > * {
+  min-width: 0;
+}
+.history .row > button:not(.entry) {
+  flex: 0 auto;
+}
+.history .history-switch > svg {
+  color: var(--on);
+  flex: 0 0 20px;
+  margin-inline: 5px;
+}
+.history select {
+  margin-top: 0;
+}
+.history .history-nav {
+  margin-block: 12px;
+  justify-content: space-around;
+}
+.history .entry {
+  width: auto;
+  max-width: 100%;
+}
+.history > div > .entry:only-child,
+.history > div > .entry[aria-expanded] {
+  width: 100%;
+}
+.history .entry > div {
+  min-width: 0;
+}
+.history .entry > svg {
+  flex-shrink: 0;
+}
+.history-detail {
+  padding: 10px 6px;
+}
+.history-diff {
+  padding: 8px 6px;
+}
+.history-diff summary {
+  cursor: pointer;
+}
+.history-diff > div {
+  margin-block: 8px;
+  user-select: text;
+}
+.history-choice button {
+  display: block;
+  height: auto;
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  border-radius: 12px;
+  padding: 8px 10px;
+}
+.history .primary:not(.row > *) {
+  width: 100%;
+  margin-top: 6px;
+}
+.history .entry:has(.commitGraph) {
+  align-items: stretch;
+  padding-block: 0;
+}
+.history .entry:has(.commitGraph) > div {
+  padding: 10px 0;
+}
+.history .entry .commitGraph {
+  position: relative;
+  overflow: visible;
+  flex: none;
+  min-width: 16px;
+}
+.history .commitGraph svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  left: 0;
+  top: 0;
+}
+.history .commitGraph i {
+  position: absolute;
+  top: 50%;
+  translate: -50% -50%;
+  height: 9px;
+  width: 9px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px #2d3240;
+}
+.history button.entry:has(.commitGraph) {
+  display: flex;
+}
+.history button.entry:has(.commitGraph):active {
+  transform: none;
+}
+.history .entry .commitGraph {
+  max-width: 30%;
+  overflow: hidden;
+}

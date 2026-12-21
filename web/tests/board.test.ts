@@ -20,7 +20,7 @@ const part = (model: string, x = 0, z = 0, y = 0, turn = 0): Part => ({ id: mode
 
 test('all registered physical terminals can be pinned to a socket in every orientation', () => {
   assert.equal(schematic.length, 21)
-  assert.equal(catalog.length, 79)
+  assert.equal(catalog.length, 82)
   assert.equal(new Set(physical).size, physical.length)
   assert.deepEqual([...physical].sort(), catalog.map((c) => c.model).sort())
   for (const { model } of catalog) {

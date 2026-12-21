@@ -1,24 +1,31 @@
 # CircuitsLib web editor
 
-Open [Power lab](http://127.0.0.1:4876/#demo) on Mini2 in a browser with WebGL 2 and WebAssembly. It opens a new editable copy of the 52-part circuit. Reopen a saved copy from **Worlds**. The [Complete kit](http://127.0.0.1:4876/#kit) example lays out all 79 entries for inspection.
+Open [CircuitsLib](http://127.0.0.1:4876/) on Mini2. Home shows personal designs with whole-board previews, search, sorting, folders, favorites and trash. Hover a thumbnail to run an isolated preview. A fresh library starts empty. Use **New design** for a blank snap board or schematic, or import a file.
 
-![Power lab with the ammeter reading 74.09 mA](../docs/renders/power-lab.png)
+## Storage and branches
 
-- **Left** — Turn the dial beside the solar panel. Watch the motor slow and hover the voltmeter scale to read the voltage across it.
-- **Center** — Click the green switch immediately left of the white fan. The ammeter above it drops from about 74 to 41 mA. The lower switch controls the lamp separately. Select the battery holder to eject or reinsert a cell.
-- **Right** — Select the hand generator and drag its crank speed to zero. The spotlight, multicolor LED and laser lose power together. Restore the speed, drag a light head to aim it or select the LED to change hue.
+Guest designs stay in IndexedDB in this browser. On first use, the library copies older browser saves without altering the originals. A signed-in user can choose device or cloud storage per project and move a project from the **…** menu. Device projects are shared by anyone using this browser profile. Cloud projects have a local offline cache under the signed-in name. Changes retry on reconnect or on opening Home. Concurrent changes are preserved as separate copies. Export important work before clearing browser data. Account sessions and limits are in [Accounts](ACCOUNTS.md).
 
-**Worlds** also contains the smaller **Light & motion** example and the **Parallel lights** schematic.
+Select the branch beside the design name or press **B**. Each branch has its own autosaved work. **+** creates a branch from the current circuit, including unfinished edits. A commit records the board, components and environment. Select any commit to compare, branch there or restore as a new commit. Restore commits pending edits first. New branches, merges and restores start paused with fresh simulation state. Switch between existing branches to resume their separate state.
 
-## Optics lab
+To merge, commit both branches, switch to the destination, then open **Merge**. Review the differences and choose a side for each conflict. If independent changes produce an impossible layout, choose a complete board. The merge commit retains both parents. The editor protects active, dirty and unmerged branches from deletion. **Design menu → All branches & history** exports the entire project without room access keys.
 
-Open [Optics lab](http://127.0.0.1:4876/#optics) or choose **Worlds → Optics lab**. Select the striped photoresistor at the end of the red laser to see received light. Drag the red speaker into the gap halfway along the beam. Its housing stops the beam and the separate green LED goes out. Undo to restore it. Select the spotlight to adjust elevation and beam width, or drag either light head to aim it.
+## Workshop
 
-- Lasers stop at the first surface within 20 post spacings. Their impact must touch the active area of a detector to drive it. Spotlights cast a soft cone up to 10 spacings away. Bulbs emit in all directions and LEDs favor the side facing out of the lens.
+- **I** opens the instruments. Compare two probes, choose a visualization, record and replay readings, or export CSV or JSON. Heat estimates resistive loss and field markers show the local direction around a branch. Replay displays recorded readings over the live workbench. Pause local simulation to rewind to a recent sample. Loose-body motion is outside the electrical timeline.
+- The rolling timeline holds up to 600 samples or 120,000 part-samples. An experiment holds up to 3,600 samples or 240,000 part-samples. Export before leaving a branch, switching projects or starting another recording.
+- **Environment** controls temperature, sunlight, ambient illumination and loose-cell gravity. Temperature ranges from −40 to 125 °C and the modeled resistances use a shared 100 ppm/°C coefficient around 27 °C. Graphics options, camera bookmarks, keyboard shortcuts, part collections and reusable modules stay in this browser.
+- **P** hides the editor controls for presentation. Press Escape to return. The design menu lets you reassign shortcuts.
+- **Share or publish** creates a separate snapshot from a cloud design. Publish an unlisted link or a public design, tutorial, challenge or assignment. Select an author to browse their public work. Remix creates a device copy with attribution for public originals. Use **Community** to manage publications and review submissions. Use **Simulation → Live** for simultaneous editing.
+
+## Optics
+
+- A laser travels a total of 20 post spacings across its path. It stops at obstructions, reflects off mirrors, refracts through focusing lenses and divides at splitters. The ray model keeps 92% of power at a mirror, 94% at a lens and 90% across both outputs of a splitter. Each source traces up to 64 segments and drops paths below 0.1% power. Select an optical part to adjust it or drag the head to aim.
+- A beam must hit the active area of a detector to drive it. Spotlights cast a soft cone up to 10 spacings away. Bulbs emit in all directions and LEDs favor the side facing out of the lens.
 - The 3D solver tests sight lines against the board, posts and placed part geometry. It uses fixed envelopes for momentary buttons, excludes cosmetic rotation and does not track loose cells in flight. The **Shadows** switch affects rendering only.
 - New photoresistors and photodiodes start with zero background light. Older parts retain their background setting. Reduce it if the sensor is already saturated. A solar panel combines its sunlight setting, shade and nearby sources. The percentages are normalized gameplay inputs.
 - Each sensor samples up to 32 direct source paths. Each tick checks which sources draw over 0.1 mA in magnitude, then corrects changed illumination once from the same starting charge. Chains and feedback loops can take multiple ticks to settle.
-- The renderer uses dim ambient light, normal emission, wider spill, ray-marched spotlight volumes and up to four local shadow maps with spotlights first. Contact shading and reflections are screen-space effects. Reflected light does not drive sensors.
+- The renderer uses dim ambient light, normal emission, wider spill, ray-marched spotlight volumes and up to four local shadow maps with spotlights first. Contact shading and reflections are screen-space effects. Only the simulated optical paths drive sensors. Screen-space reflections are visual.
 
 ## Run from source
 
@@ -30,7 +37,7 @@ Use Node 22.12 or newer to build. The Java server uses JDK 21. From the reposito
 ./gradlew --max-workers=3 :server:runWeb
 ```
 
-The standalone Java service listens on 127.0.0.1 port 4876 by default. It serves the contents of `web/dist` and accepts WebSocket connections at `/ws`. For development, run `npm run dev` in `web/` and open [Vite](http://127.0.0.1:4875/). Vite proxies server simulations to the Java service. The desktop launch tasks remain independent.
+The standalone Java service listens on 127.0.0.1 port 4876 by default. It serves the contents of `web/dist` and accepts WebSocket connections at `/ws`. For development, run `npm run dev` in `web/` and open [Vite](http://127.0.0.1:4875/). Vite proxies the library API and server simulations to the Java service. The desktop launch tasks remain independent.
 
 Local simulation also works with just the production files hosted at the root of a secure origin or localhost. Use `npm run preview` after building to try it on port 4877. Opening the HTML directly as a file will not work. There are no external font, mesh or solver requests.
 
@@ -39,10 +46,10 @@ Local simulation also works with just the production files hosted at the root of
 | Mode | Execution | Storage and sharing |
 | --- | --- | --- |
 | Local | ngspice 45.2 in a WebAssembly worker | The browser stores this world on this origin. Wait for **Ready for offline use** in Simulation before disconnecting. |
-| Server | Native ngspice in Java | A private room permits one connected client. The browser keeps the room key and a local snapshot. |
-| Shared | Native ngspice in Java | Everyone with the link can edit and control playback. Open the invite and choose **Join**. |
+| Cloud | Native ngspice in Java | Temporary private session with one connected client. Storage stays independent. |
+| Live | Native ngspice in Java | Everyone with the link can edit and control playback. Open the invite and choose **Join**. |
 
-Switching creates a copy with the same elapsed time and capacitor charge. Previous copies remain in Worlds. The physical editor runs in the browser in all modes. Shared rooms exchange committed edits. Concurrent edits use server revisions. A disconnected client can work on a local copy. Look for a recovered world if an unacknowledged board edit was interrupted. Only connected rooms run. See [server configuration and access limits](SERVER.md) before using a non-loopback network. Localhost links work on the same machine only.
+Switching simulation keeps the same design, elapsed time and capacitor charge. Joining another live session creates an independent saved design once the invite is accepted. The physical editor runs in the browser in all modes. Shared rooms exchange committed edits. Concurrent edits use server revisions. A disconnected client can work on a local copy. Look for a recovered world if an unacknowledged board edit was interrupted. Only connected rooms run. See [server configuration and access limits](SERVER.md) before using a non-loopback network. Localhost links work on the same machine only.
 
 The first offline cache contains about 24 MB of raw files, including the embedded ngspice worker and Bullet. Updates activate after previous tabs close. Browser data and caches may be cleared or evicted. Export worlds you want to keep. Web JSON stores board, configuration, charge, elapsed steps and run state, excluding room credentials. The 3D importer also reads desktop physical placement arrays. That format retains only models and matrices. Import infers dimensions starting at 8 by 8 and restores default settings. Desktop binary saves are separate.
 
@@ -59,7 +66,7 @@ The first offline cache contains about 24 MB of raw files, including the embedde
 
 ## Kit behavior
 
-The 3D drawer groups 79 entries by family, including rating variants. The 21 original IDs still work in schematics, saved worlds and desktop layout files. Use **Export** for boards containing new parts. A long wire mounts by its two ends and conducts at each top stud. The crank and fan need clearance to turn.
+The 3D drawer groups 82 entries by family, including rating variants. The 21 original IDs still work in schematics, saved worlds and desktop layout files. Use **Export** for boards containing new parts. A long wire mounts by its two ends and conducts at each top stud. The crank and fan need clearance to turn.
 
 The analog meters use 0–6 V and 0–100 mA scales. Hover the moving scale or hold the meter for the signed value. The T resistor divides a 1,010 Ω track at its center contact. The generator models voltage proportional to crank speed. The microphone, tilt, reed, touch, vibration and IR controls use simulated inputs. A digit is set manually and the piezo acts as a resistive load. Audio modules, speaker, generic IC, blank plate and loose accessories are placeable models without audio or circuit behavior. The PNP uses the desktop NPN approximation.
 

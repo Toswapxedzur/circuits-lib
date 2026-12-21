@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Session } from '../src/sim/session'
 import { demo, devices } from '../src/board'
-import { world, exported, imported, load, validate } from '../src/worlds'
+import { world, exported, imported, load, validate, type World } from '../src/worlds'
 import type { Readings } from '../src/types'
 
 const storage = new Map<string, string>()
@@ -39,6 +39,9 @@ class SocketStub {
     this.sent.push(value)
   }
   close() {}
+  receive(message: object) {
+    this.onmessage?.({ data: JSON.stringify(message) })
+  }
   state(revision: number, requestId?: string) {
     const data = JSON.stringify({
       type: 'state',
@@ -166,7 +169,7 @@ test('undo restores deleted charges without resetting other capacitors or elapse
     session.stop()
   }
 })
-test('cloud switch checkpoints separately, disconnected edits are recoverable and retry rejection is visible', () => {
+test('cloud switch retains the design, disconnected edits are recoverable and retry rejection is visible', () => {
   storage.clear()
   const w = { ...world(demo()), running: false, tick: 10 }
   const s = new Session(w)
@@ -174,12 +177,12 @@ test('cloud switch checkpoints separately, disconnected edits are recoverable an
     s.start()
     s.switchMode('cloud')
     const cloud = s.get().id
-    assert.notEqual(cloud, w.id)
+    assert.equal(cloud, w.id)
     const socket = SocketStub.last
     socket.onopen!()
     assert.equal(JSON.parse(socket.sent[0]).tick, 10)
     socket.state(0)
-    assert.equal(load(w.id).mode, 'local')
+    assert.equal(load(w.id).mode, 'cloud')
     assert.equal(load(cloud).room, 'a'.repeat(32))
     s.change({ ...w.board, title: 'Offline change' })
     socket.onclose!()
@@ -226,5 +229,196 @@ test('a stale local tab cannot overwrite another tab and live presses never latc
   } finally {
     a.stop()
     b.stop()
+  }
+})
+
+test('storage hooks isolate saves, rewinds and interrupted edits from the legacy store', async () => {
+  storage.clear()
+  const saves: World[] = []
+  const recovered: World[] = []
+  const w = { ...world(demo()), running: false, tick: 40 }
+  const s = new Session(w, { save: (w) => saves.push(w), recover: (w) => recovered.push(w) })
+  try {
+    s.start()
+    assert.equal(s.canSwitch(), true)
+    s.setSpeed(0.25)
+    s.setSpeed(3)
+    assert.equal(s.get().speed, 0.25)
+    s.step()
+    assert.equal(s.canSwitch(), false)
+    await delay(10)
+    const worker = WorkerStub.last
+    worker.done()
+    assert.equal(s.snapshot().tick, 41)
+    assert.equal(s.canSwitch(), true)
+    s.change({ ...w.board, title: 'Prior branch' })
+    const count = saves.length
+    const rewind = { ...w, tick: 5 }
+    s.restore(rewind)
+    assert.deepEqual(
+      saves.slice(count).map((saved) => saved.tick),
+      [5],
+    )
+    assert.equal(s.snapshot().saved, w.saved)
+    assert.equal(s.get().speed, 0.25)
+    worker.done()
+    assert.equal(s.get().tick, 5)
+    s.switchMode('cloud')
+    const socket = SocketStub.last
+    socket.onopen!()
+    assert.equal(JSON.parse(socket.sent[0]).speed, 0.25)
+    assert.equal(s.canSwitch(), false)
+    socket.state(0)
+    s.change({ ...w.board, title: 'Unconfirmed' })
+    assert.equal(s.canSwitch(), false)
+    assert.equal(s.snapshot().board.title, w.board.title)
+    s.switchMode('local')
+    assert.equal(s.get().mode, 'cloud')
+    socket.onclose!()
+    assert.equal(s.canSwitch(), false)
+    assert.equal(recovered.length, 1)
+    assert.equal(recovered[0].board.title, 'Unconfirmed (recovered)')
+    assert.notEqual(recovered[0].id, w.id)
+    s.retryConnection()
+    const retry = SocketStub.last
+    retry.onopen!()
+    assert.deepEqual(JSON.parse(retry.sent[0]), { type: 'open', shared: false, room: 'a'.repeat(32) })
+    retry.receive({ type: 'error', code: 'expired', message: 'Expired' })
+    assert.equal(s.get().mode, 'local')
+    assert.equal(s.get().room, undefined)
+    assert.equal(s.get().id, w.id)
+    assert.equal(s.get().tick, 10)
+    assert.equal(s.canSwitch(), true)
+    assert.ok(saves.every((saved) => saved.id === w.id && saved.board.title === w.board.title))
+  } finally {
+    s.stop()
+  }
+  assert.equal(storage.size, 0)
+})
+
+test('only a successful join changes design identity and reconnect keeps the joined identity', async () => {
+  const saves: World[] = []
+  const w = { ...world(demo()), running: false }
+  const s = new Session(w, { save: (w) => saves.push(w), recover: () => assert.fail('Unexpected recovery') })
+  try {
+    s.start()
+    s.switchMode('shared', 'b'.repeat(32))
+    SocketStub.last.receive({ type: 'error', code: 'expired', message: 'Invalid invite' })
+    assert.equal(s.get().id, w.id)
+    assert.equal(s.get().mode, 'local')
+    assert.equal(s.get().room, undefined)
+    assert.ok(saves.every((item) => item.id === w.id))
+    s.switchMode('shared', 'a'.repeat(32))
+    const first = SocketStub.last
+    first.onopen!()
+    assert.deepEqual(JSON.parse(first.sent[0]), { type: 'open', room: 'a'.repeat(32), shared: true })
+    assert.equal(s.snapshot().id, w.id)
+    first.state(3)
+    const joined = s.get().id
+    assert.notEqual(joined, w.id)
+    assert.equal(saves.at(-1)?.id, joined)
+    s.presence({ x: 0.25, y: 0.4 }, null)
+    s.presence({ x: 0.5, y: 0.4 }, 'p0')
+    await delay(90)
+    assert.equal(first.sent.length, 2)
+    assert.deepEqual(JSON.parse(first.sent[1]), { type: 'presence', x: 0.5, y: 0.4, selected: 'p0' })
+    first.receive({ type: 'presence', id: 2, x: 0.25, y: 0.1, selected: 'p1' })
+    first.receive({ type: 'presence', id: 3 })
+    const [a, b] = s.get().collaborators
+    assert.notEqual(a.color, b.color)
+    assert.deepEqual(a.cursor, { x: 0.25, y: 0.1 })
+    assert.equal(a.selected, 'p1')
+    assert.equal(b.cursor, null)
+    first.receive({ type: 'departure', id: 2 })
+    assert.deepEqual(s.get().collaborators, [b])
+    assert.equal(s.get().revision, 3)
+    s.setSpeed(2)
+    const command = JSON.parse(first.sent.at(-1)!)
+    assert.equal(command.type, 'speed')
+    assert.equal(command.speed, 2)
+    assert.equal(command.revision, 3)
+    first.state(3)
+    assert.equal(s.canSwitch(), false)
+    first.state(4, command.requestId)
+    assert.equal(s.canSwitch(), true)
+    first.onclose!()
+    assert.deepEqual(s.get().collaborators, [])
+    s.retryConnection()
+    SocketStub.last.state(4)
+    assert.equal(s.get().id, joined)
+    s.switchMode('local')
+    assert.equal(s.get().id, joined)
+    assert.equal(s.get().room, undefined)
+    s.switchMode('shared')
+    SocketStub.last.state(0)
+    assert.equal(s.get().id, joined)
+  } finally {
+    s.stop()
+  }
+})
+
+test('a late rejection from a competing edit cannot discard the next pending change', () => {
+  const backups: World[] = []
+  const w = { ...world(demo()), running: false }
+  const s = new Session(w, { save: () => {}, recover: (w) => backups.push(w) })
+  try {
+    s.start()
+    s.switchMode('shared')
+    const socket = SocketStub.last
+    socket.state(0)
+    s.change({ ...w.board, title: 'Concurrent edit' })
+    const previous = JSON.parse(socket.sent.at(-1)!)
+    socket.state(1, 'other-editor')
+    assert.equal(backups.length, 1)
+    s.change({ ...w.board, title: 'Another edit' })
+    const current = JSON.parse(socket.sent.at(-1)!)
+    socket.receive({ type: 'error', requestId: previous.requestId, message: 'Another edit arrived first.' })
+    socket.state(1)
+    assert.equal(s.canSwitch(), false)
+    assert.equal(s.get().board.title, 'Another edit')
+    socket.receive({
+      type: 'state',
+      requestId: current.requestId,
+      board: current.board,
+      running: false,
+      charges: {},
+      tick: 10,
+      room: 'a'.repeat(32),
+      peers: 2,
+      revision: 2,
+    })
+    assert.equal(s.canSwitch(), true)
+    assert.equal(s.snapshot().board.title, 'Another edit')
+    assert.equal(backups.length, 1)
+  } finally {
+    s.stop()
+  }
+})
+
+test('reconnecting to an older legacy checkpoint preserves the latest accepted revision locally', () => {
+  const w = { ...world(demo()), mode: 'shared' as const, room: 'a'.repeat(32), running: false }
+  const s = new Session(w, { save: () => {}, recover: () => assert.fail('No pending edits') })
+  try {
+    s.start()
+    const socket = SocketStub.last
+    socket.receive({
+      type: 'state',
+      room: w.room,
+      board: { ...w.board, title: 'Latest title' },
+      charges: {},
+      running: false,
+      revision: 12,
+      tick: 30,
+      peers: 1,
+    })
+    socket.onclose!()
+    s.retryConnection()
+    SocketStub.last.state(5)
+    assert.equal(s.get().mode, 'local')
+    assert.equal(s.get().id, w.id)
+    assert.equal(s.get().board.title, 'Latest title')
+    assert.equal(s.get().tick, 30)
+  } finally {
+    s.stop()
   }
 })

@@ -2,7 +2,7 @@ import { createSolver } from './spice'
 import type { Device, Charges } from '../types'
 import type { LightLevels } from '../worlds'
 
-type Step = { devices?: Device[]; charges: Charges; lights?: LightLevels; version: number }
+type Step = { devices?: Device[]; charges: Charges; lights?: LightLevels; version: number; temperature?: number }
 const ready = createSolver()
 let lastVersion = -1
 // Main thread sends at most one request at a time, even during rapid edits.
@@ -12,7 +12,7 @@ self.onmessage = async ({ data }: { data: Step }) => {
     const start = performance.now()
     if (data.version !== lastVersion) {
       if (!data.devices) throw Error('Missing circuit')
-      engine.configure(data.devices)
+      engine.configure(data.devices, data.temperature)
       lastVersion = data.version
     }
     const readings = await engine.solve(data.charges, data.lights)

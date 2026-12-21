@@ -21,6 +21,17 @@ import java.util.UUID;
  * Server-side simulation for a {@link World}: circuit ticks, element creation, and short-circuit events.
  */
 public class ServerWorld extends World {
+    private double temperatureCelsius = 27;
+
+    public double getTemperatureCelsius() {
+        return temperatureCelsius;
+    }
+
+    public void setTemperatureCelsius(double celsius) {
+        if (!Double.isFinite(celsius) || celsius < -40 || celsius > 125)
+            throw new IllegalArgumentException("Invalid circuit temperature");
+        temperatureCelsius = celsius;
+    }
 
     protected final ServerTickEvent.World preTick = new ServerTickEvent.World(ServerTickEvent.Phase.PRE, this);
     protected final ServerTickEvent.World postTick = new ServerTickEvent.World(ServerTickEvent.Phase.POST, this);

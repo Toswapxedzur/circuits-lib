@@ -1,0 +1,118 @@
+.panel.drawer.part-library {
+  --flat-sheet: #2d3240;
+  --flat-paper: #222d3e;
+  --flat-ink: #e1eaf9;
+  --flat-active: var(--on);
+}
+.part-library .part-tabs,
+.part-library .part-saved,
+.part-library .part-tools {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 3px;
+}
+.part-library .part-tabs {
+  margin: 0 0 12px;
+}
+.part-library .part-tabs button {
+  flex: 1 1 auto;
+  padding-inline: 4px;
+  font-size: 13px;
+  height: 33px;
+}
+.part-library .tray button {
+  height: 94px;
+  justify-content: flex-start;
+  font-weight: 700;
+}
+.part-library .tray button > svg:not(.in-hand),
+.part-library .tray img {
+  height: 63px;
+  width: 76px;
+  flex-shrink: 0;
+}
+.part-library .tray button > svg:not(.part-symbol):not(.in-hand) {
+  padding: 18px;
+}
+.part-library .tray button .in-hand {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 14px;
+  height: 14px;
+  stroke-width: 3;
+  color: var(--on);
+}
+.part-library .tray p {
+  grid-column: 1 / -1;
+}
+.part-library .search:focus-within {
+  box-shadow: 0 0 0 2px var(--on);
+}
+.part-library .new-item.primary {
+  display: flex;
+  margin: 0;
+}
+.part-library .part-tools {
+  margin: 6px 0 0;
+}
+.part-library .part-tools button {
+  font-size: 13px;
+  padding: 0 6px;
+}
+.part-library .part-list {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 3px;
+  margin: 5px -3px 10px;
+}
+.part-library .part-list .entry {
+  padding: 2px 8px;
+  gap: 8px;
+}
+.part-library .part-list .entry img,
+.part-library .part-list .entry svg:first-child {
+  width: 42px;
+  height: 38px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+.part-library .entry small {
+  font-variant-numeric: tabular-nums;
+}
+.part-library .part-saved {
+  padding-block: 8px;
+}
+.part-library .part-info {
+  min-width: 0;
+  flex: 1;
+}
+.part-library .part-info strong,
+.part-library .part-info small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+}
+.part-library .part-saved > button:first-of-type {
+  background: var(--soft);
+}
+.part-library .part-saved > button:last-of-type {
+  color: var(--muted);
+}
+@media (max-height: 460px) {
+  .panel.drawer.part-library {
+    overflow: auto;
+    padding: 12px;
+  }
+  .part-library .part-list,
+  .part-library .tray {
+    min-height: 98px;
+  }
+  .part-library .part-tabs,
+  .part-library header {
+    margin-bottom: 4px;
+  }
+}

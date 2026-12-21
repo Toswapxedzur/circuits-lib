@@ -72,10 +72,18 @@ const used = new Set(included)
 for (const id of included) for (const m of models.get(id).movables ?? []) used.add(m.part)
 for (const id of used) {
   const model = models.get(id)
-  const boxes = model.elements.map(box)
+  const boxes = model.elements.filter((e) => !e.aperture).map(box)
+  const panes = model.elements
+    .filter((e) => e.aperture)
+    .map(({ from, to }) => [from[0], from[1], 0, to[0], to[1], 0])
   const movable = model.movables ?? []
   const quads = model.quads?.map((q) => q.corners.map((point) => point.map(Math.fround)))
-  shapes[id] = { boxes, movable, quads: quads?.length ? quads : undefined }
+  shapes[id] = {
+    boxes,
+    panes: panes.length ? panes : undefined,
+    movable,
+    quads: quads?.length ? quads : undefined,
+  }
 }
 const battery = shapes.battery
 shapes.$openHolder = {

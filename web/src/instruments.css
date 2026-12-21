@@ -1,0 +1,69 @@
+.lab-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.panel.instruments {
+  --button: 32px;
+  font-variant-numeric: tabular-nums;
+}
+.instruments .row {
+  flex-wrap: wrap;
+}
+.instruments .row > button {
+  gap: 5px;
+  padding-inline: 8px;
+}
+.instruments button svg {
+  width: 16px;
+  height: 16px;
+}
+.instruments select {
+  height: 35px;
+  padding-inline: 8px;
+}
+.instruments .row + .row {
+  margin-top: 4px;
+}
+.lab-values {
+  text-align: right;
+  font-size: 13px;
+}
+.lab-values output {
+  display: block;
+}
+.lab-values output::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #7fe5ff;
+  margin-right: 6px;
+}
+.lab-values output + output::before {
+  background: #ffc67d;
+}
+.lab-scope {
+  display: block;
+  width: 100%;
+  background: #1b202ba3;
+  margin-top: 12px;
+  border-radius: 12px;
+}
+.lab-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 4px 5px;
+}
+.lab-line > :first-child {
+  margin-right: auto;
+}
+.lab-line small {
+  font-size: 11.5px;
+}
+.instruments h3 {
+  margin-top: 12px;
+}

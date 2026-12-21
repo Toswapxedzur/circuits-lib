@@ -1,9 +1,13 @@
 import { useMemo } from 'react'
-import { Lock, LockOpen, RotateCw, Trash2 } from 'lucide-react'
+import { Lock, LockOpen, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
 import { catalog, devices, isHolder, momentary, toggled } from './board'
 import { Button, label, Panel, replace } from './ui'
 import type { EditorProps, Part } from './types'
 import { validate } from './worlds'
+import { measure } from './flat/symbol'
+import { neighbors } from './modules'
+import { focalLength, isOptic, opticYaw, splitRatio } from './opticalParts'
+import './inspector.css'
 import { paths, powered, beamWidth } from './lightPaths'
 
 const fields: Record<string, string[]> = {
@@ -17,6 +21,8 @@ const fields: Record<string, string[]> = {
 // permissions or suggest that these idealized devices sample the room.
 function adjustment(p: Part, params: number[]) {
   const v = p.control ?? 0
+  if (isOptic(p.model))
+    return { text: `Yaw · ${Math.round(opticYaw(p))}°`, value: opticYaw(p) + 90, max: 180 }
   if (p.model.startsWith('varres_')) {
     const ohms = Math.round(10 + 990 * v)
     const text = p.model === 'varres_tee' ? `Wiper · ${ohms} Ω / ${1010 - ohms} Ω` : `Resistance · ${ohms} Ω`
@@ -47,6 +53,9 @@ function adjustment(p: Part, params: number[]) {
 }
 
 const description: Record<string, string> = {
+  mirror: 'Drag the mirror to steer a beam.',
+  splitter: 'The remaining light passes straight through.',
+  lens: 'One post spacing equals 12 units.',
   varres_tee: 'The stem is the wiper. Readings are for the first leg.',
   voltmeter: 'Connect in parallel. The scale spans 0–6 V.',
   ammeter: 'Connect in series. The scale spans 0–100 mA.',
@@ -65,12 +74,14 @@ export function Inspector({
   left,
   editor,
   rotate,
+  rotateKey = 'r',
   remove,
 }: {
   left: boolean
   part: Part
   editor: EditorProps
   rotate: () => void
+  rotateKey?: string
   remove: () => void
 }) {
   const { board, select, change, readings, notice } = editor
@@ -83,9 +94,11 @@ export function Inspector({
     : adjustment(p, params)
   const sensor = panel || p.model === 'photo' || p.model === 'photodiode'
   const background = useMemo(
-    () => (panel ? devices(board).find((d) => d.id === p.id)!.params[0] : (p.control ?? 1)),
+    () =>
+      panel ? devices(board).find((d) => d.id === p.id)!.params[0] : (board.ambient ?? 1) * (p.control ?? 1),
     [panel, board, p],
   )
+  const links = useMemo(() => neighbors(board, p), [board, p])
   const beam = p.model === 'laser' && powered(reading) ? paths(board).beam(p) : undefined
   const on = (p.control ?? 0) > 0.5
   function update(properties: Partial<Part>, group?: string) {
@@ -112,9 +125,26 @@ export function Inspector({
     <Panel title={name} side={left ? 'left inspector' : 'right inspector'} close={() => select(null)}>
       {reading && spec?.kind !== 'CONDUCTOR' && (
         <div className="meters">
-          <strong>{reading.voltage.toFixed(3)} V</strong>
-          <strong>{(reading.current * 1000).toFixed(2)} mA</strong>
-          {reading.charge != null && <span>{(reading.charge * 1000).toFixed(4)} mC</span>}
+          <div>
+            <small>Voltage</small>
+            <strong>{measure(reading.voltage, 'V')}</strong>
+          </div>
+          <div>
+            <small>Current</small>
+            <strong>{measure(reading.current, 'A')}</strong>
+          </div>
+          {spec?.kind !== 'TRANSISTOR' && p.model !== 'varres_tee' && (
+            <div>
+              <small>Power</small>
+              <strong>{measure(reading.current * reading.voltage, 'W')}</strong>
+            </div>
+          )}
+          {reading.charge != null && (
+            <div>
+              <small>Charge</small>
+              <strong>{measure(reading.charge, 'C')}</strong>
+            </div>
+          )}
         </div>
       )}
       {slider ? (
@@ -124,7 +154,7 @@ export function Inspector({
             type="range"
             min={0}
             max={slider.max ?? 1}
-            step={slider.max === 9 ? 1 : 0.001}
+            step={(slider.max ?? 1) > 1 ? 1 : 0.001}
             value={slider.value}
             onChange={(e) => update({ control: +e.target.value / (slider.max ?? 1) }, 'control-' + p.id)}
           />
@@ -144,13 +174,44 @@ export function Inspector({
               onBlur={(e) => {
                 const n = e.target.valueAsNumber
                 if (n !== v) {
-                  params[i] = n
-                  if (!update({ params: [...params] })) e.target.value = String(v)
+                  if (!update({ params: params.map((value, index) => (index === i ? n : value)) }))
+                    e.target.value = String(v)
                 }
               }}
             />
           </label>
         ))
+      )}
+      {custom && !slider && (
+        <button className="meter-reset" onClick={() => update({ params: undefined })}>
+          <RotateCcw /> Restore ratings
+        </button>
+      )}
+      {p.model === 'lens' && (
+        <label>
+          Focal length · {focalLength(p)} units
+          <input
+            type="range"
+            min={12}
+            max={120}
+            step={1}
+            value={focalLength(p)}
+            onChange={(e) => update({ focalLength: e.target.valueAsNumber }, 'focus-' + p.id)}
+          />
+        </label>
+      )}
+      {p.model === 'splitter' && (
+        <label>
+          Reflected light · {Math.round(splitRatio(p) * 100)}%
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.01}
+            value={splitRatio(p)}
+            onChange={(e) => update({ splitRatio: e.target.valueAsNumber }, 'split-' + p.id)}
+          />
+        </label>
       )}
       {p.model === 'spotlight' && (
         <label>
@@ -225,8 +286,25 @@ export function Inspector({
           {p.rigid ? 'Rigid wire' : 'Flexible wire'}
         </button>
       )}
-      <div className="row">
-        <Button label="Rotate (R)" disabled={p.locked || p.model === 'junction'} onClick={rotate}>
+      {!!links.length && (
+        <details className="part-links">
+          <summary>Touching parts · {links.length}</summary>
+          {links.map((q) => (
+            <button key={q.id} onClick={() => select(q.id)}>
+              {label(q.model)}
+              <small>
+                {[q.x, q.z].map((v) => +(v / (board.mode === '3d' ? 12 : 1)).toFixed(1)).join(', ')}
+              </small>
+            </button>
+          ))}
+        </details>
+      )}
+      <div className="row part-actions">
+        <Button
+          label={`Rotate (${rotateKey.toUpperCase()})`}
+          disabled={p.locked || p.oriented || p.model === 'junction'}
+          onClick={rotate}
+        >
           <RotateCw />
         </Button>
         {board.mode === '3d' && (

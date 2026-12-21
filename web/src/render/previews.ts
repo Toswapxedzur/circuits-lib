@@ -1,5 +1,6 @@
 import * as T from 'three'
 import type { Part } from '../types'
+import { isOptic, opticYaw } from '../opticalParts'
 import { animate, bind, type Models } from './models'
 import { appearance } from './optics'
 import { vertex, preview } from './shader'
@@ -90,14 +91,18 @@ export class Previews {
     if (this.cache.has(key)) return this.cache.get(key)!
     if (!this.models.has(model)) return ''
     const scene = this.cards
-    this.populate(scene, { id: '', model, x: 0, y: 0, z: 0, turn: 0 }, this.card)
+    const part = { id: '', model, x: 0, y: 0, z: 0, turn: 0 }
+    this.populate(scene, part, this.card)
     // DeckHud convention: long X points up, top +Y faces the viewer, Z right.
     const cam = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 500)
-    cam.up.set(...((vertical ? [1, 0, 0] : [0, 1, 0]) as [number, number, number]))
-    cam.position
-      .set(...((vertical ? [0.268, 1, 0] : [0.29, 1, 0.66]) as [number, number, number]))
-      .normalize()
-      .multiplyScalar(200)
+    if (isOptic(model)) {
+      // Upright panes are nearly edge-on in the overhead strip view.
+      cam.position.set(0.4, 0.45, 1).applyAxisAngle(axis, T.MathUtils.degToRad(opticYaw(part)))
+    } else if (vertical) {
+      cam.up.set(1, 0, 0)
+      cam.position.set(0.268, 1, 0)
+    } else cam.position.set(0.29, 1, 0.66)
+    cam.position.normalize().multiplyScalar(200)
     cam.lookAt(0, 0, 0)
     cam.updateMatrixWorld()
     const box = new T.Box3().setFromObject(scene, true).applyMatrix4(cam.matrixWorldInverse)

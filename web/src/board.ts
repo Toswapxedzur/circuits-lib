@@ -51,7 +51,7 @@ export function terminals(p: Part): number[] {
 }
 
 // Long wires have more studs on top than mounting sockets underneath.
-function contacts(p: Part, top: boolean): number[] {
+export function contacts(p: Part, top: boolean): number[] {
   if (p.pins) return [...p.pins]
   if (p.model === 'junction') return [p.x, p.z]
   const spec = specs.get(p.model)!
@@ -310,12 +310,13 @@ export function devices(board: Board): Device[] {
     }
     if (p.model.startsWith('varres_')) params[0] = 10 + 990 * control
     if (p.model === 'generator' || p.model === 'mic') params[0] *= control
-    if (p.model === 'photo') params[0] = 100 + 99900 * (1 - (p.control ?? 1))
-    if (p.model === 'photodiode') params[0] = (p.control ?? 1) * 0.01
-    else if (kind === 'SOLAR' && board.mode === '3d') params[0] = irradiance(board, p) * (p.control ?? 1)
+    const background = (board.mode === '3d' ? (board.ambient ?? 1) : 1) * (p.control ?? 1)
+    if (p.model === 'photo') params[0] = 100 + 99900 * (1 - background)
+    if (p.model === 'photodiode') params[0] = background * 0.01
+    else if (kind === 'SOLAR' && board.mode === '3d') params[0] = irradiance(board, p) * background
     const device: Device = { id: p.id, xz, kind, params }
     if (board.mode === '3d' && (kind === 'SOLAR' || p.model === 'photo')) {
-      const base = p.model === 'solar_panel' ? params[0] : (p.control ?? 1)
+      const base = p.model === 'solar_panel' ? params[0] : background
       if (base < 1) {
         const sensor = paths(board).receiver(p, base)
         if (sensor) device.optical = sensor

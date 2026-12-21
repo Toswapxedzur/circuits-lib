@@ -1,7 +1,9 @@
 import { MathUtils, Plane, Raycaster, Vector2, Vector3 } from 'three'
 import type { Renderer } from './render'
 import { anchorPoints, invalidPlacementIndex, momentary, snap, toggled } from './board'
+import { isOptic, opticYaw } from './opticalParts'
 import type { Board, EditorProps, Part } from './types'
+import { loadGraphics, type CameraPosition, type Graphics } from './viewSettings'
 
 export type View = 'fit' | 'top' | 'closer' | 'farther'
 export interface SceneProps extends EditorProps {
@@ -25,6 +27,8 @@ interface Gesture {
 
 export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => SceneProps) {
   const camera = r.camera
+  let graphics = loadGraphics()
+  r.setOptions({ graphics })
   const target = new Vector3(),
     ray = new Raycaster()
   const keys = new Set<string>(),
@@ -123,6 +127,34 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
   function view(v: View) {
     if (v === 'fit' || v === 'top') fit(v === 'top')
     else zoom(v === 'closer' ? 0.81 : 1 / 0.81)
+  }
+  function capture(): CameraPosition | undefined {
+    if (!width || !height || !distance || props().board.mode !== '3d') return
+    const v = camera.view
+    return {
+      target: target.toArray(),
+      distance,
+      yaw,
+      elevation,
+      // Preserve the off-axis projection used by fit, even after resizing.
+      offset: v?.enabled ? [v.offsetX / v.fullWidth, v.offsetY / v.fullHeight] : [0, 0],
+    }
+  }
+  function restore(saved: CameraPosition) {
+    if (!width || !height || props().board.mode !== '3d') return
+    target.fromArray(saved.target)
+    yaw = saved.yaw
+    elevation = saved.elevation
+    distance = saved.distance
+    camera.setViewOffset(width, height, saved.offset[0] * width, saved.offset[1] * height, width, height)
+    position()
+  }
+  function projectPoint(x: number, y: number, z: number): [number, number] | null {
+    if (!width || !height || props().board.mode !== '3d') return null
+    const p = new Vector3(x, y, z).project(camera)
+    if (!(Math.max(Math.abs(p.x), Math.abs(p.y), Math.abs(p.z)) <= 1)) return null
+    const rect = canvas.getBoundingClientRect()
+    return [rect.left + ((p.x + 1) * rect.width) / 2, rect.top + ((1 - p.y) * rect.height) / 2]
   }
   function project(pos: Vector2) {
     const ndc = new Vector2((pos.x / width) * 2 - 1, 1 - (pos.y / height) * 2)
@@ -231,10 +263,12 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
           if (
             hit.channel === 'slide' ||
             hit.channel === 'tilt' ||
+            hit.channel === 'yaw' ||
             (hit.channel === 'spin' && p.model === 'varres_clock')
           ) {
-            g.kind = hit.channel
-            g.control = p.control ?? (hit.channel === 'tilt' ? 25 / 65 : 0)
+            g.kind = hit.channel === 'yaw' ? 'spin' : hit.channel
+            g.control =
+              hit.channel === 'yaw' ? (opticYaw(p) + 90) / 180 : p.control ?? (hit.channel === 'tilt' ? 25 / 65 : 0)
             g.last = measure(g, start)
           }
         }
@@ -290,7 +324,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         const v =
           g.kind === 'slide'
             ? delta / (g.part!.model === 'varres_tee' ? 10 : 4)
-            : sweep / MathUtils.degToRad(g.kind === 'spin' ? 90 : 65)
+            : sweep / MathUtils.degToRad(isOptic(g.part!.model) ? 180 : g.kind === 'spin' ? 90 : 65)
         g.control = clamp(g.control! + v, 0, 1)
         control(g.part!, g.control)
       }
@@ -422,6 +456,16 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
   frame = requestAnimationFrame(tick)
   return {
     view,
+    capture,
+    restore,
+    projectPoint,
+    get graphics() {
+      return graphics
+    },
+    setGraphics(next: Graphics) {
+      graphics = next
+      r.setOptions({ graphics })
+    },
     dispose() {
       watch.remove()
       events.abort()

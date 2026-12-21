@@ -35,8 +35,9 @@ import java.util.regex.Pattern;
 final class WebCircuit {
     private static final Pattern ID = Pattern.compile("[a-zA-Z0-9_-]{1,64}");
     private static final Set<String> PART_KEYS = Set.of("id", "model", "x", "y", "z", "turn",
-            "control", "beamWidth", "rigid", "locked", "oriented", "pivot", "angle", "ejected", "pins", "params");
-    private static final Set<String> BOARD_KEYS = Set.of("title", "cols", "rows", "mode", "parts", "sun");
+            "control", "beamWidth", "focalLength", "splitRatio", "rigid", "locked", "oriented", "pivot", "angle", "ejected", "pins", "params");
+    private static final Set<String> BOARD_KEYS = Set.of("title", "cols", "rows", "mode", "parts", "sun",
+            "ambient", "gravity", "temperature");
     private static final Set<String> RESERVED_IDS = Set.of("__proto__", "constructor", "toString", "valueOf",
             "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toLocaleString", "__defineGetter__",
             "__defineSetter__", "__lookupGetter__", "__lookupSetter__");
@@ -74,22 +75,22 @@ final class WebCircuit {
     final JsonObject board;
     final JsonArray devices;
 
-    WebCircuit(JsonObject input, Map<String, Double> charges, int maxParts) {
-        board = input.getAsJsonObject("board");
-        devices = input.getAsJsonArray("devices");
+    static Map<String, JsonObject> validateBoard(JsonObject board, int maxParts) {
         String title = string(board, "title");
         require(BOARD_KEYS.containsAll(board.keySet()) && !title.isBlank() && title.length() <= 256);
         String mode = string(board, "mode");
         require(Set.of("2d", "3d").contains(mode));
         require(integer(board, "cols", 1, 4096) * integer(board, "rows", 1, 4096) <= 100_000);
+        if (board.has("ambient")) number(board.get("ambient"), 0, 1);
+        if (board.has("gravity")) number(board.get("gravity"), 0, 4);
+        if (board.has("temperature")) number(board.get("temperature"), -40, 125);
         if (board.has("sun")) {
             double[] sun = numbers(board, "sun", 3, COORD_LIMIT);
             require(sun.length == 3 && sun[1] > 0);
         }
         JsonArray parts = board.getAsJsonArray("parts");
-        require(parts.size() <= maxParts && devices.size() == parts.size());
+        require(parts != null && parts.size() <= maxParts);
         Map<String, JsonObject> byId = new HashMap<>();
-        Set<String> emitters = new HashSet<>();
         for (JsonElement item : parts) {
             JsonObject part = item.getAsJsonObject();
             String id = string(part, "id");
@@ -98,7 +99,7 @@ final class WebCircuit {
             require(byId.put(id, part) == null);
             Model model = CATALOG.get(string(part, "model"));
             require(model != null);
-            if (model.electrical.equals("LED") || model.electrical.equals("LAMP")) emitters.add(id);
+
             for (String key : new String[]{"x", "y", "z"}) number(part.get(key), -COORD_LIMIT, COORD_LIMIT);
             integer(part, "turn", 0, 3);
             if (part.has("control")) number(part.get("control"), 0, 1);
@@ -106,6 +107,22 @@ final class WebCircuit {
                 require(model.model.equals("spotlight"));
                 number(part.get("beamWidth"), 16, 64);
             }
+            if (part.has("focalLength")) {
+                require(model.model.equals("lens"));
+                number(part.get("focalLength"), 12, 120);
+            }
+            if (part.has("splitRatio")) {
+                require(model.model.equals("splitter"));
+                number(part.get("splitRatio"), 0, 1);
+            }
+            if (part.has("params")) parameters(model, part);
+            if (part.has("ejected")) {
+                require(mode.equals("3d") && (model.model.equals("battery") || model.model.equals("battery_3v")));
+                bool(part, "ejected");
+            }
+            if (mode.equals("2d")) {
+                require(!model.web && numbers(part, "pins", 64, COORD_LIMIT).length == model.pins.length);
+            } else require(!part.has("pins") && !model.model.equals("junction"));
             if (part.has("rigid")) bool(part, "rigid");
             if (mode.equals("3d")) require(!part.has("oriented") && !part.has("pivot") && !part.has("angle"));
             boolean locked = part.has("locked") && bool(part, "locked");
@@ -116,6 +133,22 @@ final class WebCircuit {
             }
             if (part.has("angle")) number(part.get("angle"), -1e6, 1e6);
         }
+        return byId;
+    }
+
+    WebCircuit(JsonObject input, Map<String, Double> charges, int maxParts) {
+        board = input.getAsJsonObject("board");
+        devices = input.getAsJsonArray("devices");
+        Map<String, JsonObject> byId = validateBoard(board, maxParts);
+        require(devices.size() == byId.size());
+        String mode = string(board, "mode");
+        if (board.has("temperature")) world.setTemperatureCelsius(board.get("temperature").getAsDouble());
+        double ambient = mode.equals("3d") && board.has("ambient") ? board.get("ambient").getAsDouble() : 1;
+        Set<String> emitters = new HashSet<>();
+        byId.forEach((id, part) -> {
+            Model model = CATALOG.get(string(part, "model"));
+            if (model.electrical.equals("LED") || model.electrical.equals("LAMP")) emitters.add(id);
+        });
 
         var plan = new ArrayList<PhysicalCircuitBuilder.Part>(devices.size());
         int index = 0;
@@ -127,10 +160,10 @@ final class WebCircuit {
             Kind kind = Kind.valueOf(string(device, "kind"));
             double[] coords = numbers(device, "xz", 64, COORD_LIMIT);
             double[] params = numbers(device, "params", 2, 1e12);
-            validateDevice(part, mode.equals("2d"), kind, coords, params);
+            validateDevice(part, mode.equals("2d"), kind, coords, params, ambient);
             if (device.has("optical")) {
                 require(mode.equals("3d"));
-                sensors.put(id, parseSensor(device.getAsJsonObject("optical"), part, params, emitters));
+                sensors.put(id, parseSensor(device.getAsJsonObject("optical"), part, params, emitters, ambient));
             }
             float[] xz = new float[coords.length];
             // Quantize as doubles like the browser before narrowing to core floats. A pin
@@ -164,13 +197,14 @@ final class WebCircuit {
 
     // The browser samples visibility. Validate each link against the complete board,
     // including emitters that occur after their sensors in the device list.
-    private static Sensor parseSensor(JsonObject input, JsonObject part, double[] params, Set<String> emitters) {
+    private static Sensor parseSensor(JsonObject input, JsonObject part, double[] params, Set<String> emitters,
+                                      double ambient) {
         String model = string(input, "kind");
         require(input.size() == 3 && model.equals(string(part, "model"))
                 && Set.of("photo", "photodiode", "solar_panel").contains(model));
         double base = number(input.get("base"), 0, 1);
         double initial = model.equals("solar_panel") ? params[0]
-                : part.has("control") ? part.get("control").getAsDouble() : 1;
+                : ambient * (part.has("control") ? part.get("control").getAsDouble() : 1);
         require(initial == base);
         JsonArray links = input.getAsJsonArray("links");
         require(links.size() <= 32);
@@ -185,7 +219,8 @@ final class WebCircuit {
     }
 
     /** A peer must not supply one board for rendering and another for simulation. */
-    private static void validateDevice(JsonObject part, boolean flat, Kind kind, double[] coords, double[] params) {
+    private static void validateDevice(JsonObject part, boolean flat, Kind kind, double[] coords, double[] params,
+                                       double ambient) {
         Model spec = CATALOG.get(string(part, "model"));
         require(spec != null && !(flat && spec.web));
         double control = part.has("control") ? part.get("control").getAsDouble() : 0;
@@ -222,6 +257,23 @@ final class WebCircuit {
         if (part.has("ejected")) require(!flat && (spec.model.equals("battery") || spec.model.equals("battery_3v")));
         boolean ejected = part.has("ejected") && bool(part, "ejected");
         require(kind == (ejected ? Kind.NONE : role));
+        double[] expected = parameters(spec, part);
+        require(params.length == (ejected ? 0 : expected.length));
+        if (kind == Kind.SOLAR) require(params[0] >= 0 && params[0] <= 1);
+        if (ejected) return; // Holder settings survive ejection, but it contributes no source.
+        if (spec.model.startsWith("varres_")) expected[0] = 10 + 990 * control;
+        // The browser samples mesh shadows. Only its bounded irradiance enters the native model.
+        if (kind == Kind.SOLAR && !flat) expected[0] = params[0];
+        double light = ambient * (part.has("control") ? control : 1);
+        switch (spec.model) {
+            case "generator", "mic" -> expected[0] *= control;
+            case "photo" -> expected[0] = 100 + 99900 * (1 - light);
+            case "photodiode" -> expected[0] = .01 * light;
+        }
+        require(Arrays.equals(params, expected));
+    }
+
+    private static double[] parameters(Model spec, JsonObject part) {
         double[] expected = switch (spec.electrical) {
             case "RESISTOR", "MOTOR" -> new double[]{100};
             case "LAMP" -> new double[]{50};
@@ -233,30 +285,19 @@ final class WebCircuit {
             default -> new double[0];
         };
         if (RATINGS.containsKey(spec.model)) expected = RATINGS.get(spec.model).clone();
-        require(params.length == (ejected ? 0 : expected.length));
         if (part.has("params")) {
             double[] values = numbers(part, "params", expected.length, 1e12);
             System.arraycopy(values, 0, expected, 0, values.length);
         }
-        require(switch (role) {
-            case SOLAR -> expected[0] >= 0 && expected[0] <= 1 && params[0] >= 0 && params[0] <= 1;
-            case RESISTOR -> expected[0] >= 1e-12;
-            case DIODE -> expected[0] >= 1e-12 && expected[1] >= 1e-12;
-            case BATTERY -> Math.abs(expected[0]) <= 1e6 && expected[1] >= 0;
-            case CAPACITOR -> expected[0] >= 1e-12 && expected[1] >= 0;
+        require(switch (spec.electrical) {
+            case "SOLAR" -> expected[0] >= 0 && expected[0] <= 1;
+            case "RESISTOR", "MOTOR", "LAMP" -> expected[0] >= 1e-12;
+            case "DIODE", "LED" -> expected[0] >= 1e-12 && expected[1] >= 1e-12;
+            case "BATTERY" -> Math.abs(expected[0]) <= 1e6 && expected[1] >= 0;
+            case "CAPACITOR" -> expected[0] >= 1e-12 && expected[1] >= 0;
             default -> true;
         });
-        if (ejected) return; // Holder settings survive ejection, but it contributes no source.
-        if (spec.model.startsWith("varres_")) expected[0] = 10 + 990 * control;
-        // The browser samples mesh shadows. Only its bounded irradiance enters the native model.
-        if (kind == Kind.SOLAR && !flat) expected[0] = params[0];
-        double light = part.has("control") ? control : 1;
-        switch (spec.model) {
-            case "generator", "mic" -> expected[0] *= control;
-            case "photo" -> expected[0] = 100 + 99900 * (1 - light);
-            case "photodiode" -> expected[0] = .01 * light;
-        }
-        require(Arrays.equals(params, expected));
+        return expected;
     }
 
     Map<String, Double> charges() {
@@ -326,7 +367,8 @@ final class WebCircuit {
                 cap.setSolvedCharge(charges.getOrDefault(id, 0.0));
         });
         for (Circuit c : changed) {
-            if (SpiceSolver.solve(c.nodes(), c.edges(), c.components(), world.getTickRate()) != SpiceSolver.Result.OK
+            if (SpiceSolver.solve(c.nodes(), c.edges(), c.components(), world.getTickRate(),
+                    world.getTemperatureCelsius()) != SpiceSolver.Result.OK
                     || NgSpice.get().isFatal()) throw new SolveFailed();
         }
     }

@@ -68,6 +68,13 @@ public final class SpiceSolver {
      */
     public static Result solve(Collection<CircuitNode> nodes, Collection<CircuitEdge> edges,
                                Collection<CircuitComponent> components, double dt) {
+        return solve(nodes, edges, components, dt, 27);
+    }
+
+    public static Result solve(Collection<CircuitNode> nodes, Collection<CircuitEdge> edges,
+                               Collection<CircuitComponent> components, double dt, double temperatureCelsius) {
+        if (!Double.isFinite(temperatureCelsius) || temperatureCelsius < -40 || temperatureCelsius > 125)
+            return Result.FAILED;
         NgSpice ng = NgSpice.get();
         if (ng == null) return Result.UNSUPPORTED;
         Netlist net;
@@ -82,6 +89,9 @@ public final class SpiceSolver {
             for (CircuitEdge e : edges) e.getCurrent().setValue(0.0);
             return Result.OK;
         }
+
+        // Set this on every deck so rooms sharing the native solver remain independent.
+        net.lines.add(1, ".temp " + num(temperatureCelsius));
 
         // All levels share one native circuit and plot. Hold the same lock as the JNA
         // entry points until the last vector has been read, including capacitor charge.
@@ -190,7 +200,8 @@ public final class SpiceSolver {
      *  Package-visible so {@link SpiceContext} can offer it to elements' {@code emitSpice}. */
     static String series(List<String> body, String id, String a, String b, double ohms) {
         if (ohms < SHORT_OHMS) return a;
-        body.add("r" + id + " " + a + " " + b + " " + num(ohms));
+        // Model series resistances with the browser's 100 ppm/°C coefficient at 27 °C.
+        body.add("r" + id + " " + a + " " + b + " " + num(ohms) + " tc1=0.0001");
         return b;
     }
 

@@ -1,13 +1,14 @@
 import * as T from 'three'
+import type { Graphics } from '../viewSettings'
 
 // The atlas and the lighting shader already produce display RGB. Keep both
 // the scene and the final copy in that space, including the offscreen clear.
-const background = new T.Color(28 / 255, 32 / 255, 42 / 255)
-
 const fragment = `
 uniform sampler2D colorMap;
 uniform highp sampler2D depthMap;
 uniform mat4 projectionMatrix;
+uniform bool contactShading;
+uniform bool reflections;
 
 float distanceAt(float depth) {
   return projectionMatrix[3].z / (projectionMatrix[2].z + (2. * depth - 1.));
@@ -78,7 +79,7 @@ void main() {
   // Restore the depth for the placement preview and subsequent light passes.
   gl_FragDepth = depth;
   gl_FragColor = vec4(base, 1.);
-  if (depth >= 1.) return;
+  if (depth >= 1. || (!contactShading && !reflections)) return;
   vec2 pixel = 1. / vec2(textureSize(depthMap, 0));
   vec2 uv = gl_FragCoord.xy * pixel;
   vec3 p = pointAt(uv, depth);
@@ -96,7 +97,8 @@ void main() {
   vec3 eye = normalize(-p);
   float facing = dot(eye, n);
   if (facing < .09) return;
-  vec3 color = base * (1. - detail * occlusion(p, n, uv, pixel, footprint));
+  vec3 color = base;
+  if (contactShading) color *= 1. - detail * occlusion(p, n, uv, pixel, footprint);
 
   // Steel studs and the translucent plate share a cool gray palette. Reject
   // saturated molded plastic and neutral printed markings.
@@ -104,7 +106,7 @@ void main() {
   float chroma = (peak - min(base.r, min(base.g, base.b))) / peak;
   float gloss = smoothstep(.055, .19, (base.b - base.r) / peak)
     * (1. - smoothstep(.38, .62, chroma));
-  if (gloss > .01) {
+  if (reflections && gloss > .01) {
     vec3 light = reflection(p, reflect(-eye, n), footprint);
     float fresnel = .105 + .19 * pow(1. - clamp(facing, 0., 1.), 3.);
     color += (1. - color) * light * (detail * gloss * fresnel);
@@ -114,6 +116,7 @@ void main() {
 `
 
 export class Finish {
+  private background = new T.Color(28 / 255, 32 / 255, 42 / 255)
   private size = new T.Vector2()
   private frame = new T.WebGLRenderTarget(1, 1, {
     samples: 4,
@@ -122,7 +125,12 @@ export class Finish {
   private screen = new T.Mesh(
     new T.PlaneGeometry(2, 2),
     new T.ShaderMaterial({
-      uniforms: { colorMap: { value: this.frame.texture }, depthMap: { value: this.depth } },
+      uniforms: {
+        colorMap: { value: this.frame.texture },
+        depthMap: { value: this.depth },
+        contactShading: { value: true },
+        reflections: { value: true },
+      },
       vertexShader: 'void main() { gl_Position = vec4(position.xy, 0., 1.); }',
       fragmentShader: fragment,
       depthFunc: T.AlwaysDepth,
@@ -138,12 +146,18 @@ export class Finish {
     return this.frame.depthTexture!
   }
 
+  configure(options: Graphics) {
+    this.background.setStyle(options.background, T.LinearSRGBColorSpace)
+    this.screen.material.uniforms.contactShading.value = options.contact
+    this.screen.material.uniforms.reflections.value = options.reflections
+  }
+
   draw(scene: T.Scene, camera: T.PerspectiveCamera) {
     const { gl, frame } = this
     gl.getDrawingBufferSize(this.size)
     frame.setSize(this.size.x, this.size.y)
     gl.setRenderTarget(frame)
-    gl.setClearColor(background)
+    gl.setClearColor(this.background)
     gl.clear()
     gl.render(scene, camera)
     gl.setRenderTarget(null)

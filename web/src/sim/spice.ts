@@ -8,7 +8,14 @@ const number = (value: number) => {
   return value.toPrecision(12)
 }
 
-type Sensor = { id: string; input: NonNullable<Device['optical']>; index: number; prefix: string; light: number }
+type Sensor = {
+  id: string
+  input: NonNullable<Device['optical']>
+  index: number
+  prefix: string
+  suffix: string
+  light: number
+}
 
 function opticalValue(model: Sensor['input']['kind'], light: number) {
   if (model === 'photo') return 100 + 99900 * (1 - light)
@@ -72,7 +79,9 @@ class Nets {
   }
 }
 
-export function compile(input: Device[]) {
+export function compile(input: Device[], temperature = 27) {
+  if (!Number.isFinite(temperature) || temperature < -40 || temperature > 125)
+    throw Error('Invalid circuit temperature')
   validateSensors(input)
   // The three-post potentiometer has one 1,010 Ω track and a centre wiper.
   // Meter the left leg. The other leg completes the divider even if shorted at one end.
@@ -109,7 +118,7 @@ export function compile(input: Device[]) {
     if (!names.has(key)) names.set(key, 'n' + names.size)
     return names.get(key)!
   }
-  const lines = ['CircuitsLib physical board']
+  const lines = ['CircuitsLib physical board', '.temp ' + number(temperature)]
   const caps: { index: number; id: string; c: number; prefix: string }[] = []
   const sensors: Sensor[] = []
   const outputs = branches.map(({ keys, device, i }) => {
@@ -119,18 +128,19 @@ export function compile(input: Device[]) {
       k = 'k' + i
     let sensor: Sensor | undefined
     // Track only the resistance or photovoltaic current line for light updates.
-    const parameter = (prefix: string, value: number) => {
+    const parameter = (prefix: string, value: number, suffix = '') => {
       const input = device.optical
       if (input) {
-        sensor = { id: device.id, input, index: lines.length, prefix, light: input.base }
+        sensor = { id: device.id, input, index: lines.length, prefix, suffix, light: input.base }
         sensors.push(sensor)
       }
-      lines.push(prefix + number(value))
+      lines.push(prefix + number(value) + suffix)
     }
     let end = m
     const series = (from: string, r: number) => {
       if (r < 1e-6) return from
-      parameter(`r${i} ${from} ${m} `, r)
+      // Match SpiceSolver.series: a common 100 ppm/°C coefficient at 27 °C.
+      parameter(`r${i} ${from} ${m} `, r, ' tc1=0.0001')
       return m
     }
     // All SPICE identifiers are generated here. No user text enters the deck.
@@ -188,7 +198,7 @@ export function compile(input: Device[]) {
     if (!Number.isFinite(light) || light < 0 || light > 1) throw Error('Invalid stored light level')
     const { input, index, prefix } = sensor
     const value = opticalValue(input.kind, light)
-    lines[index] = prefix + number(input.kind === 'photo' ? value : 0.1 * value)
+    lines[index] = prefix + number(input.kind === 'photo' ? value : 0.1 * value) + sensor.suffix
     sensor.light = light
     return true
   }
@@ -245,8 +255,8 @@ export async function createSolver() {
   let plan = compile([])
   return {
     info: engine.getInitInfo().match(/ngspice-[\d.]+/)?.[0] ?? 'ngspice',
-    configure(devices: Device[]) {
-      plan = compile(devices)
+    configure(devices: Device[], temperature?: number) {
+      plan = compile(devices, temperature)
     },
     async solve(charges: Charges, lights?: LightLevels): Promise<Readings> {
       plan.restore(lights)

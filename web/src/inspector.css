@@ -1,0 +1,56 @@
+.panel.inspector .meters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  color: inherit;
+  gap: 6px 10px;
+}
+.inspector .meters strong {
+  font-size: 16px;
+  letter-spacing: -0.35px;
+  overflow-wrap: anywhere;
+}
+.inspector .meters small {
+  font-size: 12px;
+}
+.inspector .part-links {
+  margin: 12px 3px 2px;
+}
+.inspector .part-links summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+}
+.inspector .part-links button {
+  width: 100%;
+  margin-top: 4px;
+  justify-content: space-between;
+  background: var(--soft);
+}
+.inspector .part-links small {
+  font-variant-numeric: tabular-nums;
+}
+.inspector .part-actions button {
+  background: var(--soft);
+  flex: 1;
+}
+.inspector .part-actions button[aria-pressed='true'] {
+  background: var(--focus);
+}
+.inspector .part-actions button:disabled {
+  opacity: 0.45;
+}
+.inspector .part-actions button:hover:not(:disabled) {
+  background: #454d5f;
+}
+.inspector .part-actions button.danger:hover:not(:disabled) {
+  background: #713d49;
+}
+.inspector label input[type='range'] {
+  margin-inline: 0;
+  height: 21px;
+}
+.inspector .meter-reset {
+  font-size: 13px;
+  height: 30px;
+  margin-block: 0;
+}

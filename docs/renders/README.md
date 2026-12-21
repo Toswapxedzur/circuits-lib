@@ -18,7 +18,17 @@ matches, pixel for pixel.
 Note: the press switch **is** now an engine part (`press`) — the engine gained an oriented-`Quad` primitive for
 its angled leaf-spring plates, so this box-only limitation no longer applies.
 
-## Web editor
+## Design library and branches
+
+The [library](../../web/src/Home.tsx), [history panel](../../web/src/BranchPanel.tsx) and [instruments](../../web/src/Instruments.tsx) generated these 1360 × 850 captures at 1×. [library-empty.png](library-empty.png) shows a new browser library. For the populated verification states use a disposable empty Vite origin, create an empty board named Bench, return Home, and run `await (await import('/tests/libraryRender.ts')).arrange()` in that page. Refresh the library. These [test inputs](../../web/tests/libraryRender.ts) are excluded from the production build.
+
+- [library-grid.png](library-grid.png) and [library-list.png](library-list.png) show the grid and compact view with the same projects.
+- [branch-history.png](branch-history.png) shows Beam routing with playback running and **B** open. [lab-instruments.png](lab-instruments.png) shows **I** on that board. Generated IDs, dates, ordering, playback position and relative times vary.
+
+## Earlier web editor
+
+The old example links below apply to revision `c6b3c49`. Current releases open Home without built-in projects.
+
 
 These PNGs preserve Chrome captures from the [production web editor](../../web/README.md). Build with `npm run build` in `web/` and run `./gradlew :server:runWeb` from the root. The generators are [the editor](../../web/src/main.tsx), [the renderer](../../web/src/render/index.ts), [the schematic](../../web/src/flat/index.tsx) and [the asset baker](../../web/scripts/assets.mjs). Use 1200 × 832 CSS pixels at 1× for desktop and 390 × 844 at 1× for phone. Capture the viewport. Simulation time and moving parts vary.
 

@@ -1,0 +1,124 @@
+.workspaceToast {
+  position: fixed;
+  z-index: 100;
+  pointer-events: none;
+}
+.keyRow {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+}
+.keyRow input[maxlength] {
+  width: 48px;
+  text-transform: uppercase;
+  text-align: center;
+  margin: 0;
+}
+.identity button:first-child {
+  padding: 0 3px;
+}
+.identity .designMenu,
+.identity .branchButton {
+  padding-inline: 7px;
+  gap: 4px;
+}
+.identity .designMenu svg {
+  width: 15px;
+}
+.identity .branchButton {
+  color: #ccd6eb;
+}
+.branchName {
+  max-width: 95px;
+}
+.identity strong {
+  max-width: min(15vw, 180px);
+}
+.identity .branchButton svg {
+  width: 17px;
+  color: var(--on);
+}
+.collaborator {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+}
+.collaborator span,
+.collaborator i {
+  position: absolute;
+}
+.collaborator b {
+  padding: 3px 8px;
+  border-radius: 7px;
+  color: #151a25;
+}
+.collaborator i {
+  width: 48px;
+  height: 48px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px currentColor;
+}
+.published .transport {
+  top: auto;
+  bottom: var(--edge);
+}
+@media (max-width: 1200px) {
+  .branchName {
+    display: none;
+  }
+  .identity strong {
+    max-width: 12vw;
+  }
+}
+@media (max-width: 1010px) and (min-width: 781px) {
+  .identity strong {
+    max-width: calc(50vw - 356px);
+  }
+  .mode.surface span,
+  .mode.surface svg:last-child {
+    display: none;
+  }
+  .mode.surface {
+    padding: 0;
+  }
+}
+@media (max-width: 780px) {
+  .identity strong {
+    max-width: calc(100vw - 383px);
+  }
+  .views:not(.flat) button:nth-child(-n + 3) {
+    display: none;
+  }
+  .views:not(.flat) button:first-child {
+    display: flex;
+  }
+}
+@media (max-width: 470px) {
+  .top.end {
+    gap: 5px;
+  }
+  .editorUi .help {
+    display: none;
+  }
+  .identity .designMenu {
+    min-width: 27px;
+  }
+  .identity .branchButton {
+    padding: 0;
+  }
+  .published .transport {
+    bottom: 70px;
+  }
+  .identity strong {
+    max-width: calc(100vw - 330px);
+  }
+}
+@media (max-width: 350px) {
+  .identity button {
+    min-width: 29px;
+  }
+  .identity .designMenu {
+    padding: 0;
+  }
+}

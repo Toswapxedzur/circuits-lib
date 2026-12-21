@@ -112,7 +112,7 @@ button,
   flex-shrink: 0;
   padding: 0 10px;
 }
-button:has(> svg:only-child) {
+button[aria-label]:has(> svg:only-child) {
   padding: 0;
 }
 button.surface {
@@ -295,7 +295,7 @@ h3 {
 .row > * {
   flex: 1;
 }
-.row > button:has(svg:only-child) {
+.row > button[aria-label]:has(svg:only-child) {
   flex: 0 0 var(--button);
 }
 form:not(.row),

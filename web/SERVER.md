@@ -11,21 +11,21 @@ Use Java 21. From the repository root, build the editor once if you want Java to
 ./gradlew --max-workers=3 :server:runWeb
 ```
 
-Open [the editor](http://127.0.0.1:4876/). For development, run `npm run dev` from `web/` alongside Java and open [Vite](http://127.0.0.1:4875/). Vite proxies `/ws` to Java, so a production editor build is optional during development. Java loads the committed terminal metadata at build time. Rebuild Java after changing `web/src/geometry/metadata.json`.
+Open [the editor](http://127.0.0.1:4876/). For development, run `npm run dev` from `web/` alongside Java and open [Vite](http://127.0.0.1:4875/). Vite proxies `/api` and `/ws` to Java, so a production editor build is optional during development. Java loads the committed terminal metadata at build time. Rebuild Java after changing `web/src/geometry/metadata.json`.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
 | `:server:runWeb --args='4876'` | 4876 | HTTP and WebSocket port. Use 0 for a free port. |
 | `CIRCUITSLIB_HOST` | 127.0.0.1 | Listen address |
-| `CIRCUITSLIB_ROOMS` | `server/data/web/rooms` | Private checkpoint directory. Relative paths resolve from `server/data/web`. |
+| `CIRCUITSLIB_ROOMS` | `server/data/web/rooms` | Private [account library](ACCOUNTS.md) and read-only legacy room files. Relative paths resolve from `server/data/web`. |
 | `CIRCUITSLIB_MAX_PARTS` | 2048 | Maximum number of parts in a board, with one device per part |
 | `CIRCUITSLIB_MAX_BYTES` | 2097152 | Maximum size of a received UTF-8 JSON message, including fragmented messages |
 
 Use positive integer limits. Set both limits high enough for the largest board and its expanded device list. The browser has its own import limits. The library must load at startup. See [bundled native platforms](../core/src/main/resources/package-info.md) for supported systems.
 
-**Room codes grant access.** Anyone with the code for a shared room can read and edit it. A private code allows one simultaneous connection. Keep codes and checkpoint filenames private. Losing a code loses access through the web client. Forgetting a board in the browser leaves its server file intact.
+**Room codes grant access.** Anyone with the code for a shared room can read and edit it. A private code allows one simultaneous connection. Keep codes private. A room exists independently of a saved design. Guest cloud simulation uses temporary server memory.
 
-This service defaults to loopback. For use beyond a trusted machine, put it behind an authenticated HTTPS/WSS proxy with connection, request and storage limits. Preserve the original Host and Origin on WebSocket upgrades. Browser requests must have a matching origin. Native clients can omit Origin. The standalone process has no accounts, TLS, invite expiry or storage cleanup. Run one server per checkpoint directory.
+This service defaults to loopback. For use beyond a trusted machine, put it behind an authenticated HTTPS/WSS proxy with connection, request and storage limits. Preserve the original Host and Origin on WebSocket upgrades. Browser requests must have a matching origin. Native clients can omit Origin. See [accounts and publications](ACCOUNTS.md) for the session API and storage limits. The standalone server does not terminate TLS. Run one process per data directory.
 
 ## Protocol
 
@@ -33,10 +33,12 @@ Connect to `/ws` and send one JSON object per text message. The editor types are
 
 | Client type | Fields and effect |
 | --- | --- |
-| `open` to create | Send `shared`, `board`, `devices`, `running`, optional `charges` in coulombs and optional `tick`. Defaults are zero charge and tick 0. The server returns a random 32-hex-character room code and revision 0. |
+| `open` to create | Send `shared`, `board`, `devices`, `running`, optional `charges` in coulombs, `lights`, `speed` and `tick`. Defaults are zero charge and tick 0. The server returns a random 32-hex-character room code and revision 0. |
 | `open` to join or reconnect | Only `room` and the matching `shared` flag are needed. The saved server state wins. A missing room never creates a new one. Use a new socket to switch rooms. |
 | `edit` | Send `revision`, `board`, `devices` and `running`. Capacitors keep their solved charge by part ID, and ticks continue. An explicit `charges` map replaces the charges and sets the tick to optional `tick` or 0. Use an empty map for reset. |
 | `run` | Send `revision` and `running`. Pausing keeps the last readings and advances no time. |
+| `presence` | Share normalized pointer coordinates and a selected part ID in a live room. |
+| `speed` | Supply a revision and a speed of 0.25, 0.5, 1, 2 or 4. Each step advances 50 ms. |
 | `step` | Send `revision` while paused. Advance exactly one 50 ms tick and stay paused. |
 
 For undo and redo, an `edit` may include a `restore` map keyed by capacitor ID with charge in coulombs. Only capacitors added back by this edit receive those values. Existing capacitors keep their live charges, and the tick stays unchanged. An edit containing both `restore` and `charges` is rejected.
@@ -55,7 +57,7 @@ If ngspice fails on any connected component, the server rolls back the whole tic
 
 The server serializes commands and solves on one worker. It targets 20 ticks per second. Large circuits and simultaneous rooms can reduce wall-clock throughput. Each step always advances simulation time by 0.05 s. Ignore frames from older revisions. The server disconnects slow receivers and connections with more than eight pending messages. Heartbeats run every 15 seconds. An unresponsive connection can hold its private slot until the 45-second read timeout.
 
-Checkpoints use an atomic file replacement on creation, each accepted command, every 100 running ticks and the last disconnect. Empty rooms stop consuming simulation time. Reopening restores the last board, charges, tick, readings and run flag. An abrupt process loss can discard up to 99 uncheckpointed running ticks. A restarted server accepts the same room codes with the same directory.
+New rooms live only in memory. Empty rooms pause and can reconnect for up to five minutes. The server retains at most 64 empty rooms and discards them all on restart. Existing legacy room files remain readable. Changes to a legacy session stay in memory and leave the old file untouched. Durable private storage uses the separate project API.
 
 ## Verification
 

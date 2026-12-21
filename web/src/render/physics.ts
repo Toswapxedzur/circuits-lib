@@ -35,6 +35,12 @@ export function createEntityWorld(a: Bullet) {
   const q = new T.Quaternion()
   const bodies = new Set<Body>()
   world.setGravity(vector)
+  function setGravity(scale: number) {
+    // Bullet updates the acceleration of active bodies on setGravity.
+    for (const body of bodies) if (!body.rigid.isStaticObject()) body.rigid.activate(true)
+    vector.setValue(0, -30 * scale, 0)
+    world.setGravity(vector)
+  }
   let fraction = 0
   let disposed = false
 
@@ -95,6 +101,7 @@ export function createEntityWorld(a: Bullet) {
   }
   return {
     addBox,
+    setGravity,
     remove,
     pose,
     step,
@@ -149,6 +156,7 @@ export class BoardPhysics {
   }
 
   private sync(board: Board) {
+    if (board.gravity !== this.previous?.gravity) this.world.setGravity(board.gravity ?? 1)
     const next = new Map(board.parts.map((p) => [p.id, p]))
     const resize = board.cols !== this.previous?.cols || board.rows !== this.previous?.rows
     let changed = resize

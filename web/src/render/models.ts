@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { opticYaw } from '../opticalParts'
 import type { Part, Reading } from '../types'
 
 interface Segment {
@@ -92,6 +93,9 @@ const behaviour = new Map<string, Behaviour>([
   // The smaller gear makes 1½ reverse turns per crank turn. Wrap after
   // two full turns so all three moving assemblies return to their origin.
   ['generator', (v, p, _r, dt) => (v + (p.control ?? 0) * 2 * dt) % 2],
+  ['mirror', (_v, p) => opticYaw(p)],
+  ['splitter', (_v, p) => opticYaw(p)],
+  ['lens', (_v, p) => opticYaw(p)],
   ['laser', (_v, p) => elevation(p)],
   ['spotlight', (_v, p) => elevation(p)],
   ['capacitor_small_10', swell],

@@ -14,8 +14,12 @@ export const roles = {
   CAPACITOR: 'film20 film100 capacitor_small_10 capacitor_medium_100 capacitor_big_470',
   RESISTOR: 'ammeter voltmeter varres_tee photo piezo resistor_1k resistor_5k1 resistor_10k resistor_100k',
   SOLAR: 'photodiode',
-  NONE: 'digit radio recording music alarm space amp base_yellow probe jumper audio wire fiber tree holder guide adapters hooks magnet cover rotor',
+  NONE: 'digit radio recording music alarm space amp base_yellow probe jumper audio wire fiber tree holder guide adapters hooks magnet cover rotor mirror splitter lens',
 }
+
+Object.assign(art, read('optical-models'))
+Object.assign(pixels, read('optical-sprites'))
+Object.assign(labels, { mirror: 'Mirror', splitter: 'Beam splitter', lens: 'Focusing lens' })
 
 function variant(id, base, label) {
   if (label) labels[id] = label

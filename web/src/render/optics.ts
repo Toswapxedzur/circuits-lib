@@ -18,8 +18,8 @@ export function appearance(p: Part, r?: Reading) {
   return frames.get(p.model)?.(p, r)
 }
 
-// The beam quad ends at the same first surface as the electrical ray.
-// An extra billboard at the endpoint marks the impact.
+// Each beam quad has the same endpoints and power as one electrical ray.
+// An extra billboard at each surface marks the impact.
 // No rays, quads or light volumes enter the physical or selectable scene.
 function material(beam: boolean) {
   return new T.ShaderMaterial({
@@ -59,13 +59,13 @@ function material(beam: boolean) {
         #ifdef BEAM
           float core = 1. - smoothstep(.17, .29, abs(coord.x));
           float fade = marker > 1.5 ? 1. : 1. - smoothstep(.58, 1., coord.y);
-          vec3 color = mix(vec3(1.,.9,.86), colorOut, smoothstep(0., .58, coord.y));
+          vec3 color = mix(vec3(1.,.9,.86) * colorOut.r, colorOut, smoothstep(0., .58, coord.y));
           vec3 light = (color * core + colorOut * .5 * exp(-5. * coord.x * coord.x)) * fade;
         #else
           float d = dot(coord, coord);
           float k = (.42 * exp(-d/11.5) + .19 * exp(-d/23.)) * (1. - smoothstep(10.,32.,d));
           vec3 light = colorOut * k;
-          if (marker > 1.5) light = colorOut * exp(-d/7.) + vec3(1.) * exp(-d/1.2);
+          if (marker > 1.5) light = colorOut * exp(-d/7.) + vec3(colorOut.r) * exp(-d/1.2);
         #endif
         gl_FragColor = vec4(light, 1.);
       }
@@ -80,6 +80,7 @@ export class Optics {
   private ray = material(true)
   private pose = new T.Matrix4()
   private color = new T.Color()
+  private span = new T.Vector3()
 
   constructor(
     private scene: T.Scene,
@@ -108,20 +109,34 @@ export class Optics {
 
   update(board: Board, readings: Readings) {
     const lit = board.parts.filter((p) => powered(readings[p.id]) && emission(p))
-    const lasers = lit.filter((p) => p.model === 'laser').length
-    this.halo = this.batch(this.halo, lit.length + lasers, this.glow)
-    this.beam = this.batch(this.beam, lasers, this.ray)
+    const lasers = lit.filter((p) => p.model === 'laser')
+    const guide = this.trace && lasers.length ? paths(board) : undefined
+    const count = guide ? lasers.reduce((n, p) => n + guide.segments(p).length, 0) : lasers.length
+    this.halo = this.batch(this.halo, lit.length + count, this.glow)
+    this.beam = this.batch(this.beam, count, this.ray)
     for (const p of lit) {
       sourcePose(p, this.pose)
       this.color.fromArray(emission(p)!)
       this.halo!.setColorAt(this.halo!.count, this.color)
       this.halo!.setMatrixAt(this.halo!.count++, this.pose)
-      if (p.model === 'laser') {
-        const hit = this.trace ? paths(board).beam(p) : undefined
-        this.pose.scale(new T.Vector3(hit?.surface ? 2 : 1, 1, hit?.distance ?? 14))
+      if (p.model !== 'laser') continue
+      if (!guide) {
+        this.pose.scale(this.span.set(1, 1, 14))
         this.beam!.setColorAt(this.beam!.count, this.color)
         this.beam!.setMatrixAt(this.beam!.count++, this.pose)
-        if (hit?.surface) {
+        continue
+      }
+      for (const hit of guide.segments(p)) {
+        // The billboard shader consumes column 0 as the surface marker,
+        // column 2 as displacement and column 3 as the segment origin.
+        this.span.subVectors(hit.point, hit.origin)
+        this.pose.identity().setPosition(hit.origin)
+        this.pose.elements[0] = hit.surface ? 2 : 1
+        this.span.toArray(this.pose.elements, 8)
+        this.color.fromArray(emission(p)!).multiplyScalar(hit.power)
+        this.beam!.setColorAt(this.beam!.count, this.color)
+        this.beam!.setMatrixAt(this.beam!.count++, this.pose)
+        if (hit.surface) {
           this.halo!.setColorAt(this.halo!.count, this.color)
           this.halo!.setMatrixAt(this.halo!.count++, this.pose.setPosition(hit.point))
         }

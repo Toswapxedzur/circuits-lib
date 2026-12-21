@@ -125,11 +125,6 @@ public class ServerCircuit extends Circuit {
      */
     public static final boolean SPICE_BACKEND = NgSpice.available();
 
-    private double tickRateOrDefault() {
-        ServerWorld w = getWorld();
-        return w != null ? w.getTickRate() : 0.05;
-    }
-
     public void tick() {
         post(preTick);
         overpoweredThisTick.clear();
@@ -141,7 +136,9 @@ public class ServerCircuit extends Circuit {
         Map<CircuitEdge, Double> previousCurrents = snapshotCurrents();
         // ngspice is the sole electrical solver. Any non-OK result (a real solve failure, an element
         // ngspice can't model, or libngspice missing) is a failure: zero the circuit, don't mask it.
-        lastSolveFailed = SpiceSolver.solve(nodes, edges, components, tickRateOrDefault())
+        ServerWorld world = getWorld();
+        lastSolveFailed = SpiceSolver.solve(nodes, edges, components,
+                world != null ? world.getTickRate() : 0.05, world != null ? world.getTemperatureCelsius() : 27)
                 != SpiceSolver.Result.OK;
         if (lastSolveFailed) {
             log.warn("electrical solve failed for circuit {}; resetting {} nodes and {} edges to zero",

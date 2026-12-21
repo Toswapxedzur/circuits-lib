@@ -1,0 +1,73 @@
+.environment fieldset {
+  border: none;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.environment fieldset:disabled {
+  opacity: 0.6;
+}
+.environment .env-range {
+  margin: 13px 6px 0;
+  color: inherit;
+  font-size: 14px;
+}
+.env-range output {
+  float: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.environment .env-range input {
+  display: block;
+  margin: 4px 0 0;
+  height: 22px;
+}
+.environment .env-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 6px;
+  color: inherit;
+  font-size: 14px;
+  min-height: 34px;
+  cursor: pointer;
+}
+.environment .env-option input {
+  width: 19px;
+  height: 19px;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--on);
+  cursor: pointer;
+}
+.environment .env-option input[type='color'] {
+  width: 36px;
+  height: 26px;
+  background: none;
+}
+.environment input[type='color']::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.environment input[type='color']::-webkit-color-swatch {
+  border: 0;
+  border-radius: 9px;
+}
+.environment > button,
+.environment fieldset > button {
+  margin-top: 14px;
+  background: var(--soft);
+}
+.environment .env-view {
+  margin-top: 6px;
+}
+.environment .env-view .entry {
+  min-width: 0;
+}
+.environment form.row button {
+  flex: none;
+}
+@media (max-width: 360px) {
+  .environment .row button {
+    padding-inline: 5px;
+  }
+}

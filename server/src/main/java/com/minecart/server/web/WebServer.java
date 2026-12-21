@@ -31,6 +31,7 @@ public final class WebServer implements AutoCloseable {
     private final EventLoopGroup io = new MultiThreadIoEventLoopGroup(2, NioIoHandler.newFactory());
     private final DefaultEventExecutor simulation = new DefaultEventExecutor();
     private final Channel listener;
+    private final LibraryApi api;
 
     public static void main(String[] args) throws Exception {
         int port = args.length == 0 ? 4876 : Integer.parseInt(args[0]);
@@ -50,6 +51,7 @@ public final class WebServer implements AutoCloseable {
     }
 
     WebServer(InetSocketAddress address, Path data, Path dist, int maxParts, int maxBytes) throws IOException {
+        api = new LibraryApi(data.resolve("library"), maxParts);
         try {
             if (maxParts < 1 || maxBytes < 1) throw new IllegalArgumentException("Limits must be positive");
             AllComponents.init();
@@ -65,8 +67,8 @@ public final class WebServer implements AutoCloseable {
                             channel.pipeline().addLast(
                                     new ReadTimeoutHandler(45),
                                     new HttpServerCodec(),
-                                    new HttpObjectAggregator(8192),
-                                    new Assets(dist),
+                                    new HttpObjectAggregator(LibraryApi.MAX_REQUEST),
+                                    new Assets(dist, data.resolve("library"), api),
                                     new WebSocketServerProtocolHandler("/ws", null, false, maxBytes),
                                     new WebSocketFrameAggregator(maxBytes),
                                     new Connection(rooms));
@@ -84,8 +86,9 @@ public final class WebServer implements AutoCloseable {
     }
 
     @Override public void close() {
-        // Channel shutdown enqueues the final leave/checkpoint before the simulation worker drains.
+        // Channel shutdown enqueues the final leave before the simulation worker drains.
         io.shutdownGracefully(0, 5, TimeUnit.SECONDS).syncUninterruptibly();
+        api.close();
         simulation.shutdownGracefully(0, 5, TimeUnit.SECONDS).syncUninterruptibly();
     }
 
@@ -134,14 +137,22 @@ public final class WebServer implements AutoCloseable {
 
     private static final class Assets extends SimpleChannelInboundHandler<FullHttpRequest> {
         private final Path dist;
+        private final Path library;
+        private final LibraryApi api;
 
-        Assets(Path dist) {
+        Assets(Path dist, Path library, LibraryApi api) {
+            this.library = library;
+            this.api = api;
             this.dist = dist.toAbsolutePath().normalize();
         }
 
         @Override protected void channelRead0(ChannelHandlerContext ctx, FullHttpRequest request) throws IOException {
             if (!request.decoderResult().isSuccess()) {
                 respond(ctx, BAD_REQUEST);
+                return;
+            }
+            if (request.uri().equals("/api")) {
+                api.accept(ctx, request);
                 return;
             }
             if (request.uri().equals("/ws")) {
@@ -167,7 +178,13 @@ public final class WebServer implements AutoCloseable {
                 return;
             }
             Path file = dist.resolve(path.substring(1)).normalize();
-            if (!file.startsWith(dist) || !Files.isRegularFile(file) || !file.toRealPath().startsWith(dist.toRealPath())) {
+            if (!file.startsWith(dist) || !Files.isRegularFile(file)) {
+                respond(ctx, NOT_FOUND);
+                return;
+            }
+            Path resolved = file.toRealPath();
+            if (!resolved.startsWith(dist.toRealPath())
+                    || Files.exists(library) && resolved.startsWith(library.toRealPath())) {
                 respond(ctx, NOT_FOUND);
                 return;
             }

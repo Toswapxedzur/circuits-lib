@@ -77,5 +77,8 @@
   {"model":"hooks","label":"Metal hooks","electrical":"NONE","web":true,"pins":[],"collision":[-14.5,1,-10.5,14.5,3,13.5],"visual":[-14.5,1,-10.5,14.5,3,13.5]},
   {"model":"magnet","label":"Magnet","electrical":"NONE","web":true,"pins":[],"collision":[-10.5,1,-10.5,10.5,7,10.5],"visual":[-10.5,1,-10.5,10.5,7,10.5]},
   {"model":"cover","label":"Battery cover","electrical":"NONE","web":true,"pins":[],"collision":[-10.5,1,-8.5,10.5,7,8.5],"visual":[-10.5,1,-8.5,10.5,7,8.5]},
-  {"model":"rotor","label":"Fluorescent rotor","electrical":"NONE","web":true,"pins":[],"collision":[-16.959898356829083,1,-17.34305805322944,13.630434061614894,6,12.54087281308143],"visual":[-16.959898356829083,1,-17.34305805322944,13.630434061614894,6,12.54087281308143]}
+  {"model":"rotor","label":"Fluorescent rotor","electrical":"NONE","web":true,"pins":[],"collision":[-16.959898356829083,1,-17.34305805322944,13.630434061614894,6,12.54087281308143],"visual":[-16.959898356829083,1,-17.34305805322944,13.630434061614894,6,12.54087281308143]},
+  {"model":"mirror","label":"Mirror","electrical":"NONE","web":true,"pins":[],"collision":[-8,1,-8,8,18,8],"visual":[-8,1,-8,8,18,8]},
+  {"model":"splitter","label":"Beam splitter","electrical":"NONE","web":true,"pins":[],"collision":[-8,1,-8,8,18,8],"visual":[-8,1,-8,8,18,8]},
+  {"model":"lens","label":"Focusing lens","electrical":"NONE","web":true,"pins":[],"collision":[-7,1,-7,7,16,7],"visual":[-7,1,-7,7,16,7]}
 ]

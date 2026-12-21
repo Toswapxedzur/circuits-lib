@@ -2,7 +2,23 @@ import { devices, released } from '../board'
 import { feedbackOf, initial, newerCopy, save, uid, validate, world, type Mode, type World } from '../worlds'
 import type { Board, Charges, Frame } from '../types'
 
+export const speeds = [0.25, 0.5, 1, 2, 4]
+const colors = ['#62d9ee', '#ffc36e', '#fd94bb', '#86e4a3', '#b2a1ff', '#8abaff']
+type Cursor = { x: number; y: number } | null
+export type Collaborator = {
+  id: number
+  name: string
+  color: string
+  cursor: Cursor
+  selected: string | null
+}
+type StorageHooks = {
+  save: (w: World) => void
+  recover: (w: World) => void
+}
 type State = World & {
+  speed: number
+  collaborators: Collaborator[]
   frame: Frame
   connection: 'loading' | 'connected' | 'lost'
   peers: number
@@ -15,7 +31,8 @@ type State = World & {
 type Snapshot = Pick<World, 'board' | 'charges'>
 type Command = {
   restore?: Charges
-  type: 'edit' | 'run' | 'step'
+  type: 'edit' | 'run' | 'step' | 'speed'
+  speed?: number
   board?: Board
   running?: boolean
   charges?: Charges
@@ -24,6 +41,9 @@ const empty = (tick = 0): Frame => ({ tick, readings: {}, ms: 0 })
 const stateOf = (w: World): State => ({
   ...w,
   lights: w.lights,
+  room: w.room,
+  speed: 1,
+  collaborators: [],
   frame: empty(w.tick),
   peers: 1,
   connection: 'loading',
@@ -42,7 +62,9 @@ export class Session {
   private worker?: Worker
   private watchdog?: number
   private acknowledged?: World
+  private reconnectRevision?: number
   private recoveryKey?: string
+  private recoveredBoard?: Board
   private timer?: number
   private retry?: number
   private socket?: WebSocket
@@ -58,8 +80,15 @@ export class Session {
   private groupTime = 0
   private tentative?: World
   private saveTimer?: number
-  constructor(item = initial()) {
-    this.s = stateOf(item)
+  private presenceTimer?: number
+  private presenceMessage = ''
+  constructor(
+    item?: World,
+    private storage?: StorageHooks,
+  ) {
+    this.s = stateOf(
+      item ?? (storage ? world({ title: 'Untitled', mode: '3d', cols: 12, rows: 8, parts: [] }) : initial()),
+    )
   }
   get = () => this.s
   subscribe = (cb: () => void) => {
@@ -72,20 +101,34 @@ export class Session {
     this.s = { ...this.s, ...fields, undo: !!this.past.length, redo: !!this.future.length }
     this.listeners.forEach((cb) => cb())
   }
+  canSwitch = () => this.s.connection === 'connected' && !this.sent && !this.pending.length && !this.stepping
+
+  private checkpoint(source: World): World {
+    const { running, mode, id, tick, charges, room, saved } = source
+    const board = released(source.board)
+    const lights = board === source.board ? source.lights : undefined
+    return { board, running, mode, id, tick, charges, lights, room, saved }
+  }
+  // Never pair tentative edits with the last confirmed capacitor/lighting values.
+  snapshot = () => this.checkpoint(this.tentative ?? (this.sent ? this.acknowledged : undefined) ?? this.s)
+
   persist = () => {
     window.clearTimeout(this.saveTimer)
     this.saveTimer = undefined
-    const { board, running, mode, id, tick, charges, lights, room, saved } = this.s
     if (this.sent) {
       this.recover()
       return
     }
-    if (this.tentative || (mode !== 'local' && (!room || this.s.connection !== 'connected'))) return
+    if (this.tentative || (this.s.mode !== 'local' && (!this.s.room || this.s.connection !== 'connected')))
+      return
     try {
-      const snapshot = { board, running, mode, id, tick, charges, lights, room, saved }
-      if (mode === 'local' && newerCopy(snapshot)) {
+      const snapshot = this.snapshot()
+      if (this.storage) {
+        this.storage.save(snapshot)
+        if (this.s.storageError) this.set({ storageError: false })
+      } else if (snapshot.mode === 'local' && newerCopy(snapshot)) {
         snapshot.id = uid()
-        snapshot.board = { ...board, title: board.title.slice(0, 235) + ' (tab copy)' }
+        snapshot.board = { ...snapshot.board, title: snapshot.board.title.slice(0, 235) + ' (tab copy)' }
         snapshot.saved = save(snapshot)
         this.set({ ...snapshot, error: 'Another tab saved this world. Your changes are in a separate copy.' })
       } else {
@@ -97,12 +140,20 @@ export class Session {
   }
   // A disconnected or superseded edit must not replace the saved room.
   private recover() {
-    if (!this.sent || !this.acknowledged || this.acknowledged.board === this.s.board) return
-    const { board, charges, lights, tick } = this.s
+    if (!this.sent || !this.acknowledged || this.recoveredBoard === this.s.board) return
+    if (
+      this.acknowledged.board === this.s.board ||
+      JSON.stringify(this.acknowledged.board) === JSON.stringify(this.s.board)
+    )
+      return
+    const { board, charges, lights, tick } = this.checkpoint(this.s)
     const copy = world({ ...board, title: board.title.slice(0, 234) + ' (recovered)' })
     this.recoveryKey ??= copy.id
     try {
-      save({ ...copy, id: this.recoveryKey, running: false, charges, lights, tick }, false)
+      const recovered = { ...copy, id: this.recoveryKey, running: false, charges, lights, tick }
+      if (this.storage) this.storage.recover(recovered)
+      else save(recovered, false)
+      this.recoveredBoard = this.s.board
     } catch {
       this.set({ storageError: true })
     }
@@ -179,21 +230,38 @@ export class Session {
           () => this.fail('ngspice stopped responding. Check the circuit and try Run again.'),
           30000,
         )
-        this.due = performance.now() + 50
+        this.due = performance.now() + 50 / this.s.speed
         const d = this.workerVersion !== this.version ? devices(this.s.board) : undefined
         this.workerVersion = this.version
-        this.worker.postMessage({ version: this.version, devices: d, charges: this.s.charges, lights: this.s.lights })
+        this.worker.postMessage({
+          version: this.version,
+          devices: d,
+          charges: this.s.charges,
+          lights: this.s.lights,
+          temperature: this.s.board.temperature,
+        })
       },
       Math.max(0, this.due - performance.now()),
     )
   }
   stop() {
     this.persist()
+    this.disconnect()
+  }
+  private disconnect() {
+    window.clearTimeout(this.saveTimer)
+    this.saveTimer = undefined
+    window.clearTimeout(this.presenceTimer)
+    this.presenceTimer = undefined
+    this.presenceMessage = ''
+    this.due = 0
     window.clearTimeout(this.timer)
     window.clearTimeout(this.retry)
     window.clearTimeout(this.watchdog)
     this.acknowledged = undefined
+    this.reconnectRevision = undefined
     this.recoveryKey = undefined
+    this.recoveredBoard = undefined
     this.worker?.terminate()
     this.worker = undefined
     const sock = this.socket
@@ -206,37 +274,67 @@ export class Session {
     this.tentative = undefined
   }
   open(item: World) {
-    this.stop()
+    this.persist()
+    this.restore(item)
+  }
+  restore(item: World) {
+    this.disconnect()
     this.clearHistory()
-    this.set(stateOf(item))
+    this.set({ ...stateOf(item), speed: this.s.speed })
     this.start()
   }
   switchMode(mode: Mode, room?: string) {
-    if (mode === this.s.mode && !room && this.s.connection === 'connected') return
-    const prior = this.tentative ?? this.s
-    this.stop()
-    this.clearHistory()
-    const board = released(prior.board)
-    const w = {
-      ...world(board),
-      mode,
-      room,
-      charges: prior.charges,
-      lights: board === prior.board ? prior.lights : undefined,
-      tick: prior.tick,
-      running: prior.running,
+    if (mode === this.s.mode && (!room || room === this.s.room) && this.s.connection === 'connected') return
+    // A disconnected room can always be detached to continue with its last confirmed state.
+    if (!this.canSwitch() && !(mode === 'local' && this.s.connection === 'lost')) {
+      this.set({ error: 'Wait for the current change to finish before switching.' })
+      return
     }
+    this.persist()
+    const prior = this.snapshot()
+    this.disconnect()
+    const w = { ...prior, mode, room }
     if (mode !== 'local') this.tentative = prior
-    this.set(stateOf(w))
+    this.set({ ...stateOf(w), speed: this.s.speed })
     this.start()
   }
   retryConnection = () => {
-    const prior = this.tentative
-    const current = this.s
-    this.stop()
-    this.tentative = prior
-    this.set({ connection: 'loading', error: '', revision: -1, room: current.room })
+    if (this.s.mode === 'local' || this.s.connection !== 'lost') return
+    const lastRevision = this.reconnectRevision ?? this.s.revision
+    this.disconnect()
+    this.reconnectRevision = lastRevision
+    this.set({ connection: 'loading', error: '', revision: -1 })
     this.start()
+  }
+  private fallback(error: string) {
+    const prior = this.tentative ?? { ...this.snapshot(), mode: 'local' as const, room: undefined }
+    this.disconnect()
+    this.set({ ...stateOf(prior), speed: this.s.speed, error })
+    this.start()
+  }
+  setSpeed = (speed: number) => {
+    if (!speeds.includes(speed) || this.s.speed === speed || this.s.connection !== 'connected') return
+    this.set({ speed })
+    this.send({ type: 'speed', speed })
+    this.due = 0
+    this.schedule()
+  }
+  presence = (cursor: Cursor, selected: string | null) => {
+    if (this.s.mode !== 'shared' || this.s.connection !== 'connected') return
+    const point = cursor && cursor.x >= 0 && cursor.x <= 1 && cursor.y >= 0 && cursor.y <= 1 ? cursor : null
+    const message = JSON.stringify({
+      type: 'presence',
+      x: point?.x,
+      y: point?.y,
+      selected: selected ?? undefined,
+    })
+    if (message === this.presenceMessage) return
+    this.presenceMessage = message
+    if (this.presenceTimer !== undefined) return
+    this.presenceTimer = window.setTimeout(() => {
+      this.presenceTimer = undefined
+      if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(this.presenceMessage)
+    }, 60)
   }
   private connect() {
     const socket = (this.socket = new WebSocket(new URL('/ws', location.href.replace(/^http/, 'ws'))))
@@ -253,6 +351,8 @@ export class Session {
                 board: s.board,
                 devices: devices(s.board),
                 charges: s.charges,
+                lights: s.lights,
+                speed: s.speed,
                 tick: s.tick,
                 running: s.running,
               }),
@@ -263,30 +363,51 @@ export class Session {
       if (this.socket !== socket) return
       this.socket = undefined
       this.recover()
-      if (this.acknowledged && this.sent)
-        this.set({ ...this.acknowledged, frame: empty(this.acknowledged.tick) })
+      if (this.acknowledged && this.sent) {
+        this.clearHistory()
+        this.set({ ...this.acknowledged, saved: this.s.saved, frame: empty(this.acknowledged.tick) })
+      }
       this.pending = []
       this.sent = undefined
       if (this.tentative) {
-        const previous = this.tentative
-        this.tentative = undefined
-        this.open(previous)
-        this.set({ error: 'Could not connect to the simulation server. Kept the previous world.' })
+        this.fallback('Could not connect to the simulation server. Kept the previous world.')
       } else {
-        this.set({ connection: 'lost', error: 'Connection lost. Reconnecting…' })
+        this.persist()
+        this.set({ connection: 'lost', collaborators: [], peers: 1, error: 'Connection lost. Reconnecting…' })
         this.retry = window.setTimeout(this.retryConnection, 3500)
       }
     }
     socket.onmessage = (event) => {
       if (this.socket !== socket) return
       const msg = JSON.parse(event.data)
-      if (msg.type === 'error') {
+      if (msg.type === 'presence' || msg.type === 'departure') {
+        const collaborators = this.s.collaborators.filter((peer) => peer.id !== msg.id)
+        if (msg.type === 'presence')
+          collaborators.push({
+            id: msg.id,
+            name: 'Player ' + msg.id,
+            color: colors[(msg.id - 1) % colors.length],
+            cursor: msg.x == null ? null : { x: msg.x, y: msg.y },
+            selected: msg.selected ?? null,
+          })
+        this.set({ collaborators })
+      } else if (msg.type === 'error') {
+        if (msg.requestId && this.sent !== msg.requestId) {
+          this.set({ error: msg.message })
+          return
+        }
         this.recover()
-        if (this.tentative) this.open(this.tentative)
+        if (this.tentative) return this.fallback(msg.message)
+        if (this.s.revision < 0 && msg.code === 'expired')
+          return this.fallback('The session expired. Continuing locally from the last confirmed change.')
+        if (this.s.revision < 0 && msg.code === 'busy')
+          this.retry = window.setTimeout(this.retryConnection, 3500)
+        const rollback = this.sent ? this.acknowledged : undefined
         this.pending = []
         this.sent = undefined
         this.clearHistory()
         this.set({
+          ...(rollback && { ...rollback, saved: this.s.saved, frame: empty(rollback.tick) }),
           error: msg.message,
           ...(this.s.mode !== 'local' && this.s.revision < 0 ? { connection: 'lost' as const } : {}),
         })
@@ -296,9 +417,7 @@ export class Session {
         try {
           validate(msg.board)
         } catch {
-          if (this.tentative) this.open(this.tentative)
-          else this.switchMode('local')
-          this.set({ error: 'The server sent an incompatible board.' })
+          this.fallback('The server sent an incompatible board.')
           return
         }
         const own = this.sent && this.sent === msg.requestId
@@ -306,28 +425,45 @@ export class Session {
           this.set({ peers: msg.peers })
           return
         }
-        if (!own && msg.revision !== this.s.revision) {
+        const first = this.s.revision < 0
+        // After a restart an old room code may resolve to its original legacy file.
+        // Never replace confirmed work with that earlier board or electrical state.
+        const prior = this.reconnectRevision
+        if (
+          prior !== undefined &&
+          (msg.revision < prior || (msg.revision === prior && msg.tick < this.s.tick))
+        )
+          return this.fallback(
+            'The server has an older version. Continuing locally with your latest changes.',
+          )
+        this.reconnectRevision = undefined
+        const joining = first && !!this.tentative && !!this.s.room
+        const changedWhileAway =
+          first && this.s.room && JSON.stringify(this.s.board) !== JSON.stringify(msg.board)
+        if (!own && (joining || changedWhileAway || (!first && msg.revision !== this.s.revision))) {
           this.recover()
           this.pending = []
           this.clearHistory()
         }
-        const first = this.s.revision < 0
         this.sent = undefined
         this.recoveryKey = undefined
+        this.recoveredBoard = undefined
         this.tentative = undefined
         const keep = own && this.pending.length > 0
-        const lights = msg.revision === this.s.revision ? this.s.lights : undefined
+        const lights = msg.lights ?? (msg.revision === this.s.revision ? this.s.lights : undefined)
         this.set({
           connection: 'connected',
+          id: joining ? uid() : this.s.id,
+          speed: keep ? this.s.speed : (msg.speed ?? 1),
           room: msg.room,
           revision: msg.revision,
           peers: msg.peers,
           board: keep ? this.s.board : msg.board,
           running: keep ? this.s.running : msg.running,
-          charges: msg.charges,
-          lights,
-          tick: msg.tick,
-          frame: msg.revision === this.s.revision ? this.s.frame : empty(msg.tick),
+          charges: keep ? this.s.charges : msg.charges,
+          lights: keep ? this.s.lights : lights,
+          tick: keep ? this.s.tick : msg.tick,
+          frame: msg.revision === this.s.revision || keep ? this.s.frame : empty(msg.tick),
         })
         this.acknowledged = {
           board: msg.board,
@@ -338,9 +474,10 @@ export class Session {
           charges: msg.charges,
           lights,
           room: msg.room,
-          saved: Date.now(),
+          saved: this.s.saved,
         }
         this.flush()
+        if (first && this.s.mode === 'shared') this.presence(null, null)
         if (first) this.persist()
         else this.saveSoon()
       }

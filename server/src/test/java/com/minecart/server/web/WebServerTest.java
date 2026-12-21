@@ -2,6 +2,8 @@ package com.minecart.server.web;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -18,6 +20,7 @@ import java.nio.file.Path;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -113,7 +116,7 @@ class WebServerTest {
               {"id":"led","kind":"DIODE","xz":[0,0,24,0],"params":[220,1000000]}]}
             """;
 
-    @Test void opticalFeedbackCorrectsOneTickAndSurvivesRoomReloadAndReset() throws Exception {
+    @Test void opticalFeedbackCorrectsOneTickAndSurvivesReconnectAndReset() throws Exception {
         String id;
         JsonObject first;
         try (Peer peer = new Peer()) {
@@ -132,8 +135,6 @@ class WebServerTest {
             assertEquals(.075 / 1.011, first.getAsJsonObject("load").get("current").getAsDouble(), 1e-6);
             assertEquals(5 * (1 - Math.exp(-.05)), first.getAsJsonObject("c").get("charge").getAsDouble(), 1e-4);
         }
-        server.close();
-        start();
         try (Peer peer = new Peer()) {
             peer.send(join(id, true));
             peer.expect("state");
@@ -172,7 +173,7 @@ class WebServerTest {
         }
     }
 
-    @Test void sharedStepConflictEditRejoinAndRestart() throws Exception {
+    @Test void sharedStepConflictEditRejoinAndExpiryOnRestart() throws Exception {
         String id;
         double charge;
         try (Peer a = new Peer()) {
@@ -200,7 +201,7 @@ class WebServerTest {
                 assertEquals(.005 * (1 - Math.exp(-.05 / .101)), charge, 1e-6);
 
                 b.send("{\"type\":\"run\",\"revision\":0,\"running\":true,\"requestId\":\"stale\"}");
-                b.expect("error");
+                assertEquals("stale", b.expect("error").get("requestId").getAsString());
                 JsonObject stale = b.expect("state");
                 assertFalse(stale.has("requestId"));
                 assertFalse(stale.get("running").getAsBoolean());
@@ -217,8 +218,6 @@ class WebServerTest {
             }
             assertEquals(1, a.expect("state").get("peers").getAsInt());
         }
-        server.close();
-        start();
         try (Peer c = new Peer()) {
             c.send(join(id, true));
             JsonObject restored = c.expect("state");
@@ -229,6 +228,13 @@ class WebServerTest {
             assertEquals(2, c.expect("state").get("tick").getAsLong());
             assertTrue(c.expect("frame").getAsJsonObject("readings")
                     .getAsJsonObject("c").get("charge").getAsDouble() > charge);
+        }
+        assertFalse(Files.exists(temp.resolve("rooms/" + id + ".json")));
+        server.close();
+        start();
+        try (Peer c = new Peer()) {
+            c.send(join(id, true));
+            assertEquals("expired", c.expect("error").get("code").getAsString());
         }
     }
 
@@ -241,7 +247,7 @@ class WebServerTest {
             b.send(join(id, true));
             b.expect("error");
             b.send(join(id, false));
-            b.expect("error");
+            assertEquals("busy", b.expect("error").get("code").getAsString());
             a.send("{\"type\":\"run\",\"revision\":0,\"running\":true}");
             assertTrue(a.expect("state").get("running").getAsBoolean());
             assertTrue(a.expect("frame").getAsJsonObject("readings")
@@ -262,7 +268,7 @@ class WebServerTest {
         }
     }
 
-    @Test void racingCommandsOnlyAdvanceOnceAndPausedFrameSurvivesRestart() throws Exception {
+    @Test void racingCommandsOnlyAdvanceOnceAndPausedFrameSurvivesReconnect() throws Exception {
         String id;
         JsonObject frame;
         try (Peer a = new Peer(); Peer b = new Peer()) {
@@ -281,8 +287,6 @@ class WebServerTest {
             won.remove("requestId");
             assertEquals(won, stale.expect("state"));
         }
-        server.close();
-        start();
         try (Peer c = new Peer()) {
             c.send(join(id, true));
             assertEquals(1, c.expect("state").get("tick").getAsInt());
@@ -291,20 +295,80 @@ class WebServerTest {
         }
     }
 
-    @Test void failedCheckpointDoesNotAdvanceLiveCapacitor() throws Exception {
+    @Test void presenceIsEphemeralAndSeparateFromRevisionedEdits() throws Exception {
         try (Peer a = new Peer()) {
             a.send(CREATE);
-            JsonObject state = a.expect("state");
-            Path rooms = temp.resolve("rooms"), saved = temp.resolve("previous");
-            Files.move(rooms, saved);
-            a.send("{\"type\":\"step\",\"revision\":0}");
-            a.expect("error");
-            assertEquals(state, a.expect("state"));
-            Files.move(saved, rooms);
-            a.send("{\"type\":\"step\",\"revision\":0}");
-            assertEquals(1, a.expect("state").get("tick").getAsInt());
-            assertEquals(.005 * (1 - Math.exp(-.05 / .101)), a.expect("frame").getAsJsonObject("readings")
-                    .getAsJsonObject("c").get("charge").getAsDouble(), 1e-6);
+            String room = a.expect("state").get("room").getAsString();
+            a.send("{\"type\":\"presence\",\"x\":0.4,\"y\":0.8,\"selected\":\"c\"}");
+            int id;
+            try (Peer b = new Peer()) {
+                b.send(join(room, true));
+                assertEquals(a.expect("state"), b.expect("state"));
+                JsonObject event = b.expect("presence");
+                assertEquals("c", event.get("selected").getAsString());
+                assertEquals(.4, event.get("x").getAsDouble());
+                b.send("{\"type\":\"presence\",\"x\":2,\"y\":0.2}");
+                b.expect("error");
+                assertEquals(0, b.expect("state").get("revision").getAsInt());
+                b.send("{\"type\":\"presence\",\"selected\":\"b\"}");
+                JsonObject other = a.expect("presence");
+                assertFalse(other.has("x"));
+                id = other.get("id").getAsInt();
+                assertNotEquals(id, event.get("id").getAsInt());
+                b.send("{\"type\":\"speed\",\"revision\":0,\"speed\":0.5}");
+                assertEquals(.5, a.expect("state").get("speed").getAsDouble());
+                assertEquals(1, b.expect("state").get("revision").getAsInt());
+            }
+            assertEquals(id, a.expect("departure").get("id").getAsInt());
+            assertEquals(1, a.expect("state").get("peers").getAsInt());
+        }
+    }
+
+    private static JsonObject next(EmbeddedChannel peer) {
+        TextWebSocketFrame frame = peer.readOutbound();
+        assertNotNull(frame);
+        try {
+            return JsonParser.parseString(frame.text()).getAsJsonObject();
+        } finally {
+            frame.release();
+        }
+    }
+
+    @Test void idleRoomsExpireWithoutDiskOrTicksAndLiveSpeedKeepsFixedSteps() {
+        AtomicLong time = new AtomicLong();
+        Path path = temp.resolve("no-files");
+        Rooms rooms = new Rooms(path, 16, time::get);
+        EmbeddedChannel a = new EmbeddedChannel();
+        try {
+            rooms.receive(a, CREATE.replace("\"running\":false", "\"running\":true,\"speed\":0.25"));
+            String id = next(a).get("room").getAsString();
+            rooms.tick();
+            rooms.tick();
+            rooms.tick();
+            assertNull(a.readOutbound());
+            rooms.tick();
+            assertEquals(1, next(a).get("tick").getAsInt());
+            rooms.receive(a, "{\"type\":\"speed\",\"revision\":0,\"speed\":3}");
+            assertEquals("error", next(a).get("type").getAsString());
+            assertEquals(.25, next(a).get("speed").getAsDouble());
+            rooms.receive(a, "{\"type\":\"speed\",\"revision\":0,\"speed\":4}");
+            assertEquals(4, next(a).get("speed").getAsInt());
+            assertEquals(1, next(a).get("tick").getAsInt());
+            rooms.tick();
+            for (int tick = 2; tick <= 5; tick++) assertEquals(tick, next(a).get("tick").getAsInt());
+            rooms.leave(a);
+            time.addAndGet(TimeUnit.MINUTES.toNanos(4));
+            rooms.tick();
+            rooms.receive(a, join(id, true));
+            assertEquals(5, next(a).get("tick").getAsInt());
+            assertEquals(5, next(a).get("tick").getAsInt());
+            rooms.leave(a);
+            time.addAndGet(TimeUnit.MINUTES.toNanos(5));
+            rooms.receive(a, join(id, true));
+            assertEquals("expired", next(a).get("code").getAsString());
+            assertFalse(Files.exists(path));
+        } finally {
+            a.finishAndReleaseAll();
         }
     }
 
@@ -346,7 +410,7 @@ class WebServerTest {
 
     @Test void disconnectReleasesOnlyTheOwnersButtonsAndReloadClearsOrphans() throws Exception {
         String id;
-        byte[] checkpoint;
+        JsonObject checkpoint;
         try (Peer b = new Peer()) {
             try (Peer a = new Peer()) {
                 a.send(PRESSED);
@@ -365,10 +429,10 @@ class WebServerTest {
                 b.send(edit.toString());
                 assertEquals(a.expect("state"), b.expect("state"));
                 b.send("{\"type\":\"step\",\"revision\":1}");
-                b.expect("state");
+                checkpoint = b.expect("state");
+                checkpoint.add("devices", edit.get("devices"));
                 assertEquals(-5 / 100.01, b.expect("frame").getAsJsonObject("readings")
                         .getAsJsonObject("r").get("current").getAsDouble(), 1e-6);
-                checkpoint = Files.readAllBytes(temp.resolve("rooms").resolve(id + ".json"));
             }
             JsonObject state = b.expect("state");
             assertEquals(3, state.get("revision").getAsInt());
@@ -383,8 +447,9 @@ class WebServerTest {
                     .getAsJsonObject("r").get("current").getAsDouble(), 1e-6);
         }
         server.close();
-        // Simulate a crash with both buttons held and the old, powered readings on disk.
-        Files.write(temp.resolve("rooms").resolve(id + ".json"), checkpoint);
+        // A legacy checkpoint with held buttons is importable but must remain untouched.
+        Path legacy = Files.createDirectories(temp.resolve("rooms")).resolve(id + ".json");
+        Files.writeString(legacy, checkpoint.toString());
         start();
         try (Peer c = new Peer()) {
             c.send(join(id, true));
@@ -400,6 +465,7 @@ class WebServerTest {
             assertEquals(0, c.expect("frame").getAsJsonObject("readings")
                     .getAsJsonObject("r").get("current").getAsDouble(), 1e-6);
         }
+        assertEquals(checkpoint.toString(), Files.readString(legacy));
     }
 
     @Test void kitPinsAndGeneratorDriveAreValidatedBeforeBuildingNativeDivider() throws Exception {

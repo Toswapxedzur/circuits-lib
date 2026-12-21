@@ -4,7 +4,7 @@ import { catalog, terminals } from './board'
 // Keep matching ratings and accessories together in the drawer.
 export const families = {
   Power: 'battery battery_3v battery_cell generator solar_panel motor slowmotor fan',
-  Light: 'lamp lamp_3v lamp_6v led led_green rgb laser spotlight',
+  Light: 'lamp lamp_3v lamp_6v led led_green rgb laser spotlight mirror splitter lens',
   Instruments: 'voltmeter ammeter digit',
   Controls: 'switch press touch tilt vibration reed photo photodiode ir varres_bar varres_clock varres_tee',
   Wires: 'wire_1 wire_2 wire_3 wire_4 wire_5 wire_6 wire_7 tee_blue',
@@ -28,7 +28,7 @@ const shelves = [
   'recording music alarm space amp radio ic piezo transistor_npn transistor_pnp',
   'diode resistor resistor_1k resistor_5k1 resistor_10k resistor_100k film20 film100 capacitor_small capacitor_small_10',
   'capacitor_medium capacitor_medium_100 capacitor_big capacitor_big_470 wire_1 wire_2 wire_3 wire_4',
-  'wire_5 wire_6 wire_7',
+  'wire_5 wire_6 wire_7 mirror splitter lens',
 ]
 
 export function collection(): Board {

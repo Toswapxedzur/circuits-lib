@@ -1,0 +1,92 @@
+import type { Board } from './types'
+
+export type Graphics = {
+  quality: 'Fast' | 'Balanced' | 'Fine'
+  background: string
+  plate: string
+  contact: boolean
+  reflections: boolean
+  volumes: boolean
+}
+export const defaults: Graphics = {
+  quality: 'Fine',
+  background: '#1c202a',
+  plate: '#ffffff',
+  contact: true,
+  reflections: true,
+  volumes: true,
+}
+
+export function pixelRatio(quality: Graphics['quality'], density: number) {
+  const scale = quality === 'Fast' ? 0.6 : quality === 'Balanced' ? 0.8 : 1
+  return Math.min(2, density) * scale
+}
+
+export type CameraPosition = {
+  target: [number, number, number]
+  distance: number
+  yaw: number
+  elevation: number
+  offset: [number, number]
+}
+export type Bookmark = CameraPosition & { name: string }
+export const graphicsKey = 'circuitslib:graphics'
+export const camerasKey = (world: string) => 'circuitslib:cameras:' + world
+
+function read(key: string) {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? 'null')
+  } catch {
+    return null
+  }
+}
+export function loadGraphics(): Graphics {
+  const raw = read(graphicsKey)
+  const color = (value: unknown) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
+  if (
+    raw &&
+    ['Fast', 'Balanced', 'Fine'].includes(raw.quality) &&
+    color(raw.background) &&
+    color(raw.plate) &&
+    [raw.contact, raw.reflections, raw.volumes].every((v) => typeof v === 'boolean')
+  )
+    return raw
+  return defaults
+}
+
+export function loadBookmarks(world: string): Bookmark[] {
+  const raw = read(camerasKey(world))
+  const valid = (v: number) => Number.isFinite(v) && Math.abs(v) < 1e8
+  return Array.isArray(raw)
+    ? raw.filter(
+        (v) =>
+          typeof v?.name === 'string' &&
+          v.name.length > 0 &&
+          v.name.length <= 48 &&
+          Array.isArray(v.target) &&
+          v.target.length === 3 &&
+          v.target.every(valid) &&
+          Array.isArray(v.offset) &&
+          v.offset.length === 2 &&
+          v.offset.every(valid) &&
+          valid(v.distance) &&
+          v.distance > 0 &&
+          valid(v.yaw) &&
+          valid(v.elevation) &&
+          Math.abs(v.elevation) < Math.PI / 2,
+      )
+    : []
+}
+
+export const defaultSun: NonNullable<Board['sun']> = [0.5, 0.7071, 0.5]
+const rad = Math.PI / 180
+export function sunAngles([x, y, z] = defaultSun) {
+  return {
+    azimuth: (Math.atan2(z, x) / rad + 360) % 360,
+    altitude: Math.atan2(y, Math.hypot(x, z)) / rad,
+  }
+}
+export function sunDirection(azimuth: number, altitude: number): NonNullable<Board['sun']> {
+  const horizon = Math.cos(altitude * rad)
+  return [Math.cos(azimuth * rad) * horizon, Math.sin(altitude * rad), Math.sin(azimuth * rad) * horizon]
+}

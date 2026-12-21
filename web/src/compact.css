@@ -1,0 +1,158 @@
+.designs.compact {
+  --column-gap: clamp(12px, 1.5vw, 22px);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  align-content: start;
+}
+.designs.compact .design {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-areas: 'cover name details branch actions';
+  align-items: center;
+  gap: 0 var(--column-gap);
+  padding: 7px;
+  border-radius: 14px;
+  background: transparent;
+}
+.designs.compact .design:is(:hover, :focus-within) {
+  background: var(--soft);
+}
+.designs.compact .caption {
+  display: contents;
+}
+.designs.compact .cover {
+  grid-area: cover;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 8 / 5;
+  padding: 0;
+  border-radius: 9px;
+  overflow: visible;
+}
+.designs.compact .cover > :first-child {
+  border-radius: inherit;
+  object-fit: contain;
+  pointer-events: none;
+}
+/* Keep the storage indicator on the time baseline and off the circuit. */
+.designs.compact .storage {
+  position: absolute;
+  inset: calc(50% + 4px) auto auto calc(100% + var(--column-gap));
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  background: transparent;
+  pointer-events: none;
+}
+.designs.compact .storage svg {
+  width: 15px;
+  height: 15px;
+}
+.designs.compact .openDesign {
+  grid-area: name;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  height: auto;
+  min-width: 0;
+  padding: 0;
+  text-align: left;
+  border-radius: 5px;
+  background: transparent;
+}
+.designs.compact .openDesign strong {
+  font-size: 15px;
+  font-weight: 780;
+  line-height: 20px;
+  letter-spacing: -0.2px;
+}
+.designs.compact .openDesign small {
+  padding-left: 21px;
+  line-height: 18px;
+}
+.designs.compact :is(.openDesign strong, .openDesign small, .details span:first-child, .branchLine span) {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.designs.compact .details {
+  grid-area: details;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  white-space: nowrap;
+  margin: 0;
+  padding: 0;
+}
+.designs.compact .branchLine {
+  grid-area: branch;
+  justify-self: start;
+  max-width: 100%;
+  min-width: 0;
+  height: 32px;
+  margin: 0 0 0 -6px;
+  padding: 0 6px;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.designs.compact .branchLine svg {
+  width: 16px;
+  height: 16px;
+  color: var(--on);
+}
+.designs.compact .branchLine small {
+  flex: none;
+}
+.designs.compact .quick {
+  grid-area: actions;
+  display: flex;
+  gap: 2px;
+}
+.designs.compact .quick button {
+  --button: 34px;
+  width: var(--button);
+  height: var(--button);
+}
+.designs.compact .quick svg {
+  width: 17px;
+  height: 17px;
+}
+@media (max-width: 1000px) {
+  .designs.compact .design {
+    grid-template-columns: 80px minmax(0, 1.25fr) minmax(0, 1fr) auto;
+    grid-template-areas:
+      'cover name branch actions'
+      'cover name details actions';
+  }
+  .designs.compact .branchLine {
+    align-self: end;
+    height: 28px;
+  }
+  .designs.compact .details {
+    align-self: start;
+  }
+}
+@media (max-width: 520px) {
+  .designs.compact .design {
+    --column-gap: 8px;
+    grid-template-columns: 72px minmax(0, 1fr) minmax(0, 3fr) auto;
+    grid-template-areas:
+      'cover name name actions'
+      'branch branch details details';
+    padding: 7px 2px;
+    row-gap: 4px;
+  }
+  .designs.compact .details {
+    justify-content: flex-end;
+    align-self: center;
+  }
+  .designs.compact .branchLine {
+    height: 34px;
+  }
+}

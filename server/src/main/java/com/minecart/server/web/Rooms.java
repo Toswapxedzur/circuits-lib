@@ -9,8 +9,6 @@ import com.google.gson.stream.JsonReader;
 import com.minecart.server.web.WebCircuit.Reading;
 import io.netty.channel.Channel;
 import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.StringReader;
@@ -20,30 +18,39 @@ import java.security.SecureRandom;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 
 import static com.minecart.server.web.WebCircuit.*;
-import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
-import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 
-/** Owned by one simulation executor. Message order, native solves and checkpoint order agree. */
+/** One simulation executor owns all live rooms. Legacy room files are read-only. */
 final class Rooms {
-    private static final Logger LOG = LoggerFactory.getLogger(Rooms.class);
+    private static final long RECONNECT_GRACE = TimeUnit.MINUTES.toNanos(5);
+    private static final int MAX_IDLE_ROOMS = 64;
     private static final Gson JSON = new GsonBuilder().setStrictness(Strictness.STRICT).create();
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String SOLVE_ERROR = "ngspice could not solve this circuit. Check the wiring and source values.";
     private static final Set<String> MESSAGE_KEYS = Set.of("type", "room", "shared", "revision", "requestId",
-            "board", "devices", "charges", "restore", "running", "tick");
+            "board", "devices", "charges", "restore", "running", "tick", "speed", "lights");
     private static final long MAX_INTEGER = 9_007_199_254_740_991L;
     private final Path directory;
     private final int maxParts;
     private final Map<String, Room> active = new HashMap<>();
+    private final Map<String, Room> idle = new LinkedHashMap<>();
+    private final LongSupplier clock;
     private final Map<Channel, Room> sessions = new HashMap<>();
 
-    Rooms(Path directory, int maxParts) throws IOException {
-        this.directory = Files.createDirectories(directory);
+    Rooms(Path directory, int maxParts) {
+        this(directory, maxParts, System::nanoTime);
+    }
+
+    Rooms(Path directory, int maxParts, LongSupplier clock) {
+        this.clock = clock;
+        this.directory = directory;
         this.maxParts = maxParts;
     }
 
@@ -55,6 +62,13 @@ final class Rooms {
         final String id;
         final Set<Channel> peers = new HashSet<>();
         final Map<String, Channel> presses = new HashMap<>();
+        final Map<Channel, Integer> ids = new HashMap<>();
+        final Map<Channel, String> presence = new HashMap<>();
+        int nextId;
+        long emptySince;
+        double speed = 1;
+        double stepsDue;
+        Map<String, Reading> seed;
         WebCircuit circuit;
         Snapshot snapshot;
 
@@ -73,6 +87,15 @@ final class Rooms {
             JsonObject state = JSON.toJsonTree(Map.of("type", "state", "room", id, "peers", peers.size(),
                     "shared", s.shared, "board", s.board, "revision", s.revision, "running", s.running,
                     "charges", s.charges, "tick", s.tick)).getAsJsonObject();
+            state.addProperty("speed", speed);
+            Map<String, Reading> feedback = s.readings != null ? s.readings : seed;
+            if (feedback != null) {
+                JsonObject lights = new JsonObject();
+                feedback.forEach((key, reading) -> {
+                    if (reading.light() != null) lights.addProperty(key, reading.light());
+                });
+                if (!lights.isEmpty()) state.add("lights", lights);
+            }
             if (requestId != null) state.addProperty("requestId", requestId);
             return JSON.toJson(state);
         }
@@ -85,6 +108,27 @@ final class Rooms {
 
         void broadcast(String message) {
             for (Channel peer : peers) send(peer, message);
+        }
+
+        // Client-supplied metadata is confined to the cursor and selected part. The
+        // server assigns the peer id, and presence never competes for an edit revision.
+        void updatePresence(Channel client, JsonObject input) {
+            require(snapshot.shared && Set.of("type", "x", "y", "selected").containsAll(input.keySet()));
+            JsonObject event = new JsonObject();
+            event.addProperty("type", "presence");
+            event.addProperty("id", ids.get(client));
+            if (input.has("x") || input.has("y")) {
+                event.addProperty("x", fraction(input, "x"));
+                event.addProperty("y", fraction(input, "y"));
+            }
+            if (input.has("selected")) {
+                String selected = string(input, "selected");
+                require(selected.matches("[a-zA-Z0-9_-]{1,64}"));
+                event.addProperty("selected", selected);
+            }
+            String message = JSON.toJson(event);
+            if (message.equals(presence.put(client, message))) return;
+            for (Channel peer : peers) if (peer != client) send(peer, message);
         }
 
         Set<String> pressedButtons() {
@@ -105,6 +149,20 @@ final class Rooms {
             presses.keySet().retainAll(down);
             for (String id : down) presses.putIfAbsent(id, client);
         }
+    }
+
+    private static double fraction(JsonObject input, String key) {
+        require(input.has(key) && input.getAsJsonPrimitive(key).isNumber());
+        double n = input.get(key).getAsDouble();
+        require(n >= 0 && n <= 1);
+        return n;
+    }
+
+    private static double speed(JsonObject input) {
+        require(input.has("speed") && input.getAsJsonPrimitive("speed").isNumber());
+        double speed = input.get("speed").getAsDouble();
+        require(Set.of(.25, .5, 1., 2., 4.).contains(speed));
+        return speed;
     }
 
     private static void send(Channel peer, String message) {
@@ -131,21 +189,32 @@ final class Rooms {
         Room room = sessions.get(client);
         try {
             JsonObject input = parse(text);
-            require(MESSAGE_KEYS.containsAll(input.keySet()));
             String type = string(input, "type");
+            if (room != null && "presence".equals(type)) {
+                room.updatePresence(client, input);
+                return;
+            }
+            require(MESSAGE_KEYS.containsAll(input.keySet()));
+            require(!input.has("lights") || type.equals("open"));
+            require(!input.has("speed") || type.equals("open") || type.equals("speed"));
             require(!input.has("restore") || ("edit".equals(type) && !input.has("charges")));
             if (room == null) {
                 require("open".equals(type));
                 open(client, input);
                 return;
             }
+            String requestId = input.has("requestId") ? string(input, "requestId") : null;
+            require(requestId == null || requestId.matches("[a-zA-Z0-9_-]{1,64}"));
             if (integer(input, "revision", 0, MAX_INTEGER) != room.snapshot.revision) {
-                send(client, error("Another edit arrived first. Restored the latest board."));
+                // A competing broadcast may already have allowed a newer edit on this socket.
+                var rejection = new JsonObject();
+                rejection.addProperty("type", "error");
+                rejection.addProperty("message", "Another edit arrived first. Restored the latest board.");
+                if (requestId != null) rejection.addProperty("requestId", requestId);
+                send(client, JSON.toJson(rejection));
             } else if ("step".equals(type) && room.snapshot.running) {
                 send(client, error("Pause before stepping."));
             } else {
-                String requestId = input.has("requestId") ? string(input, "requestId") : null;
-                require(requestId == null || requestId.matches("[a-zA-Z0-9_-]{1,64}"));
                 change(room, type, input);
                 if ("edit".equals(type)) room.recordPresses(client);
                 room.broadcast(room.state(requestId));
@@ -155,7 +224,7 @@ final class Rooms {
         } catch (SolveFailed failure) {
             send(client, error(SOLVE_ERROR));
         } catch (IOException failure) {
-            send(client, error("Could not read or save this room."));
+            send(client, error("Could not read this room."));
         } catch (RuntimeException failure) {
             send(client, error("Invalid message, board or device parameters."));
         }
@@ -172,14 +241,29 @@ final class Rooms {
             WebCircuit circuit = new WebCircuit(input, parseCharges(input, "charges", maxParts), maxParts);
             Snapshot initial = new Snapshot(shared, 0, initialTick(input), bool(input, "running"),
                     circuit.board, circuit.devices, circuit.charges(), null, 0);
-            require(!Files.exists(file(id)));
-            save(id, initial);
+            require(!active.containsKey(id) && !idle.containsKey(id) && !Files.exists(file(id)));
             room = new Room(id, circuit, initial);
+            if (input.has("speed")) room.speed = speed(input);
+            if (input.has("lights")) {
+                // Retain the accepted local optical feedback for the next native tick.
+                var lights = input.getAsJsonObject("lights");
+                room.seed = new HashMap<>();
+                for (var item : circuit.devices) {
+                    JsonObject device = item.getAsJsonObject();
+                    String key = string(device, "id");
+                    if (device.has("optical") && lights.has(key)) {
+                        room.seed.put(key, new Reading(0, 0, null, fraction(lights, key)));
+                    }
+                }
+                require(room.seed.size() == lights.size());
+            }
             room.recordPresses(client);
         } else {
             String id = string(input, "room").toLowerCase(Locale.ROOT);
             require(id.matches("[a-f0-9]{32}"));
             room = active.get(id);
+            expireIdle();
+            if (room == null) room = idle.get(id);
             if (room == null && Files.isRegularFile(file(id))) {
                 JsonObject saved = parse(Files.readString(file(id)));
                 Snapshot snapshot = JSON.fromJson(saved, Snapshot.class);
@@ -187,32 +271,38 @@ final class Rooms {
                 room = new Room(id, circuit, snapshot);
             }
             if (room == null || room.snapshot.shared != shared) {
-                send(client, error("Room not found. Check the invite code and session type."));
+                send(client, JSON.toJson(Map.of("type", "error", "code", "expired",
+                        "message", "Room expired or unavailable. Check the invite or ask for a new link.")));
                 return;
             }
             if (!shared && !room.peers.isEmpty()) {
-                send(client, error("Private session already connected. Close its other tab first."));
+                send(client, JSON.toJson(Map.of("type", "error", "code", "busy",
+                        "message", "Private session is still connected. Retrying…")));
                 return;
             }
             // No physical hold survives a process restart.
-            if (room.peers.isEmpty() && releaseButtons(room, room.pressedButtons())) save(room.id, room.snapshot);
+            if (room.peers.isEmpty()) releaseButtons(room, room.pressedButtons());
+            idle.remove(id);
         }
         active.put(room.id, room);
         sessions.put(client, room);
         room.peers.add(client);
+        room.ids.put(client, ++room.nextId);
         room.broadcast(room.state());
         if (room.snapshot.readings != null) send(client, room.frame());
+        for (String presence : room.presence.values()) send(client, presence);
     }
 
-    private void change(Room room, String type, JsonObject input) throws IOException {
+    private void change(Room room, String type, JsonObject input) {
         if ("step".equals(type)) {
             advance(room, true);
             return;
         }
         Snapshot s = room.snapshot;
-        boolean running = bool(input, "running");
+        boolean rate = "speed".equals(type);
+        boolean running = rate ? s.running : bool(input, "running");
         boolean edit = "edit".equals(type);
-        require(edit || "run".equals(type));
+        require(edit || rate || "run".equals(type));
         boolean reset = edit && input.has("charges");
         Map<String, Double> charges = reset ? parseCharges(input, "charges", maxParts) : s.charges;
         if (input.has("restore")) {
@@ -228,7 +318,9 @@ final class Rooms {
         WebCircuit next = edit ? new WebCircuit(input, charges, maxParts) : room.circuit;
         Snapshot updated = new Snapshot(s.shared, s.revision + 1, reset ? initialTick(input) : s.tick, running,
                 next.board, next.devices, next.charges(), edit ? null : s.readings, edit ? 0 : s.ms);
-        save(room.id, updated);
+        if (rate) room.speed = speed(input);
+        if (edit) room.seed = null;
+        if (rate || reset || running != s.running) room.stepsDue = 0;
         room.circuit = next;
         room.snapshot = updated;
     }
@@ -237,17 +329,17 @@ final class Rooms {
         return input.has("tick") ? integer(input, "tick", 0, MAX_INTEGER) : 0;
     }
 
-    private void advance(Room room, boolean single) throws IOException {
+    private void advance(Room room, boolean single) {
         Snapshot s = room.snapshot;
         try {
             long started = System.nanoTime();
-            Map<String, Reading> readings = room.circuit.step(s.charges, s.readings);
+            Map<String, Reading> readings = room.circuit.step(s.charges, s.readings != null ? s.readings : room.seed);
             double ms = (System.nanoTime() - started) / 1e6;
             Snapshot updated = new Snapshot(s.shared, s.revision + (single ? 1 : 0), s.tick + 1, s.running,
                     s.board, s.devices, room.circuit.charges(), readings, ms);
-            if (single || updated.tick % 100 == 0) save(room.id, updated);
+            room.seed = null;
             room.snapshot = updated;
-        } catch (IOException | RuntimeException failure) {
+        } catch (RuntimeException failure) {
             // A native tick already mutated the live capacitor objects. Roll them back too.
             JsonObject input = new JsonObject();
             input.add("board", s.board);
@@ -258,24 +350,30 @@ final class Rooms {
     }
 
     void tick() {
+        expireIdle();
         for (Room room : active.values()) {
             if (!room.snapshot.running) continue;
             try {
-                advance(room, false);
-                room.broadcast(room.frame());
-            } catch (RuntimeException | IOException failure) {
+                // Preserve 50 ms electrical integration even when playback is faster or slower.
+                room.stepsDue += room.speed;
+                while (room.stepsDue >= 1) {
+                    room.stepsDue--;
+                    advance(room, false);
+                    room.broadcast(room.frame());
+                }
+            } catch (RuntimeException failure) {
                 Snapshot s = room.snapshot;
                 room.snapshot = new Snapshot(s.shared, s.revision + 1, s.tick, false,
                         s.board, s.devices, s.charges, s.readings, s.ms);
-                String reason = failure instanceof SolveFailed ? SOLVE_ERROR : "Simulation or checkpoint failed.";
+                String reason = failure instanceof SolveFailed ? SOLVE_ERROR : "Simulation failed.";
                 room.broadcast(error(reason + " Paused at the last complete tick."));
                 room.broadcast(room.state());
             }
         }
     }
 
-    private boolean releaseButtons(Room room, Set<String> released) {
-        if (released.isEmpty()) return false;
+    private void releaseButtons(Room room, Set<String> released) {
+        if (released.isEmpty()) return;
         Snapshot s = room.snapshot;
         JsonObject input = new JsonObject();
         JsonObject board = s.board.deepCopy();
@@ -294,7 +392,7 @@ final class Rooms {
         room.snapshot = new Snapshot(s.shared, s.revision + 1, s.tick, s.running,
                 board, devices, room.circuit.charges(), null, 0);
         room.presses.keySet().removeAll(released);
-        return true;
+        room.seed = null;
     }
 
     void leave(Channel client) {
@@ -305,31 +403,32 @@ final class Rooms {
         room.presses.forEach((id, owner) -> {
             if (owner == client) released.add(id);
         });
-        boolean changed = releaseButtons(room, released);
+        releaseButtons(room, released);
+        int id = room.ids.remove(client);
+        if (room.presence.remove(client) != null) {
+            room.broadcast(JSON.toJson(Map.of("type", "departure", "id", id)));
+        }
         if (!room.peers.isEmpty()) {
             room.broadcast(room.state());
-            if (!changed) return;
         } else {
             active.remove(room.id);
+            room.emptySince = clock.getAsLong();
+            idle.put(room.id, room);
+            expireIdle();
         }
-        try {
-            save(room.id, room.snapshot);
-        } catch (IOException failure) {
-            LOG.error("Could not save disconnected room. Previous checkpoint retained.");
+    }
+
+    private void expireIdle() {
+        long now = clock.getAsLong();
+        var rooms = idle.values().iterator();
+        while (rooms.hasNext()) {
+            Room oldest = rooms.next();
+            if (idle.size() <= MAX_IDLE_ROOMS && now - oldest.emptySince < RECONNECT_GRACE) break;
+            rooms.remove();
         }
     }
 
     private Path file(String id) {
         return directory.resolve(id + ".json");
-    }
-
-    private void save(String id, Snapshot snapshot) throws IOException {
-        Path tmp = Files.createTempFile(directory, "room-", ".tmp");
-        try {
-            Files.writeString(tmp, JSON.toJson(snapshot));
-            Files.move(tmp, file(id), ATOMIC_MOVE, REPLACE_EXISTING);
-        } finally {
-            Files.deleteIfExists(tmp);
-        }
     }
 }
