@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { invalidPlacementIndex, terminals } from './board'
 import { fibreRoute, isFibreSource, isFibreTarget, suggestedLinks } from './fibre'
 import { focalLength } from './opticalParts'
@@ -33,7 +34,7 @@ export function StandControls({ scene, p, edit, notice }: Props) {
   if (!spec) return null
   const { pan, tilt } = standAngles(p, scene)
   const { reflectivity = 0, opacity = 0, power = 2 } = p
-  const insert = spec.tube ? 'lens tube' : 'glass'
+  const insert = spec.tube ? t('lens tube', '透镜筒') : t('glass', '玻璃板')
   function slider(
     key: 'pan' | 'tilt' | 'power' | 'reflectivity' | 'opacity',
     title: string,
@@ -59,14 +60,20 @@ export function StandControls({ scene, p, edit, notice }: Props) {
   return (
     <>
       <label className="physics-choice stand-size">
-        Glass size
+        {t('Glass size', '玻璃尺寸')}
         <select
           disabled={p.loose || p.locked}
           value={spec.width}
           onChange={(e) => {
             const part = resizedStand(scene, p, +e.target.value)
             if (part) edit(part)
-            else notice('Leave room for the stand and support every terminal')
+            else
+              notice(
+                t(
+                  'Leave room for the stand and support every terminal',
+                  '请为支架留出空间，并确保每个接线柱都有支撑',
+                ),
+              )
           }}
         >
           {standWidths.map((w, i) => (
@@ -76,12 +83,15 @@ export function StandControls({ scene, p, edit, notice }: Props) {
           ))}
         </select>
       </label>
-      {spec.pan && slider('pan', 'Pan', p.pan ?? 0, 90)}
-      {spec.tilt && slider('tilt', 'Tilt', p.tilt ?? 0, 60)}
+      {spec.pan && slider('pan', t('Pan', '水平转角'), p.pan ?? 0, 90)}
+      {spec.tilt && slider('tilt', t('Tilt', '俯仰角'), p.tilt ?? 0, 60)}
       {(pan !== (p.pan ?? 0) || tilt !== (p.tilt ?? 0)) && (
         <p>
-          Driven ·{' '}
-          {[spec.pan && Math.round(pan) + '° pan', spec.tilt && Math.round(tilt) + '° tilt']
+          {t('Driven ·', '电控角度 ·')}{' '}
+          {[
+            spec.pan && t(`${Math.round(pan)}° pan`, `水平 ${Math.round(pan)}°`),
+            spec.tilt && t(`${Math.round(tilt)}° tilt`, `俯仰 ${Math.round(tilt)}°`),
+          ]
             .filter(Boolean)
             .join(' · ')}
         </p>
@@ -89,26 +99,33 @@ export function StandControls({ scene, p, edit, notice }: Props) {
       {!p.empty &&
         (spec.tube ? (
           <>
-            {slider('power', 'Lens power', power, 3)}
-            <p>{power ? `Focal length · ${focalLength(p)} px` : 'Flat glass · no focus'}</p>
+            {slider('power', t('Lens power', '透镜强度'), power, 3)}
+            <p>
+              {power
+                ? `${t('Focal length', '焦距')} · ${focalLength(p)} px`
+                : t('Flat glass · no focus', '平面玻璃 · 不聚焦')}
+            </p>
           </>
         ) : (
           <>
             <label className="physics-choice">
-              Glass tint
+              {t('Glass tint', '玻璃颜色')}
               <input
                 type="color"
                 value={p.color ?? '#ffffff'}
                 onChange={(e) => edit({ ...p, color: e.target.value }, 'color-' + p.id)}
               />
             </label>
-            {slider('reflectivity', 'Reflectivity', reflectivity, 1)}
-            {slider('opacity', 'Opacity', opacity, 1)}
-            <p>Transmission before tint · {percent((1 - reflectivity) * (1 - opacity))}</p>
+            {slider('reflectivity', t('Reflectivity', '反射率'), reflectivity, 1)}
+            {slider('opacity', t('Opacity', '不透明度'), opacity, 1)}
+            <p>
+              {t('Transmission before tint ·', '着色前透射率 ·')}{' '}
+              {percent((1 - reflectivity) * (1 - opacity))}
+            </p>
           </>
         ))}
       <button className="device-action" onClick={() => edit({ ...p, empty: !p.empty })}>
-        {p.empty ? 'Insert ' : 'Remove '}
+        {p.empty ? t('Insert ', '装入') : t('Remove ', '取下')}
         {insert}
       </button>
     </>
@@ -135,7 +152,7 @@ export function FibreControls({ scene, p, edit }: Props) {
       const options = free.filter((q) => compatible(q.model))
       return (
         <label>
-          {outgoing ? 'Fibre to' : 'Fibre from'}
+          {outgoing ? t('Fibre to', '光纤接至') : t('Fibre from', '光纤来自')}
           <select
             disabled={!options.length}
             value=""
@@ -149,10 +166,10 @@ export function FibreControls({ scene, p, edit }: Props) {
           >
             <option value="">
               {options.length
-                ? 'Fit cable and adapters…'
+                ? t('Fit cable and adapters…', '安装光纤和接头…')
                 : outgoing
-                  ? 'Add a receiver'
-                  : 'Add a light source'}
+                  ? t('Add a receiver', '添加接收器')
+                  : t('Add a light source', '添加光源')}
             </option>
             {options.map((q) => (
               <option key={q.id} value={q.id}>
@@ -178,19 +195,20 @@ export function FibreControls({ scene, p, edit }: Props) {
     <>
       <p>
         {source.id === p.id
-          ? 'Fibre to ' + (receiver ? position(receiver) : 'missing receiver')
-          : 'Fibre from ' + position(source)}
+          ? t('Fibre to ', '光纤接至 ') +
+            (receiver ? position(receiver) : t('missing receiver', '接收器缺失'))
+          : t('Fibre from ', '光纤来自 ') + position(source)}
         <br />
         {receiver?.empty
-          ? 'Insert the lens tube to reconnect'
+          ? t('Insert the lens tube to reconnect', '装入透镜筒即可重新连接')
           : route?.status === 'connected'
-            ? `Coupling · ${percent(route.efficiency)}`
+            ? `${t('Coupling', '耦合效率')} · ${percent(route.efficiency)}`
             : route?.status === 'bend'
-              ? 'Bend too tight · adjust length or aim'
-              : 'Out of reach · move closer or add links'}
+              ? t('Bend too tight · adjust length or aim', '弯曲过大 · 请调整长度或朝向')
+              : t('Out of reach · move closer or add links', '长度不足 · 请移近或增加节数')}
       </p>
       <label className="physics-choice">
-        Jacket width
+        {t('Jacket width', '护套宽度')}
         <select
           value={cable.width}
           onChange={(e) => {
@@ -206,10 +224,10 @@ export function FibreControls({ scene, p, edit }: Props) {
         </select>
       </label>
       <label>
-        {cable.links} links · {cable.links * 4} px
+        {cable.links} {t('links', '节')} · {cable.links * 4} px
         <input
           type="range"
-          aria-label="Fibre links"
+          aria-label={t('Fibre links', '光纤节数')}
           min={3}
           max={128}
           value={cable.links}
@@ -226,11 +244,11 @@ export function FibreControls({ scene, p, edit }: Props) {
               edit({ ...source, fibre: { ...cable, links: suggestedLinks(scene, source, route.target) } })
             }
           >
-            Fit length
+            {t('Fit length', '自动匹配长度')}
           </button>
         )}
         <button className="device-action" onClick={() => edit({ ...source, fibre: undefined })}>
-          Detach fibre
+          {t('Detach fibre', '拆下光纤')}
         </button>
       </div>
     </>

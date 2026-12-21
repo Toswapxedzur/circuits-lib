@@ -80,3 +80,11 @@ Use an empty temporary Vite origin with the Java service running. Run `await (aw
 - At 1360 × 850 reset time and step once. Select the photodiode for [mirror-receiver.png](mirror-receiver.png). It reads 74% and 736 mV. Step six more times to 0.35 s for [mirror-clear.png](mirror-clear.png). The beam has moved off the sensing area and both readings fall to zero.
 - Switch to Live, reset and step once. Select the mirror and expand Mechanical link for [mirror-drive.png](mirror-drive.png).
 - At 1440 × 1040 in Local, open Environment → World. Keep fields visible, set wind X to 8, enable water at 12 units and set current Z to −5. Advance to 0.15 s for [motion-fields.png](motion-fields.png).
+
+## Simplified Chinese
+
+Use the [web editor](../../web/README.md) on an empty development origin with Chrome at device scale 1.
+
+1. At 1360 × 850 with the Shanghai time zone and Automatic selected, capture [Home](zh-home.png).
+2. Create a local snap board named `中文 LED · 01`. Open the design menu, switch to 简体中文 and capture the [running editor](zh-menu.png).
+3. At 390 × 844 open 元件 and select 仪器. Capture the [seven instruments](zh-parts.png). Search separately for 示波器 and Oscillo and confirm both show just the oscilloscope.

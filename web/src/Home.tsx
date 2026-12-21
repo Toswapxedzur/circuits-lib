@@ -1,3 +1,6 @@
+import { message as localizeMessage } from './messages'
+import { LanguageSetting } from './LanguageSetting'
+import { t, language, localizedCopyLabel } from './i18n'
 import { useEffect, useState, useRef, type ReactNode } from 'react'
 import {
   Box,
@@ -47,13 +50,22 @@ const areas = {
   Trash: Trash2,
   Community: Globe,
 }
-const title = (e: Entry) => working(e.project).board.title + (e.project.copyLabel ?? '')
-function relative(t: number) {
-  const d = Math.max(0, Date.now() - t)
-  if (d < 60000) return 'Just now'
-  if (d < 3600000) return Math.floor(d / 60000) + ' min ago'
-  if (d < 86400000) return Math.floor(d / 3600000) + ' hr ago'
-  return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+const title = (e: Entry) => working(e.project).board.title + localizedCopyLabel(e.project.copyLabel)
+const areaNames: Record<Area, string> = {
+  'My designs': '我的设计',
+  Favorites: '收藏夹',
+  'On this device': '本机',
+  Cloud: '云端',
+  Trash: '回收站',
+  Community: '社区',
+}
+const areaName = (area: Area) => t(area, areaNames[area])
+function relative(time: number) {
+  const d = Math.max(0, Date.now() - time)
+  if (d < 60000) return t('Just now', '刚刚')
+  if (d < 3600000) return Math.floor(d / 60000) + t(' min ago', ' 分钟前')
+  if (d < 86400000) return Math.floor(d / 3600000) + t(' hr ago', ' 小时前')
+  return new Date(time).toLocaleDateString(language(), { month: 'short', day: 'numeric', year: 'numeric' })
 }
 export function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -75,7 +87,7 @@ export function Modal({ title, close, children }: { title: string; close: () => 
       <div>
         <header>
           <h2>{title}</h2>
-          <Button label="Close" onClick={close}>
+          <Button label={t('Close', '关闭')} onClick={close}>
             <X />
           </Button>
         </header>
@@ -128,7 +140,7 @@ export function Home({
     try {
       await reconnect()
     } catch (e) {
-      notice(String(e))
+      notice(localizeMessage(e instanceof Error ? e.message : String(e)))
     } finally {
       await reload()
       sync(false)
@@ -142,7 +154,7 @@ export function Home({
         .then((r) => {
           if (alive) list(r)
         })
-        .catch((e) => notice(String(e)))
+        .catch((e) => notice(localizeMessage(e instanceof Error ? e.message : String(e))))
     void update()
     window.addEventListener('focus', update)
     return () => {
@@ -156,10 +168,10 @@ export function Home({
       sync(true)
       synchronized(() => store.sync(user))
         .then((n) => {
-          if (n && live) notice('Offline edits kept in a separate copy.')
+          if (n && live) notice(t('Offline edits kept in a separate copy.', '离线修改已保存为单独的副本。'))
         })
         .catch((e) => {
-          if (live) notice(String(e))
+          if (live) notice(localizeMessage(e instanceof Error ? e.message : String(e)))
         })
         .finally(() => {
           if (live) {
@@ -193,7 +205,7 @@ export function Home({
       .catch((e) => {
         const message = e instanceof Error ? e.message : String(e)
         if (dialog) fail(message)
-        else notice(message)
+        else notice(localizeMessage(message))
       })
       .finally(() => pending(false))
   }
@@ -211,7 +223,7 @@ export function Home({
     const record = await store.insert(entry(p, cloud ? user : null))
     if (cloud && online)
       void synchronized(() => store.upload(record)).catch(() =>
-        notice('Waiting to sync. Your changes are saved on this device.'),
+        notice(t('Waiting to sync. Your changes are saved on this device.', '等待同步。修改已保存在本机。')),
       )
     close()
     open(record)
@@ -221,7 +233,9 @@ export function Home({
       await synchronized(async () => {
         const updated = await store.write(e, { ...e.project, ...changes })
         if (updated.owner && online)
-          await store.upload(updated).catch((e) => notice('Saved offline. ' + e.message))
+          await store
+            .upload(updated)
+            .catch((e) => notice(t('Saved offline. ', '已离线保存。') + localizeMessage(e.message)))
       })
       await reload()
       close()
@@ -233,7 +247,7 @@ export function Home({
         .map((i) => i.project.folder)
         .filter(Boolean),
     ),
-  ].sort()
+  ].sort((a, b) => a.localeCompare(b, language()))
   const visible = items
     ?.filter((e) => {
       const p = e.project
@@ -250,7 +264,7 @@ export function Home({
     })
     .sort((a, b) =>
       sort === 'Name'
-        ? title(a).localeCompare(title(b))
+        ? title(a).localeCompare(title(b), language())
         : sort === 'Branches'
           ? b.project.branches.length - a.project.branches.length
           : b.project.saved - a.project.saved,
@@ -275,11 +289,11 @@ export function Home({
                 onClick={() => nav(a)}
               >
                 <Icon />
-                {a}
+                {areaName(a)}
               </button>
             )
           })}
-          {!!folders.length && <h3>Folders</h3>}
+          {!!folders.length && <h3>{t('Folders', '文件夹')}</h3>}
           {folders.map((f) => (
             <button
               key={f}
@@ -291,29 +305,30 @@ export function Home({
             </button>
           ))}
         </nav>
+        <LanguageSetting />
         <div className="account">
           {user ? (
             <>
               <UserRound />
               <strong>{user}</strong>
-              <Button label="Sign out" onClick={() => account('logout')}>
+              <Button label={t('Sign out', '退出登录')} onClick={() => account('logout')}>
                 <LogOut />
               </Button>
             </>
           ) : (
             <button onClick={login}>
               <LogIn />
-              Sign in
+              {t('Sign in', '登录')}
             </button>
           )}
         </div>
       </aside>
       <section className="shelf">
         <div className="shelfTop">
-          <h1>{folder || area}</h1>
+          <h1>{folder || areaName(area)}</h1>
           <div className="actions">
             <Button
-              label={online ? 'Refresh library' : 'Reconnect'}
+              label={online ? t('Refresh library', '刷新设计库') : t('Reconnect', '重新连接')}
               disabled={syncing}
               onClick={() =>
                 void refresh().then(() => {
@@ -327,12 +342,12 @@ export function Home({
             >
               {online ? <RefreshCw className={syncing ? 'spinning' : ''} /> : <CloudOff />}
             </Button>
-            <label className="button" title="Import design">
+            <label className="button" title={t('Import design', '导入设计')}>
               <FileUp />
-              <span>Import</span>
+              <span>{t('Import', '导入')}</span>
               <input
                 type="file"
-                aria-label="Import design"
+                aria-label={t('Import design', '导入设计')}
                 accept=".json,application/json"
                 onChange={(e) => {
                   const f = e.target.files?.[0]
@@ -343,7 +358,7 @@ export function Home({
             </label>
             <button className="primary" onClick={() => show('new')}>
               <Plus />
-              New design
+              {t('New design', '新建设计')}
             </button>
           </div>
         </div>
@@ -356,19 +371,23 @@ export function Home({
                 <Search />
                 <input
                   type="search"
-                  aria-label="Search designs"
-                  placeholder="Search designs or branches"
+                  aria-label={t('Search designs', '搜索设计')}
+                  placeholder={t('Search designs or branches', '搜索设计或分支')}
                   value={q}
                   onChange={(e) => search(e.target.value)}
                 />
               </label>
-              <select aria-label="Sort designs" value={sort} onChange={(e) => order(e.target.value)}>
-                {['Recent', 'Name', 'Branches'].map((v) => (
-                  <option key={v}>{v}</option>
-                ))}
+              <select
+                aria-label={t('Sort designs', '设计排序')}
+                value={sort}
+                onChange={(e) => order(e.target.value)}
+              >
+                <option value="Recent">{t('Recent', '最近修改')}</option>
+                <option value="Name">{t('Name', '名称')}</option>
+                <option value="Branches">{t('Branches', '分支数')}</option>
               </select>
               <Button
-                label={compact ? 'Grid view' : 'List view'}
+                label={compact ? t('Grid view', '网格视图') : t('List view', '列表视图')}
                 onClick={() => {
                   layout(!compact)
                   localStorage.setItem('circuitslib:compact', compact ? '0' : '1')
@@ -392,7 +411,7 @@ export function Home({
                     <article key={k} className="design">
                       <button
                         className="cover"
-                        aria-label={'Open ' + title(e)}
+                        aria-label={t('Open ', '打开 ') + title(e)}
                         onPointerEnter={() => hover(k)}
                         onPointerLeave={() => hover('')}
                         onClick={() => (p.trashed ? showMenu() : open(e))}
@@ -400,7 +419,13 @@ export function Home({
                         <Thumbnail world={w} live={live === k && !dialog} />
                         <i
                           className="storage"
-                          title={!e.owner ? 'On this device' : e.dirty ? 'Waiting to sync' : 'Cloud'}
+                          title={
+                            !e.owner
+                              ? areaName('On this device')
+                              : e.dirty
+                                ? t('Waiting to sync', '等待同步')
+                                : areaName('Cloud')
+                          }
                         >
                           <Storage />
                         </i>
@@ -410,20 +435,24 @@ export function Home({
                           <strong>{title(e)}</strong>
                           <small>
                             {!p.trashed && e === recent && area === 'My designs' && !folder
-                              ? 'Continue · '
+                              ? t('Continue · ', '继续 · ')
                               : ''}
                             {relative(p.saved)}
                           </small>
                         </button>
                         <div className="quick">
                           <Button
-                            label={p.favorite ? 'Unfavorite' : 'Favorite'}
+                            label={p.favorite ? t('Unfavorite', '取消收藏') : t('Favorite', '收藏')}
                             className="star"
                             onClick={() => edit(e, { favorite: !p.favorite })}
                           >
                             <Star fill={p.favorite ? '#f5bd53' : 'none'} />
                           </Button>
-                          <Button label={'Options for ' + title(e)} className="more" onClick={showMenu}>
+                          <Button
+                            label={t('Options for ', '更多选项 · ') + title(e)}
+                            className="more"
+                            onClick={showMenu}
+                          >
                             <Ellipsis />
                           </Button>
                         </div>
@@ -432,8 +461,8 @@ export function Home({
                         className="branchLine"
                         title={
                           p.branches.length === 1
-                            ? '1 branch · History'
-                            : p.branches.length + ' branches · History'
+                            ? t('1 branch · History', '1 个分支 · 历史记录')
+                            : p.branches.length + t(' branches · History', ' 个分支 · 历史记录')
                         }
                         onClick={() => (p.trashed ? showMenu() : open(e, true))}
                       >
@@ -444,7 +473,7 @@ export function Home({
                       <small className="details">
                         <span>{p.folder}</span>
                         <span>
-                          {w.board.parts.length} {w.board.parts.length === 1 ? 'part' : 'parts'}
+                          {w.board.parts.length} {t(w.board.parts.length === 1 ? 'part' : 'parts', '个元件')}
                         </span>
                       </small>
                     </article>
@@ -456,23 +485,23 @@ export function Home({
                 {area === 'Cloud' && !user ? (
                   <>
                     <Cloud />
-                    <h2>Access your cloud designs</h2>
+                    <h2>{t('Access your cloud designs', '登录后查看云端设计')}</h2>
                     <button className="primary" onClick={login}>
-                      Sign in
+                      {t('Sign in', '登录')}
                     </button>
                   </>
                 ) : !items ? (
-                  <p>Opening library…</p>
+                  <p>{t('Opening library…', '正在打开设计库…')}</p>
                 ) : q ? (
                   <>
                     <Search />
-                    <h2>No matching designs</h2>
-                    <button onClick={() => search('')}>Clear search</button>
+                    <h2>{t('No matching designs', '没有匹配的设计')}</h2>
+                    <button onClick={() => search('')}>{t('Clear search', '清空搜索')}</button>
                   </>
                 ) : area === 'My designs' && !folder ? (
                   <>
                     <img src="/circuit.svg" alt="" />
-                    <h2>Start a design</h2>
+                    <h2>{t('Start a design', '开始设计')}</h2>
                     <div className="row">
                       {(['3d', '2d'] as const).map((m) => (
                         <button
@@ -485,12 +514,12 @@ export function Home({
                           {m === '3d' ? (
                             <>
                               <Box />
-                              Snap board
+                              {t('Snap board', '拼装板')}
                             </>
                           ) : (
                             <>
                               <Workflow />
-                              Schematic
+                              {t('Schematic', '原理图')}
                             </>
                           )}
                         </button>
@@ -500,7 +529,11 @@ export function Home({
                 ) : (
                   <>
                     <Folder />
-                    <h2>{area === 'Trash' ? 'Trash is empty' : 'No designs here yet'}</h2>
+                    <h2>
+                      {area === 'Trash'
+                        ? t('Trash is empty', '回收站为空')
+                        : t('No designs here yet', '这里还没有设计')}
+                    </h2>
                   </>
                 )}
               </div>
@@ -509,7 +542,7 @@ export function Home({
         )}
       </section>
       {dialog === 'new' && (
-        <Modal title="New design" close={close}>
+        <Modal title={t('New design', '新建设计')} close={close}>
           <form
             onSubmit={(e) => {
               e.preventDefault()
@@ -531,8 +564,8 @@ export function Home({
               name="title"
               maxLength={256}
               required
-              aria-label="Design name"
-              defaultValue="Untitled"
+              aria-label={t('Design name', '设计名称')}
+              defaultValue={t('Untitled', '未命名')}
               autoFocus
               onFocus={(e) => e.target.select()}
             />
@@ -542,12 +575,12 @@ export function Home({
                   {m === '3d' ? (
                     <>
                       <Box />
-                      Snap board
+                      {t('Snap board', '拼装板')}
                     </>
                   ) : (
                     <>
                       <Workflow />
-                      Schematic
+                      {t('Schematic', '原理图')}
                     </>
                   )}
                 </button>
@@ -557,28 +590,28 @@ export function Home({
               <div className="row">
                 {['cols', 'rows'].map((k, i) => (
                   <label key={k}>
-                    {i ? 'Rows' : 'Columns'}
+                    {i ? t('Rows', '行数') : t('Columns', '列数')}
                     <input type="number" name={k} required min={1} max={4096} defaultValue={i ? 8 : 12} />
                   </label>
                 ))}
               </div>
             )}
             <label>
-              Storage
+              {t('Storage', '保存位置')}
               <select name="storage" defaultValue={user && area === 'Cloud' ? 'cloud' : 'local'}>
-                <option value="local">On this device</option>
-                {user && <option value="cloud">Cloud</option>}
+                <option value="local">{t('On this device', '本机')}</option>
+                {user && <option value="cloud">{t('Cloud', '云端')}</option>}
               </select>
             </label>
             <button className="primary" disabled={busy}>
-              Create design
+              {t('Create design', '创建设计')}
             </button>
           </form>
-          {error && <p role="alert">{error}</p>}
+          {error && <p role="alert">{localizeMessage(error)}</p>}
         </Modal>
       )}
       {dialog === 'account' && (
-        <Modal title={register ? 'Create account' : 'Sign in'} close={close}>
+        <Modal title={register ? t('Create account', '注册账号') : t('Sign in', '登录')} close={close}>
           <form
             onSubmit={(e) => {
               e.preventDefault()
@@ -586,7 +619,7 @@ export function Home({
             }}
           >
             <label>
-              Username
+              {t('Username', '用户名')}
               <input
                 autoFocus
                 required
@@ -597,7 +630,7 @@ export function Home({
               />
             </label>
             <label>
-              Password
+              {t('Password', '密码')}
               <input
                 type="password"
                 name="password"
@@ -608,10 +641,10 @@ export function Home({
               />
             </label>
             <button className="primary" disabled={busy}>
-              {register ? 'Create account' : 'Sign in'}
+              {register ? t('Create account', '注册账号') : t('Sign in', '登录')}
             </button>
           </form>
-          {error && <p role="alert">{error}</p>}
+          {error && <p role="alert">{localizeMessage(error)}</p>}
           <button
             className="alt"
             onClick={() => {
@@ -619,7 +652,9 @@ export function Home({
               fail('')
             }}
           >
-            {register ? 'Already registered? Sign in' : 'Create an account'}
+            {register
+              ? t('Already registered? Sign in', '已有账号？登录')
+              : t('Create an account', '注册新账号')}
           </button>
         </Modal>
       )}
@@ -629,22 +664,22 @@ export function Home({
             <>
               <button onClick={() => edit(chosen, { trashed: 0 })}>
                 <Undo2 />
-                Restore
+                {t('Restore', '还原')}
               </button>
               <button className="danger" onClick={() => show('delete')}>
                 <Trash2 />
-                Delete permanently
+                {t('Delete permanently', '永久删除')}
               </button>
             </>
           ) : (
             <>
               <button onClick={() => open(chosen, true)}>
                 <GitBranch />
-                Branches & history
+                {t('Branches & history', '分支与历史')}
               </button>
               <button onClick={() => show('folder')}>
                 <FolderInput />
-                Move to folder
+                {t('Move to folder', '移至文件夹')}
               </button>
               <button
                 onClick={() =>
@@ -657,11 +692,11 @@ export function Home({
                 }
               >
                 <Copy />
-                Duplicate on device
+                {t('Duplicate on device', '在本机创建副本')}
               </button>
               <button onClick={() => backup(selected)}>
                 <Download />
-                Export with history
+                {t('Export with history', '导出设计与历史记录')}
               </button>
               <button
                 disabled={busy}
@@ -678,32 +713,32 @@ export function Home({
                 {chosen.owner ? (
                   <>
                     <HardDrive />
-                    Move to this device
+                    {t('Move to this device', '移至本机')}
                   </>
                 ) : (
                   <>
                     <Cloud />
-                    Move to cloud
+                    {t('Move to cloud', '移至云端')}
                   </>
                 )}
               </button>
               {chosen.owner && (
                 <button onClick={() => show('share')}>
                   <Share2 />
-                  Share or publish
+                  {t('Share or publish', '分享或发布')}
                 </button>
               )}
               <button onClick={() => edit(chosen, { trashed: Date.now() })}>
                 <Trash2 />
-                Move to trash
+                {t('Move to trash', '移至回收站')}
               </button>
             </>
           )}
-          {error && <p role="alert">{error}</p>}
+          {error && <p role="alert">{localizeMessage(error)}</p>}
         </Modal>
       )}
       {dialog === 'folder' && chosen && (
-        <Modal title="Move to folder" close={close}>
+        <Modal title={t('Move to folder', '移至文件夹')} close={close}>
           <form
             onSubmit={(e) => {
               e.preventDefault()
@@ -716,8 +751,8 @@ export function Home({
               name="folder"
               maxLength={80}
               defaultValue={chosen.project.folder}
-              aria-label="Folder name"
-              placeholder="Leave blank for My designs"
+              aria-label={t('Folder name', '文件夹名称')}
+              placeholder={t('Leave blank for My designs', '留空则移至“我的设计”')}
             />
             <datalist id="folders">
               {folders.map((f) => (
@@ -726,17 +761,19 @@ export function Home({
             </datalist>
             <button className="primary">
               <Check />
-              Move
+              {t('Move', '移动')}
             </button>
           </form>
-          {error && <p role="alert">{error}</p>}
+          {error && <p role="alert">{localizeMessage(error)}</p>}
         </Modal>
       )}
       {dialog === 'delete' && chosen && (
-        <Modal title="Delete permanently?" close={close}>
+        <Modal title={t('Delete permanently?', '确定永久删除？')} close={close}>
           <p>
-            This deletes all branches and commits for {title(chosen)}. Published snapshots are managed
-            separately.
+            {t(
+              `This deletes all branches and commits for ${title(chosen)}. Published snapshots are managed separately.`,
+              `此操作将删除“${title(chosen)}”的全部分支和提交记录。已发布的快照需单独管理。`,
+            )}
           </p>
           <button
             className="danger"
@@ -749,9 +786,9 @@ export function Home({
               })
             }
           >
-            Delete permanently
+            {t('Delete permanently', '永久删除')}
           </button>
-          {error && <p role="alert">{error}</p>}
+          {error && <p role="alert">{localizeMessage(error)}</p>}
         </Modal>
       )}
       {dialog === 'share' && chosen && user && (
@@ -765,22 +802,29 @@ export function Home({
         />
       )}
       {dialog === 'join' && (
-        <Modal title="Join a live session" close={close}>
-          <p>Anyone in this room can edit and run the design.</p>
+        <Modal title={t('Join a live session', '加入协作房间')} close={close}>
+          <p>
+            {t(
+              'Anyone in this room can edit and run the design.',
+              '房间内的所有人都可以编辑设计和运行仿真。',
+            )}
+          </p>
           <button
             className="primary"
             onClick={() => {
               close()
               open(
                 entry(
-                  createProject(world({ title: 'Live session', mode: '3d', cols: 12, rows: 8, parts: [] })),
+                  createProject(
+                    world({ title: t('Live session', '实时协作'), mode: '3d', cols: 12, rows: 8, parts: [] }),
+                  ),
                 ),
                 false,
                 joinCode,
               )
             }}
           >
-            Join
+            {t('Join', '加入')}
           </button>
         </Modal>
       )}

@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Volume2, VolumeX } from 'lucide-react'
 import { actuated } from './partState'
@@ -61,7 +62,7 @@ function BellControl({ ids, runtime }: { ids: string[]; runtime?: PhysicalState 
 
   return (
     <Button
-      label={failed ? 'Bell sound unavailable' : 'Bell sound'}
+      label={failed ? t('Bell sound unavailable', '无法播放电铃声') : t('Bell sound', '电铃声')}
       disabled={failed}
       aria-pressed={!!audio}
       onClick={toggle}

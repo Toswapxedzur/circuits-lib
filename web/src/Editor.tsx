@@ -30,6 +30,8 @@ import { viewport, type SceneProps, type View } from './viewport'
 import { Button, label, Panel } from './ui'
 import { Library } from './Library'
 import { Simulation, modes } from './Simulation'
+import { localizedCopyLabel, t } from './i18n'
+import { message as localizeMessage } from './messages'
 import { Inspector } from './Inspector'
 import { Fan, Drawer } from './Parts'
 import FlatEditor, { rotateFlat } from './flat'
@@ -71,9 +73,9 @@ export function Editor({
   const [keys, bind] = useState(readKeys)
   const storage = doc.copy.record.owner
     ? doc.copy.record.dirty
-      ? 'Waiting to sync'
-      : 'Cloud'
-    : 'On this device'
+      ? t('Waiting to sync', '等待同步')
+      : t('Cloud', '云端')
+    : t('On this device', '本机')
   const project = doc.project
   const s = useSyncExternalStore(session.subscribe, session.get)
   const b = s.board,
@@ -90,7 +92,7 @@ export function Editor({
   const [flying, fly] = useState(false)
   const [message, say] = useState('')
   const [renderer, setRenderer] = useState<Renderer>()
-  const [failure, fail] = useState('')
+  const [failure, fail] = useState(false)
   const canvas = useRef<HTMLCanvasElement>(null)
   const controls = useRef<ReturnType<typeof viewport> | undefined>(undefined)
   const timeout = useRef(0)
@@ -125,15 +127,17 @@ export function Editor({
       return
     }
     if (!p) return
-    if (p.loose) return notice('Return the part to its mount before rotating it')
-    if (p.locked) return notice('Unlock the part to rotate it')
+    if (p.loose)
+      return notice(t('Return the part to its mount before rotating it', '请先将元件装回原位再旋转'))
+    if (p.locked) return notice(t('Unlock the part to rotate it', '请先解锁元件再旋转'))
     const next = flat ? rotateFlat(b, p.id) : rotateSnap(b, p)
-    if (next === b) return notice('Rotation blocked by a connection or support')
+    if (next === b)
+      return notice(t('Rotation blocked by a connection or support', '元件受连接或支撑限制，无法旋转'))
     session.change(next)
   }
   function remove() {
     if (!p) return
-    if (p.locked) return notice('Unlock the part to delete it')
+    if (p.locked) return notice(t('Unlock the part to delete it', '请先解锁元件再删除'))
     const next = {
       ...b,
       parts: b.parts
@@ -141,7 +145,8 @@ export function Editor({
         .map((q) => (q.fibre?.target === p.id ? { ...q, fibre: undefined } : q))
         .map((q) => (q.driver === p.id ? { ...q, driver: undefined } : q)),
     }
-    if (!flat && invalidPlacementIndex(next) >= 0) return notice('Remove the part above first')
+    if (!flat && invalidPlacementIndex(next) >= 0)
+      return notice(t('Remove the part above first', '请先移除上方的元件'))
     session.change(next)
     select(null)
   }
@@ -202,7 +207,7 @@ export function Editor({
         controls.current = viewport(canvas.current!, r, () => current.current)
         setRenderer(r)
       })
-      .catch(() => fail('3D needs WebGL 2 and the board assets. You can still open a schematic from Home.'))
+      .catch(() => fail(true))
     return () => {
       disposed = true
       controls.current?.dispose()
@@ -226,6 +231,7 @@ export function Editor({
   }, [b.title])
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      if (e.isComposing || e.keyCode === 229) return
       if (document.querySelector('dialog[open]')) return
       if (e.key === 'Escape') {
         if (present) {
@@ -285,9 +291,18 @@ export function Editor({
   }
   const offline = s.connection !== 'connected'
   const error =
-    s.error ||
-    (!flat && failure) ||
-    (s.storageError && 'Browser storage full or unavailable. Export to keep this world.')
+    (s.error && localizeMessage(s.error)) ||
+    (!flat &&
+      failure &&
+      t(
+        '3D needs WebGL 2 and the board assets. You can still open a schematic from Home.',
+        '3D 模式需要 WebGL 2 和拼装板资源。你仍可在主页打开原理图。',
+      )) ||
+    (s.storageError &&
+      t(
+        'Browser storage full or unavailable. Export to keep this world.',
+        '浏览器存储已满或不可用。请导出设计以保留更改。',
+      ))
   return (
     <main
       data-theme="dark"
@@ -304,7 +319,12 @@ export function Editor({
         session.presence({ x: e.clientX / innerWidth, y: e.clientY / innerHeight }, selected)
       }
     >
-      <canvas ref={canvas} hidden={flat} className={tool ? 'placing' : ''} aria-label="3D snap board" />
+      <canvas
+        ref={canvas}
+        hidden={flat}
+        className={tool ? 'placing' : ''}
+        aria-label={t('3D snap board', '3D 拼装板')}
+      />
       {flat && <FlatEditor key={s.id} {...editor} />}
       {flying && <Crosshair className="aim" />}
       {s.collaborators.map((other) => {
@@ -323,7 +343,11 @@ export function Editor({
         )
       })}
       {present && (
-        <Button label="Exit presentation" className="float top end surface" onClick={() => presenting(false)}>
+        <Button
+          label={t('Exit presentation', '退出演示')}
+          className="float top end surface"
+          onClick={() => presenting(false)}
+        >
           <X />
         </Button>
       )}
@@ -341,25 +365,25 @@ export function Editor({
         )}
         <div className="float top start">
           <div className="surface bar identity">
-            <Button label="Home" onClick={home}>
+            <Button label={t('Home', '主页')} onClick={home}>
               <img src="/circuit.svg" alt="CircuitsLib" />
             </Button>
             {!item && (
               <>
                 <Button
-                  label="Design menu"
+                  label={t('Design menu', '设计菜单')}
                   className="designMenu"
                   aria-expanded={menu === 'worlds'}
                   onClick={() => toggle('worlds')}
                 >
                   <strong>
                     {b.title}
-                    {project.copyLabel}
+                    {localizedCopyLabel(project.copyLabel)}
                   </strong>
                   <ChevronDown />
                 </Button>
                 <Button
-                  label="Branches & history"
+                  label={t('Branches & history', '分支与历史')}
                   className="branchButton"
                   aria-expanded={menu === 'history'}
                   onClick={() => toggle('history')}
@@ -371,10 +395,14 @@ export function Editor({
             )}
             {mayEdit && (
               <>
-                <Button label="Undo (⌘Z)" disabled={!s.undo} onClick={() => session.undo()}>
+                <Button label={t('Undo (⌘Z)', '撤销 (⌘Z)')} disabled={!s.undo} onClick={() => session.undo()}>
                   <Undo2 />
                 </Button>
-                <Button label="Redo (⇧⌘Z)" disabled={!s.redo} onClick={() => session.undo(true)}>
+                <Button
+                  label={t('Redo (⇧⌘Z)', '重做 (⇧⌘Z)')}
+                  disabled={!s.redo}
+                  onClick={() => session.undo(true)}
+                >
                   <Redo2 />
                 </Button>
               </>
@@ -385,30 +413,38 @@ export function Editor({
           <Button
             className={s.running ? 'playing' : 'primary'}
             disabled={offline}
-            label={s.running ? 'Pause' : 'Run'}
+            label={s.running ? t('Pause', '暂停') : t('Run', '运行')}
             onClick={session.run}
           >
             {s.running ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
           </Button>
-          <Button label="Step 50 ms" disabled={s.running || offline} onClick={session.step}>
+          <Button
+            label={t('Step 50 ms', '单步运行 50 ms')}
+            disabled={s.running || offline}
+            onClick={session.step}
+          >
             <SkipForward />
           </Button>
-          <Button label="Reset time, charge and motion" disabled={offline} onClick={session.reset}>
+          <Button
+            label={t('Reset time, charge and motion', '重置时间、电荷和运动状态')}
+            disabled={offline}
+            onClick={session.reset}
+          >
             <RotateCcw />
           </Button>
-          <output title="Simulated time">
+          <output title={t('Simulated time', '仿真时间')}>
             {offline
               ? s.connection === 'loading'
-                ? 'Connecting'
-                : 'Offline'
+                ? t('Connecting', '连接中')
+                : t('Offline', '已离线')
               : s.running && !s.tick
-                ? 'Starting…'
+                ? t('Starting…', '启动中…')
                 : (s.tick * 0.05).toFixed(2) + ' s'}
           </output>
         </div>
         <div className="float top end">
           <Button
-            label="Instruments"
+            label={t(t('Instruments', '仪器'), '仪器')}
             className="surface"
             aria-expanded={menu === 'instruments'}
             onClick={() => toggle('instruments')}
@@ -417,7 +453,7 @@ export function Editor({
           </Button>
           {!item && (
             <Button
-              label="Simulation"
+              label={t('Simulation', '仿真')}
               className="surface mode"
               aria-expanded={menu === 'simulation'}
               onClick={() => toggle('simulation')}
@@ -430,7 +466,7 @@ export function Editor({
               <ChevronDown />
             </Button>
           )}
-          <Button className="surface help" label="Help" onClick={() => toggle('help')}>
+          <Button className="surface help" label={t('Help', '帮助')} onClick={() => toggle('help')}>
             <CircleHelp />
           </Button>
         </div>
@@ -438,24 +474,25 @@ export function Editor({
           <div className="float bottom start">
             <Button
               className="surface parts"
-              label={`Parts (${keys.parts.toUpperCase()})`}
+              label={`${t('Parts', '元件')} (${keys.parts.toUpperCase()})`}
               aria-expanded={menu === 'parts'}
               onClick={() => toggle('parts')}
             >
               <Grid2X2 />
-              Parts<kbd>{keys.parts.toUpperCase()}</kbd>
+              {t('Parts', '元件')}
+              <kbd>{keys.parts.toUpperCase()}</kbd>
             </Button>
             {!!tool && (
               <div className="surface bar placing-tools">
-                <Button label="Cursor (Esc)" onClick={() => choose(0)}>
+                <Button label={t('Cursor (Esc)', '光标 (Esc)')} onClick={() => choose(0)}>
                   <MousePointer2 />
                 </Button>
-                <Button label={`Rotate (${keys.rotate.toUpperCase()})`} onClick={rotate}>
+                <Button label={`${t('Rotate', '旋转')} (${keys.rotate.toUpperCase()})`} onClick={rotate}>
                   <RotateCw />
                 </Button>
                 {pinCount > 1 && (
-                  <Button label="Change terminal (])" onClick={() => cycle(1)}>
-                    Pin {terminal + 1}
+                  <Button label={t('Change terminal (])', '切换引脚 (])')} onClick={() => cycle(1)}>
+                    {t('Pin', '引脚')} {terminal + 1}
                   </Button>
                 )}
               </div>
@@ -466,7 +503,7 @@ export function Editor({
         <div className={'float bottom end surface bar views' + (flat ? ' flat' : '')}>
           {!item && (
             <Button
-              label="Environment"
+              label={t('Environment', '环境')}
               aria-expanded={menu === 'environment'}
               onClick={() => toggle('environment')}
             >
@@ -475,19 +512,23 @@ export function Editor({
           )}
           {!flat && (
             <>
-              <Button label="Zoom out" onClick={() => view('farther')}>
+              <Button label={t('Zoom out', '缩小')} onClick={() => view('farther')}>
                 <Minus />
               </Button>
-              <Button label="Zoom in" onClick={() => view('closer')}>
+              <Button label={t('Zoom in', '放大')} onClick={() => view('closer')}>
                 <Plus />
               </Button>
             </>
           )}
-          <Button label={`Fit (${keys.fit.toUpperCase()})`} onClick={() => view('fit')}>
+          <Button label={`${t('Fit', '适应窗口')} (${keys.fit.toUpperCase()})`} onClick={() => view('fit')}>
             <Maximize />
           </Button>
           {!flat && (
-            <Button label="View settings" aria-expanded={menu === 'view'} onClick={() => toggle('view')}>
+            <Button
+              label={t('View settings', '视图设置')}
+              aria-expanded={menu === 'view'}
+              onClick={() => toggle('view')}
+            >
               <Box />
             </Button>
           )}
@@ -543,7 +584,7 @@ export function Editor({
           />
         )}
         {menu === 'view' && (
-          <Panel title="View" side="view" close={close}>
+          <Panel title={t('View', '视图')} side="view" close={close}>
             <button
               className="entry"
               onClick={() => {
@@ -552,7 +593,7 @@ export function Editor({
               }}
             >
               <Layers />
-              Top view
+              {t('Top view', '俯视图')}
             </button>
             <button
               className="entry"
@@ -562,11 +603,11 @@ export function Editor({
               }}
             >
               <Box />
-              Perspective
+              {t('Perspective', '透视图')}
             </button>
             <button className="entry" onClick={() => shade(!shadows)} aria-pressed={shadows}>
               <Aperture />
-              Shadows {shadows ? 'on' : 'off'}
+              {shadows ? t('Shadows on', '阴影已开启') : t('Shadows off', '阴影已关闭')}
             </button>
             {!item && (
               <button
@@ -577,7 +618,7 @@ export function Editor({
                 }}
               >
                 <Sun />
-                Rotate sunlight
+                {t('Rotate sunlight', '旋转光照方向')}
               </button>
             )}
             {canvas.current?.requestPointerLock && (
@@ -588,40 +629,54 @@ export function Editor({
                   try {
                     await canvas.current!.requestPointerLock()
                   } catch {
-                    notice('Mouse capture unavailable')
+                    notice(t('Mouse capture unavailable', '无法锁定鼠标指针'))
                   }
                 }}
               >
                 <Focus />
-                Fly with WASD
+                {t('Fly with WASD', '用 WASD 飞行')}
               </button>
             )}
           </Panel>
         )}
         {menu === 'help' && (
-          <Panel title="Controls" side="right" close={close}>
+          <Panel title={t('Controls', '操作说明')} side="right" close={close}>
             <p>
               {flat
-                ? 'Drag a terminal to wire it. Select a part to set its motion or a wire to set rigidity. Click to start and finish wires. Shift draws a diagonal. Alt-drag to detach.'
-                : 'Drag empty space to orbit. Shift-drag to pan. Scroll or pinch to zoom. Fly with WASD and use Space or Shift to change height.'}
+                ? t(
+                    'Drag a terminal to wire it. Select a part to set its motion or a wire to set rigidity. Click to start and finish wires. Shift draws a diagonal. Alt-drag to detach.',
+                    '拖动引脚即可接线，也可依次点击导线的起点和终点。按住 Shift 画斜线，按住 Alt 拖动可断开连接。选中元件可设置运动方式，选中导线可设置刚性。',
+                  )
+                : t(
+                    'Drag empty space to orbit. Shift-drag to pan. Scroll or pinch to zoom. Fly with WASD and use Space or Shift to change height.',
+                    '拖动空白处旋转视角，按住 Shift 拖动可平移。滚动滚轮或双指捏合可缩放。在飞行模式下，用 WASD 移动，按空格或 Shift 调整高度。',
+                  )}
             </p>
             <p>
-              Click a part to inspect it. Drag to move. Switches toggle on click. Hold a button to power it.
+              {t(
+                'Click a part to inspect it. Drag to move. Switches toggle on click. Hold a button to power it.',
+                '点击元件查看属性，拖动即可移动。点击开关可切换通断，按住按钮可接通电路。',
+              )}
             </p>
             {!flat && (
-              <p>Drag a laser or spotlight head to aim it. Select a spotlight to adjust its width.</p>
+              <p>
+                {t(
+                  'Drag a laser or spotlight head to aim it. Select a spotlight to adjust its width.',
+                  '拖动激光器或聚光灯的灯头来瞄准。选中聚光灯可调整光束宽度。',
+                )}
+              </p>
             )}
             {[
-              ['Parts', keys.parts.toUpperCase()],
-              ['Browse hand', '← →'],
-              ['Rotate', keys.rotate.toUpperCase()],
-              ['Change pin', '[ ]'],
-              ['Fit board', keys.fit.toUpperCase()],
-              ['Instruments', keys.lab.toUpperCase()],
-              ['History', keys.history.toUpperCase()],
-              ['Present', keys.present.toUpperCase()],
-              ['Run or pause', 'Space'],
-              ['Cursor', 'Esc'],
+              [t('Parts', '元件'), keys.parts.toUpperCase()],
+              [t('Browse hand', '浏览元件栏'), '← →'],
+              [t('Rotate', '旋转'), keys.rotate.toUpperCase()],
+              [t('Change pin', '切换引脚'), '[ ]'],
+              [t('Fit board', '适应窗口'), keys.fit.toUpperCase()],
+              [t('Instruments', '仪器'), keys.lab.toUpperCase()],
+              [t('History', '历史记录'), keys.history.toUpperCase()],
+              [t('Present', '演示'), keys.present.toUpperCase()],
+              [t('Run or pause', '运行或暂停'), 'Space'],
+              [t('Cursor', '光标'), 'Esc'],
             ].map(([action, key]) => (
               <div className="shortcut" key={action}>
                 {action}
@@ -629,8 +684,10 @@ export function Editor({
               </div>
             ))}
             <p>
-              Select a part, then choose Left, Right or Replace. Use the arrows to browse, brackets to add on
-              either side, Enter to replace and Delete to remove the held part.
+              {t(
+                'Select a part, then choose Left, Right or Replace. Use the arrows to browse, brackets to add on either side, Enter to replace and Delete to remove the held part.',
+                '选中元件后，选择“左侧”“右侧”或“替换”。用方向键浏览元件栏，按 [ 或 ] 在左侧或右侧添加元件。按 Enter 替换当前元件，按 Delete 从元件栏移除。',
+              )}
             </p>
           </Panel>
         )}
@@ -654,15 +711,15 @@ export function Editor({
       </div>
       {(message || error || (!renderer && !flat)) && (
         <div className="toast surface" role="status">
-          {message || error || 'Loading parts…'}
+          {(message && localizeMessage(message)) || error || t('Loading parts…', '正在加载元件…')}
           {s.connection === 'lost' && (
             <>
-              <button onClick={session.retryConnection}>Retry</button>
-              <button onClick={() => session.switchMode('local')}>Work locally</button>
+              <button onClick={session.retryConnection}>{t('Retry', '重试')}</button>
+              <button onClick={() => session.switchMode('local')}>{t('Work locally', '切换到本地')}</button>
             </>
           )}
           {s.error && (
-            <Button label="Dismiss" onClick={session.dismiss}>
+            <Button label={t('Dismiss', '关闭')} onClick={session.dismiss}>
               <X />
             </Button>
           )}

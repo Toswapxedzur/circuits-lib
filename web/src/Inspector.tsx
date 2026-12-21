@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { useMemo } from 'react'
 import { Lock, LockOpen, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
 import { measurable, catalog, invalidPlacementIndex, isHolder, momentary, toggled } from './board'
@@ -18,22 +19,38 @@ import './inspector.css'
 import './deviceInspector.css'
 import { paths, powered, beamWidth } from './lightPaths'
 
-const fields: Record<string, string[]> = {
-  RESISTOR: ['Resistance (Ω)'],
-  CAPACITOR: ['Capacitance (F)', 'Series resistance (Ω)'],
-  BATTERY: ['Voltage (V)', 'Internal resistance (Ω)'],
-  DIODE: ['Forward (Ω)', 'Reverse (Ω)'],
-  SOLAR: ['Irradiance (0–1)'],
+const fields: Record<string, [string, string][]> = {
+  RESISTOR: [['Resistance (Ω)', '电阻 (Ω)']],
+  CAPACITOR: [
+    ['Capacitance (F)', '电容量 (F)'],
+    ['Series resistance (Ω)', '串联电阻 (Ω)'],
+  ],
+  BATTERY: [
+    ['Voltage (V)', '电压 (V)'],
+    ['Internal resistance (Ω)', '内阻 (Ω)'],
+  ],
+  DIODE: [
+    ['Forward (Ω)', '正向电阻 (Ω)'],
+    ['Reverse (Ω)', '反向电阻 (Ω)'],
+  ],
+  SOLAR: [['Irradiance (0–1)', '辐照度 (0–1)']],
 }
 // A manual stimulus represents the environment. Never request browser sensor
 // permissions or suggest that these idealized devices sample the room.
 function adjustment(p: Part, params: number[]): { text: string; value: number; max?: number } | undefined {
   const v = p.control ?? 0
   if (isOptic(p.model))
-    return { text: `Yaw · ${Math.round(opticYaw(p))}°`, value: opticYaw(p) + 90, max: 180 }
+    return {
+      text: `${t('Yaw', '水平转角')} · ${Math.round(opticYaw(p))}°`,
+      value: opticYaw(p) + 90,
+      max: 180,
+    }
   if (p.model.startsWith('varres_')) {
     const ohms = Math.round(10 + 990 * v)
-    const text = p.model === 'varres_tee' ? `Wiper · ${ohms} Ω / ${1010 - ohms} Ω` : `Resistance · ${ohms} Ω`
+    const text =
+      p.model === 'varres_tee'
+        ? `${t('Wiper', '滑动触点')} · ${ohms} Ω / ${1010 - ohms} Ω`
+        : `${t('Resistance', '电阻')} · ${ohms} Ω`
     return { text, value: v }
   }
   switch (p.model) {
@@ -41,43 +58,58 @@ function adjustment(p: Part, params: number[]): { text: string; value: number; m
     case 'electromagnet':
     case 'spotlight': {
       const value = p.control ?? 25 / 65
-      return { text: `Elevation · ${Math.round(value * 65 - 25)}°`, value }
+      return { text: `${t('Elevation', '仰角')} · ${Math.round(value * 65 - 25)}°`, value }
     }
     case 'generator':
-      return { text: `Crank · ${Math.round(v * 120)} rpm · ${(params[0] * v).toFixed(2)} V`, value: v }
+      return {
+        text: `${t('Crank', '手摇转速')} · ${Math.round(v * 120)} rpm · ${(params[0] * v).toFixed(2)} V`,
+        value: v,
+      }
     case 'mic':
-      return { text: `Signal · ${(params[0] * v * 1000).toFixed(1)} mV`, value: v }
+      return { text: `${t('Signal', '信号')} · ${(params[0] * v * 1000).toFixed(1)} mV`, value: v }
     case 'photo':
     case 'photodiode': {
       const value = p.control ?? 1
-      return { text: `Background light · ${Math.round(value * 100)}%`, value }
+      return { text: `${t('Background light', '背景光')} · ${Math.round(value * 100)}%`, value }
     }
     case 'rgb':
-      return { text: `Hue · ${Math.round(360 * v)}°`, value: v }
+      return { text: `${t('Hue', '色相')} · ${Math.round(360 * v)}°`, value: v }
     case 'digit': {
       const value = Math.round((p.control ?? 8 / 9) * 9)
-      return { text: `Display · ${value}`, value, max: 9 }
+      return { text: `${t('Display', '显示数字')} · ${value}`, value, max: 9 }
     }
     default:
       return deviceAdjustment(p)
   }
 }
 
-const description: Record<string, string> = {
-  collimator: 'Place on a single snap to raise the beam. Aim the open end to collect or project light.',
-  mirror: 'Drag the mirror to steer a beam.',
-  splitter: 'The remaining light passes straight through.',
-  lens: 'One post spacing equals 12 units.',
-  varres_tee: 'The stem is the wiper. Readings are for the first leg.',
-  voltmeter: 'Connect in parallel. The scale spans 0–6 V.',
-  ammeter: 'Connect in series. The scale spans 0–100 mA.',
-  piezo: 'Resistive load only. No audio playback.',
-  mic: 'Set a simulated DC signal.',
-  photo: 'Simulated light varies resistance from 100 kΩ to 100 Ω.',
-  photodiode: 'Simulated light drives a photovoltaic model up to 1 mA.',
-  ir: 'Click to simulate an IR signal across the two end contacts.',
-  tilt: 'Click to switch which end connects to the stem.',
-  digit: 'Manual display. The pins are inactive.',
+const description: Record<string, [string, string]> = {
+  collimator: [
+    'Place on a single snap to raise the beam. Aim the open end to collect or project light.',
+    '将准直器放在单扣导线上可抬高光束。用开口端接收或发射光线。',
+  ],
+  mirror: ['Drag the mirror to steer a beam.', '拖动反射镜可改变光束方向。'],
+  splitter: ['The remaining light passes straight through.', '其余光线沿原方向透过。'],
+  lens: ['One post spacing equals 12 units.', '相邻接线柱间距为 12 个单位。'],
+  varres_tee: [
+    'The stem is the wiper. Readings are for the first leg.',
+    '中间端为滑动触点，读数对应第一段电阻。',
+  ],
+  voltmeter: ['Connect in parallel. The scale spans 0–6 V.', '并联接入，量程为 0–6 V。'],
+  ammeter: ['Connect in series. The scale spans 0–100 mA.', '串联接入，量程为 0–100 mA。'],
+  piezo: ['Resistive load only. No audio playback.', '仅模拟电阻负载，不发声。'],
+  mic: ['Set a simulated DC signal.', '设置模拟直流信号。'],
+  photo: [
+    'Simulated light varies resistance from 100 kΩ to 100 Ω.',
+    '模拟光照越强，电阻越小，范围为 100 kΩ 至 100 Ω。',
+  ],
+  photodiode: [
+    'Simulated light drives a photovoltaic model up to 1 mA.',
+    '模拟光照下，光伏模型的最大电流为 1 mA。',
+  ],
+  ir: ['Click to simulate an IR signal across the two end contacts.', '点击可模拟红外信号，接通两端触点。'],
+  tilt: ['Click to switch which end connects to the stem.', '点击可切换与公共端相连的触点。'],
+  digit: ['Manual display. The pins are inactive.', '手动设置显示数字，引脚不参与电路。'],
 }
 
 export function Inspector({
@@ -105,10 +137,17 @@ export function Inspector({
   const params = spec?.params.map((v, i) => p.params?.[i] ?? v) ?? []
   const panel = board.mode === '3d' && p.model === 'solar_panel'
   const slider = panel
-    ? { text: `Sunlight · ${Math.round((p.control ?? 1) * 100)}%`, value: p.control ?? 1, max: 1 }
+    ? {
+        text: `${t('Sunlight', '日照强度')} · ${Math.round((p.control ?? 1) * 100)}%`,
+        value: p.control ?? 1,
+        max: 1,
+      }
     : p.model === 'generator' && motorResistance(board, p) !== undefined
       ? {
-          text: `Hand crank · ${Math.round((p.control ?? 0) * 120)} rpm target`,
+          text: t(
+            `Hand crank · ${Math.round((p.control ?? 0) * 120)} rpm target`,
+            `手摇目标转速 · ${Math.round((p.control ?? 0) * 120)} rpm`,
+          ),
           value: p.control ?? 0,
           max: 1,
         }
@@ -125,52 +164,56 @@ export function Inspector({
     const next = replace(board, part)
     try {
       if (part.loose && invalidPlacementIndex(next) >= 0) {
-        notice('Remove the part above first')
+        notice(t('Remove the part above first', '请先移除上方元件'))
         return false
       }
       validate(next)
       change(next, group)
       return true
     } catch {
-      notice('Check the value and its range')
+      notice(t('Check the value and its range', '请检查输入值及其范围'))
       return false
     }
   }
   const custom = p.params?.some((v, i) => v !== spec?.params[i])
   const name =
     custom && p.model.startsWith('resistor_')
-      ? 'Resistor'
+      ? t('Resistor', '电阻')
       : custom && spec?.kind === 'CAPACITOR'
-        ? 'Capacitor'
+        ? t('Capacitor', '电容')
         : custom && p.model === 'battery_3v'
-          ? 'Battery'
+          ? t('Battery', '电池组')
           : label(p.model)
   return (
     <Panel title={name} side={left ? 'left inspector' : 'right inspector'} close={() => select(null)}>
-      {tripped && <p role="status">Tripped · Reset time to restore</p>}
+      {tripped && <p role="status">{t('Tripped · Reset time to restore', '已跳闸 · 重置时间即可恢复')}</p>}
       {reading &&
         spec?.kind !== 'CONDUCTOR' &&
         !['scope', 'signal', 'knife', 'limit', 'rocker', 'selector', 'compass'].includes(p.model) && (
           <div className="meters">
             <div>
               <small>
-                {p.model === 'transformer' ? 'Primary' : p.model === 'bridge' ? 'AC1 → +' : 'Voltage'}
+                {p.model === 'transformer'
+                  ? t('Primary', '初级电压')
+                  : p.model === 'bridge'
+                    ? 'AC1 → +'
+                    : t('Voltage', '电压')}
               </small>
               <strong>{measure(reading.voltage, 'V')}</strong>
             </div>
             <div>
-              <small>Current</small>
+              <small>{t('Current', '电流')}</small>
               <strong>{measure(reading.current, 'A')}</strong>
             </div>
             {spec?.kind !== 'TRANSISTOR' && p.model !== 'varres_tee' && (
               <div>
-                <small>Power</small>
+                <small>{t('Power', '功率')}</small>
                 <strong>{measure(reading.current * reading.voltage, 'W')}</strong>
               </div>
             )}
             {reading.charge != null && (
               <div>
-                <small>Charge</small>
+                <small>{t('Charge', '电荷量')}</small>
                 <strong>{measure(reading.charge, 'C')}</strong>
               </div>
             )}
@@ -198,7 +241,7 @@ export function Inspector({
       ) : (
         params.map((v, i) => (
           <label key={i}>
-            {fields[spec!.kind][i]}
+            {t(...fields[spec!.kind][i])}
             <input
               key={v}
               type="number"
@@ -220,12 +263,12 @@ export function Inspector({
       )}
       {custom && !slider && (
         <button className="meter-reset" onClick={() => update({ params: undefined })}>
-          <RotateCcw /> Restore ratings
+          <RotateCcw /> {t('Restore ratings', '恢复额定值')}
         </button>
       )}
       {p.model === 'lens' && (
         <label>
-          Focal length · {focalLength(p)} units
+          {t('Focal length ·', '焦距 ·')} {focalLength(p)} {t('units', '单位')}
           <input
             type="range"
             min={12}
@@ -238,7 +281,7 @@ export function Inspector({
       )}
       {p.model === 'splitter' && (
         <label>
-          Reflected light · {Math.round(splitRatio(p) * 100)}%
+          {t('Reflected light ·', '反射光 ·')} {Math.round(splitRatio(p) * 100)}%
           <input
             type="range"
             min={0}
@@ -251,7 +294,7 @@ export function Inspector({
       )}
       {p.model === 'spotlight' && (
         <label>
-          Beam width · {beamWidth(p)}°
+          {t('Beam width ·', '光束宽度 ·')} {beamWidth(p)}°
           <input
             type="range"
             min={16}
@@ -263,21 +306,26 @@ export function Inspector({
         </label>
       )}
       {sensor && board.mode === '3d' && !p.loose && !tripped && (
-        <p>Received light · {Math.round(100 * (reading?.light ?? paths(scene).background(p)))}%</p>
+        <p>
+          {t('Received light ·', '接收光强 ·')}{' '}
+          {Math.round(100 * (reading?.light ?? paths(scene).background(p)))}%
+        </p>
       )}
       {beam && (
         <p>
-          {beam.surface ? 'Beam hits ' + (beam.part ? label(beam.part.model) : 'the board') : 'Clear beam'}
+          {beam.surface
+            ? t('Beam hits ', '光束照射到') + (beam.part ? label(beam.part.model) : t('the board', '底板'))
+            : t('Clear beam', '光路畅通')}
         </p>
       )}
       {isHolder(p.model) && board.mode === '3d' && !p.loose && (
         <button className="primary" onClick={() => update({ ejected: !p.ejected })}>
-          {p.ejected ? 'Reinsert cell' : 'Eject cell'}
+          {p.ejected ? t('Reinsert cell', '装回电池') : t('Eject cell', '弹出电池')}
         </button>
       )}
       {board.mode === '2d' && (
         <label>
-          Motion
+          {t('Motion', '运动方式')}
           <select
             value={p.locked ? 'locked' : p.oriented ? 'oriented' : p.pivot ? 'pivot' : 'free'}
             onChange={(e) => {
@@ -294,22 +342,24 @@ export function Inspector({
               })
             }}
           >
-            <option value="free">Free</option>
+            <option value="free">{t('Free', '自由')}</option>
             {p.model !== 'junction' && (
               <>
-                <option value="oriented">Fixed angle</option>
-                <option value="pivot">Pivot</option>
+                <option value="oriented">{t('Fixed angle', '固定角度')}</option>
+                <option value="pivot">{t('Pivot', '绕支点旋转')}</option>
               </>
             )}
-            <option value="locked">Locked</option>
+            <option value="locked">{t('Locked', '已锁定')}</option>
           </select>
         </label>
       )}
       {p.model === 'reed' && board.mode === '3d' ? (
         <>
-          <p>Reed · {on || runtime?.reeds[p.id] ? 'Closed' : 'Open'}</p>
+          <p>
+            {t('Reed ·', '干簧开关 ·')} {on || runtime?.reeds[p.id] ? t('Closed', '闭合') : t('Open', '断开')}
+          </p>
           <button aria-pressed={on} onClick={() => update({ control: Number(!on) })}>
-            {on ? 'Use magnetic field' : 'Force closed'}
+            {on ? t('Use magnetic field', '由磁场控制') : t('Force closed', '强制闭合')}
           </button>
         </>
       ) : (
@@ -319,16 +369,21 @@ export function Inspector({
           </button>
         )
       )}
-      {momentary(p.model) && <p>Hold this part on the board to close the circuit.</p>}
-      {description[p.model] ? (
-        <p>{description[p.model]}</p>
-      ) : (
-        spec?.kind === 'NONE' && !pins && <p>This part has no electrical model.</p>
+      {momentary(p.model) && (
+        <p>{t('Hold this part on the board to close the circuit.', '按住底板上的此元件即可接通电路。')}</p>
       )}
-      {p.model === 'transistor_pnp' && <p>Uses the desktop NPN approximation.</p>}
+      {description[p.model] ? (
+        <p>{t(...description[p.model])}</p>
+      ) : (
+        spec?.kind === 'NONE' &&
+        !pins && <p>{t('This part has no electrical model.', '此元件没有电气模型。')}</p>
+      )}
+      {p.model === 'transistor_pnp' && (
+        <p>{t('Uses the desktop NPN approximation.', '采用桌面版的 NPN 近似模型。')}</p>
+      )}
       {p.model === 'wire_2' && board.mode === '2d' && (
         <button aria-pressed={!!p.rigid} onClick={() => update({ rigid: !p.rigid })}>
-          {p.rigid ? 'Rigid wire' : 'Flexible wire'}
+          {p.rigid ? t('Rigid wire', '刚性导线') : t('Flexible wire', '柔性导线')}
         </button>
       )}
       {board.mode === '3d' && spec && (
@@ -337,9 +392,9 @@ export function Inspector({
           {pins && <PinMap p={p} labels={pins} />}
           {measurable.has(p.model) && !['fuse', 'breaker'].includes(p.model) && (
             <label className="trip-current">
-              Trip current (A)
+              {t('Trip current (A)', '脱扣电流 (A)')}
               <Numeric
-                label="Trip current (A)"
+                label={t('Trip current (A)', '脱扣电流 (A)')}
                 name="tripCurrent"
                 value={p.tripCurrent}
                 notice={notice}
@@ -353,7 +408,9 @@ export function Inspector({
       )}
       {!!links.length && (
         <details className="part-links">
-          <summary>Touching parts · {links.length}</summary>
+          <summary>
+            {t('Touching parts ·', '接触元件 ·')} {links.length}
+          </summary>
           {links.map((q) => (
             <button key={q.id} onClick={() => select(q.id)}>
               {label(q.model)}
@@ -366,7 +423,7 @@ export function Inspector({
       )}
       <div className="row part-actions">
         <Button
-          label={`Rotate (${rotateKey.toUpperCase()})`}
+          label={`${t('Rotate', '旋转')} (${rotateKey.toUpperCase()})`}
           disabled={p.loose || p.locked || p.oriented || p.model === 'junction'}
           onClick={rotate}
         >
@@ -374,14 +431,14 @@ export function Inspector({
         </Button>
         {board.mode === '3d' && (
           <Button
-            label={p.locked ? 'Unlock' : 'Lock'}
+            label={p.locked ? t('Unlock', '解锁') : t('Lock', '锁定')}
             aria-pressed={!!p.locked}
             onClick={() => update({ locked: !p.locked })}
           >
             {p.locked ? <Lock /> : <LockOpen />}
           </Button>
         )}
-        <Button label="Delete" className="danger" disabled={p.locked} onClick={remove}>
+        <Button label={t('Delete', '删除')} className="danger" disabled={p.locked} onClick={remove}>
           <Trash2 />
         </Button>
       </div>

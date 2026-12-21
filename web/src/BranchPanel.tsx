@@ -1,3 +1,5 @@
+import { message as localizeMessage } from './messages'
+import { t, language } from './i18n'
 import { useMemo, useState } from 'react'
 import { GitBranch, GitMerge, Plus, Trash2 } from 'lucide-react'
 import { Button, Panel, label } from './ui'
@@ -23,28 +25,116 @@ import {
 } from './history'
 import './history.css'
 
+const propertyNames: Record<string, string> = {
+  title: '设计名称',
+  mode: '模式',
+  cols: '列数',
+  rows: '行数',
+  sun: '阳光方向',
+  ambient: '环境光',
+  gravity: '重力',
+  temperature: '温度',
+  wind: '风速',
+  waterLevel: '水位',
+  flow: '水流',
+  showFields: '显示场分布',
+  turn: '旋转档位',
+  control: '控制值',
+  beamWidth: '光束宽度',
+  focalLength: '焦距',
+  splitRatio: '分光比',
+  params: '参数',
+  locked: '锁定',
+  rigid: '刚性',
+  ejected: '已弹出',
+  oriented: '方向锁定',
+  pivot: '支点',
+  angle: '角度',
+  pins: '引脚',
+  loose: '自由移动',
+  tripCurrent: '跳闸电流',
+  mass: '质量',
+  friction: '摩擦系数',
+  restitution: '恢复系数',
+  impulse: '冲量',
+  material: '材质',
+  joint: '连接',
+  driver: '驱动元件',
+  ratio: '传动比',
+  axis: '转轴',
+  inertia: '转动惯量',
+  load: '负载',
+  stiffness: '刚度',
+  motor: '电机',
+  magnetic: '磁性',
+  coil: '线圈',
+  area: '面积',
+  lift: '升力',
+  filter: '滤色',
+  tint: '光色',
+  brightness: '亮度',
+  refractiveIndex: '折射率',
+  pan: '水平角',
+  tilt: '俯仰角',
+  empty: '空支架',
+  reset: '复位',
+  power: '光焦度',
+  color: '颜色',
+  opacity: '不透明度',
+  reflectivity: '反射率',
+  fibre: '光纤',
+}
+const settingNames: Record<string, string> = {
+  plastic: '塑料',
+  steel: '钢',
+  rubber: '橡胶',
+  wood: '木材',
+  glass: '玻璃',
+  shaft: '传动轴',
+  gear: '齿轮',
+  hinge: '铰链',
+  spring: '弹簧',
+  red: '红色',
+  green: '绿色',
+  blue: '蓝色',
+  white: '白色',
+}
 function describe(value: Value) {
-  if (value === undefined) return 'Default'
+  if (value === undefined) return t('Default', '默认值')
   if (Array.isArray(value)) return value.join(', ')
+  if (typeof value === 'boolean') return t(String(value), value ? '是' : '否')
   if (typeof value !== 'object') return String(value)
   const { model, id, x, y, z, ...properties } = value
   const info = Object.entries(properties)
     .filter(([, v]) => v !== undefined)
-    .map(([key, v]) => key + ' ' + v)
+    .map(([key, v]) => {
+      const name = t(key, propertyNames[key] ?? key)
+      if (typeof v === 'object' && !Array.isArray(v))
+        return name + ' ' + v.target + ' · ' + v.width + ' px · ' + v.links + t(' links', ' 节')
+      if (typeof v === 'boolean') return name + ' ' + t(String(v), v ? '是' : '否')
+      if (typeof v === 'string' && ['material', 'joint', 'filter', 'tint'].includes(key))
+        return name + ' ' + t(v, settingNames[v] ?? v)
+      return name + ' ' + v
+    })
   return [label(model), '(' + [x, y, z].join(', ') + ')', ...info].join(' · ')
 }
 
 function title(change: Change) {
   const { key, before, after } = change
-  if (key === 'layout') return 'Incompatible layouts'
-  if (!key.startsWith('part/')) return key[0].toUpperCase() + key.slice(1)
-  const verb = before === undefined ? 'Added' : after === undefined ? 'Removed' : 'Edited'
-  return verb + ' part ' + key.slice(5, 13)
+  if (key === 'layout') return t('Incompatible layouts', '布局不兼容')
+  if (!key.startsWith('part/')) return t(key[0].toUpperCase() + key.slice(1), propertyNames[key] ?? key)
+  const verb =
+    before === undefined
+      ? t('Added', '新增')
+      : after === undefined
+        ? t('Removed', '移除')
+        : t('Edited', '修改')
+  return verb + t(' part ', '元件 ') + key.slice(5, 13)
 }
 
 function Diff({ changes, caption }: { changes: Change[]; caption: string }) {
   const [open, setOpen] = useState(false)
-  if (!changes.length) return <p>No design changes</p>
+  if (!changes.length) return <p>{t('No design changes', '设计没有变化')}</p>
   return (
     <details className="history-diff" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
@@ -107,12 +197,13 @@ function MergeBranch({ p, name, run }: { p: Project; name: string; run: Run }) {
   const [choices, set] = useState<Choices>({})
   const target = branch(p),
     source = branch(p, name)
+  const locale = language()
   const { conflicts, blocked, board } = useMemo(
     () => previewMerge(p, name, choices),
-    [choices, name, p.commits, target.world.board, target.head, source.world.board, source.head],
+    [choices, name, p.commits, target.world.board, target.head, source.world.board, source.head, locale],
   )
   const differences = useMemo(() => compare(target.world.board, board), [target.world.board, board])
-  if (blocked) return <p>{blocked}</p>
+  if (blocked) return <p>{localizeMessage(blocked)}</p>
   const ready = conflicts.every(({ key }) => choices[key])
   return (
     <>
@@ -121,7 +212,14 @@ function MergeBranch({ p, name, run }: { p: Project; name: string; run: Run }) {
         return (
           <div key={key} className="history-choice">
             <h3>{title(change)}</h3>
-            {key === 'layout' && <p>The combined circuit is invalid. Choose one entire board.</p>}
+            {key === 'layout' && (
+              <p>
+                {t(
+                  'The combined circuit is invalid. Choose one entire board.',
+                  '合并后电路无效，请选择保留其中一个分支的完整电路。',
+                )}
+              </p>
+            )}
             {(['ours', 'theirs'] as const).map((side) => {
               const value = side === 'ours' ? before : after
               return (
@@ -133,9 +231,9 @@ function MergeBranch({ p, name, run }: { p: Project; name: string; run: Run }) {
                   <strong>{side === 'ours' ? p.active : name}</strong>
                   <small>
                     {key === 'layout'
-                      ? value + ' parts'
+                      ? value + t(' parts', ' 个元件')
                       : key.startsWith('part/') && value === undefined
-                        ? 'Deleted'
+                        ? t('Deleted', '已删除')
                         : describe(value)}
                   </small>
                 </button>
@@ -144,9 +242,9 @@ function MergeBranch({ p, name, run }: { p: Project; name: string; run: Run }) {
           </div>
         )
       })}
-      {ready && <Diff caption="Merge changes" changes={differences} />}
+      {ready && <Diff caption={t('Merge changes', '合并的改动')} changes={differences} />}
       <button className="primary" disabled={!ready} onClick={() => run(() => merge(p, name, choices))}>
-        <GitMerge /> Merge into current branch
+        <GitMerge /> {t('Merge into current branch', '合并到当前分支')}
       </button>
     </>
   )
@@ -214,7 +312,7 @@ function Commits({ p, run }: { p: Project; run: Run }) {
   const changes = useMemo(() => compare(head.board, b.world.board), [head.board, b.world.board])
   return (
     <>
-      <Diff caption="Uncommitted changes" changes={changes} />
+      <Diff caption={t('Uncommitted changes', '未提交的修改')} changes={changes} />
       <form
         className="row"
         onSubmit={(e) => {
@@ -223,18 +321,18 @@ function Commits({ p, run }: { p: Project; run: Run }) {
         }}
       >
         <input
-          aria-label="Commit message"
-          placeholder="Commit message"
+          aria-label={t('Commit message', '提交说明')}
+          placeholder={t('Commit message', '提交说明')}
           maxLength={256}
           required
           value={message}
           onChange={(e) => setMessage(e.target.value)}
         />
         <button className="primary" disabled={!changes.length || !message.trim()}>
-          Commit
+          {t('Commit', '提交')}
         </button>
       </form>
-      <h3>All commits</h3>
+      <h3>{t('All commits', '所有提交')}</h3>
       {rows.map((row) => {
         const { c } = row
         const expanded = c.id === selected?.id
@@ -253,9 +351,11 @@ function Commits({ p, run }: { p: Project; run: Run }) {
             >
               <CommitGraph row={row} />
               <div>
-                {c.message}
+                {c.parents.length === 0 && c.message === 'Initial circuit'
+                  ? t('Initial circuit', '初始电路')
+                  : c.message}
                 <small>
-                  {c.id.slice(0, 8)} · {new Date(c.time).toLocaleString()}
+                  {c.id.slice(0, 8)} · {new Date(c.time).toLocaleString(language())}
                 </small>
                 {!!names.length && <small>{names.join(' · ')}</small>}
               </div>
@@ -285,9 +385,15 @@ function Commits({ p, run }: { p: Project; run: Run }) {
                     />
                   ))}
                 {!!c.parents.length && (
-                  <small>From {c.parents.map((id) => id.slice(0, 8)).join(' + ')}</small>
+                  <small>
+                    {t('From ', '父提交 ')}
+                    {c.parents.map((id) => id.slice(0, 8)).join(' + ')}
+                  </small>
                 )}
-                <Diff caption="Changes since this commit" changes={compare(c.board, b.world.board)} />
+                <Diff
+                  caption={t('Changes since this commit', '与此次提交相比的改动')}
+                  changes={compare(c.board, b.world.board)}
+                />
                 <div className="row">
                   <button
                     onClick={() => {
@@ -295,7 +401,7 @@ function Commits({ p, run }: { p: Project; run: Run }) {
                       setConfirm(false)
                     }}
                   >
-                    Branch here
+                    {t('Branch here', '从此处创建分支')}
                   </button>
                   <button
                     onClick={() => {
@@ -304,24 +410,28 @@ function Commits({ p, run }: { p: Project; run: Run }) {
                     }}
                     disabled={c.id === b.head && !changes.length}
                   >
-                    Restore
+                    {t('Restore', '还原')}
                   </button>
                 </div>
                 {creating && (
                   <TextAction
-                    action="Create"
-                    prompt="Branch name"
+                    action={t('Create', '创建')}
+                    prompt={t('Branch name', '分支名称')}
                     run={(name) => run(() => createBranch(p, name, c.id))}
                   />
                 )}
                 {confirm && (
                   <>
                     <p>
-                      Restore as a new commit and reset the simulation?
-                      {!!changes.length && ' Your edits will be committed first.'}
+                      {t(
+                        'Restore as a new commit and reset the simulation?',
+                        '要将此版本还原为新提交并重置仿真吗？',
+                      )}
+                      {!!changes.length &&
+                        t(' Your edits will be committed first.', '系统将先提交你当前的修改。')}
                     </p>
                     <button className="primary" onClick={() => run(() => restore(p, c.id))}>
-                      Restore as commit
+                      {t('Restore as commit', '还原并提交')}
                     </button>
                   </>
                 )}
@@ -359,16 +469,16 @@ export function History({ project: p, apply, close }: Props) {
       reset()
       setPage('Commits')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not update history.')
+      setError(e instanceof Error ? e.message : t('Could not update history.', '无法更新历史记录。'))
     }
   }
   return (
-    <Panel title="History" close={close}>
+    <Panel title={t('History', '历史记录')} close={close}>
       <div className="history">
         <div className="row history-switch">
           <GitBranch />
           <select
-            aria-label="Current branch"
+            aria-label={t('Current branch', '当前分支')}
             value={p.active}
             onChange={(e) => run(() => switchBranch(p, e.target.value))}
           >
@@ -378,22 +488,30 @@ export function History({ project: p, apply, close }: Props) {
               </option>
             ))}
           </select>
-          <Button label="New branch" aria-expanded={creating} onClick={() => setCreating(!creating)}>
+          <Button
+            label={t('New branch', '新建分支')}
+            aria-expanded={creating}
+            onClick={() => setCreating(!creating)}
+          >
             <Plus />
           </Button>
         </div>
         {creating && (
           <>
-            <h3>Branch from current work</h3>
+            <h3>{t('Branch from current work', '基于当前设计创建分支')}</h3>
             <TextAction
-              action="Create"
-              prompt="Branch name"
+              action={t('Create', '创建')}
+              prompt={t('Branch name', '分支名称')}
               run={(name) => run(() => createBranch(p, name))}
             />
           </>
         )}
         <div className="row history-nav">
-          {['Commits', 'Branches', 'Merge'].map((tab) => (
+          {[
+            ['Commits', '提交'],
+            ['Branches', '分支'],
+            ['Merge', '合并'],
+          ].map(([tab, cn]) => (
             <button
               key={tab}
               aria-pressed={page === tab}
@@ -402,37 +520,46 @@ export function History({ project: p, apply, close }: Props) {
                 setPage(tab)
               }}
             >
-              {tab}
+              {t(tab, cn)}
             </button>
           ))}
         </div>
-        {error && <p role="alert">{error}</p>}
+        {error && <p role="alert">{localizeMessage(error)}</p>}
         {page === 'Commits' && <Commits key={branch(p).head + p.active} p={p} run={run} />}
         {page === 'Branches' && (
           <>
-            <h3>Rename current branch</h3>
+            <h3>{t('Rename current branch', '重命名当前分支')}</h3>
             <TextAction
-              prompt="New branch name"
+              prompt={t('New branch name', '新分支名称')}
               initial={p.active}
-              action="Rename"
+              action={t('Rename', '重命名')}
               run={(name) => run(() => renameBranch(p, p.active, name))}
             />
-            {!others.length && <p>Use + for a new branch, or select any commit to start there.</p>}
-            {!!others.length && <h3>Switch branch</h3>}
+            {!others.length && (
+              <p>
+                {t(
+                  'Use + for a new branch, or select any commit to start there.',
+                  '点击 + 创建分支，也可从任意一次提交创建分支。',
+                )}
+              </p>
+            )}
+            {!!others.length && <h3>{t('Switch branch', '切换分支')}</h3>}
             {others.map((b) => (
               <div key={b.name} className="row">
                 <button className="entry" onClick={() => run(() => switchBranch(p, b.name))}>
                   <GitBranch />
                   <div>
                     {b.name}
-                    <small>{dirty(p, b) ? 'Uncommitted changes' : b.head.slice(0, 8)}</small>
+                    <small>
+                      {dirty(p, b) ? t('Uncommitted changes', '未提交的修改') : b.head.slice(0, 8)}
+                    </small>
                   </div>
                 </button>
                 <Button
-                  label={'Delete branch ' + b.name}
+                  label={t('Delete branch ', '删除分支 ') + b.name}
                   onClick={() => (remove === b.name ? run(() => deleteBranch(p, b.name)) : setRemove(b.name))}
                 >
-                  {remove === b.name ? 'Delete?' : <Trash2 />}
+                  {remove === b.name ? t('Delete?', '删除？') : <Trash2 />}
                 </Button>
               </div>
             ))}
@@ -442,7 +569,7 @@ export function History({ project: p, apply, close }: Props) {
           (incoming ? (
             <>
               <label>
-                Incoming branch
+                {t('Incoming branch', '待合并分支')}
                 <select
                   value={incoming.name}
                   onChange={(e) => {
@@ -457,7 +584,7 @@ export function History({ project: p, apply, close }: Props) {
                   ))}
                 </select>
               </label>
-              <Diff caption="Branch differences" changes={differences} />
+              <Diff caption={t('Branch differences', '分支差异')} changes={differences} />
               <MergeBranch
                 key={branch(p).head + incoming.head + incoming.name}
                 p={p}
@@ -466,7 +593,12 @@ export function History({ project: p, apply, close }: Props) {
               />
             </>
           ) : (
-            <p>Create a second branch to compare and merge circuits.</p>
+            <p>
+              {t(
+                'Create a second branch to compare and merge circuits.',
+                '创建另一个分支后，即可对比和合并电路。',
+              )}
+            </p>
           ))}
       </div>
     </Panel>

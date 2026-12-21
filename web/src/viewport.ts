@@ -1,3 +1,5 @@
+import { t } from './i18n'
+import { message } from './messages'
 import { reconcile } from './worldModel'
 import { MathUtils, Plane, Raycaster, Vector2, Vector3 } from 'three'
 import type { Renderer } from './render'
@@ -343,7 +345,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     const p = g.part
     if (g.kind === 'place' || (g.kind === 'move' && g.moved)) {
       const result = previewAt(at(e))
-      if (p?.locked) notice('Unlock this part to move it')
+      if (p?.locked) notice(t('Unlock this part to move it', '请先解锁元件再移动'))
       else if (result) {
         const next: Board = {
           ...board,
@@ -351,8 +353,9 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
             ? board.parts.map((q) => (q.id === p.id ? result.part : q))
             : [...board.parts, result.part],
         }
-        if (!result.valid) notice(result.reason!)
-        else if (p && invalidPlacementIndex(next) >= 0) notice('A part above needs this support')
+        if (!result.valid) notice(message(result.reason!))
+        else if (p && invalidPlacementIndex(next) >= 0)
+          notice(t('A part above needs this support', '上方的元件需要此处支撑'))
         else {
           change(next)
           select(p?.id ?? null)
@@ -403,6 +406,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
   window.addEventListener(
     'keydown',
     (e) => {
+      if (e.isComposing || e.keyCode === 229) return
       keys.add(e.code)
       if (e.key === 'Escape') cancel()
     },

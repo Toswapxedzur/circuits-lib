@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { limits } from './dynamics'
 import type { EditorProps, V3 } from './types'
 
@@ -20,9 +21,9 @@ export function Numeric({ label, name, value, change, notice, clear }: NumericPr
       min={min}
       max={max}
       step="any"
-      title={`${min} to ${max}`}
+      title={t(`${min} to ${max}`, `${min} 至 ${max}`)}
       defaultValue={value ?? ''}
-      placeholder={clear ? 'Off' : undefined}
+      placeholder={clear ? t('Off', '关闭') : undefined}
       onKeyDown={(e) => {
         if (e.key === 'Enter') e.currentTarget.blur()
       }}
@@ -32,7 +33,7 @@ export function Numeric({ label, name, value, change, notice, clear }: NumericPr
           if (value !== undefined) clear()
         } else if (!Number.isFinite(n) || n < min || n > max) {
           input.value = String(value ?? '')
-          notice(`Enter a value from ${min} to ${max}`)
+          notice(t(`Enter a value from ${min} to ${max}`, `请输入 ${min} 至 ${max} 之间的数值`))
         } else if (n !== value) change(n)
       }}
     />
@@ -48,7 +49,9 @@ type VectorProps = Pick<NumericProps, 'label' | 'notice'> & {
 export function VectorInput({ label, name, value = [0, 0, 0], change, notice }: VectorProps) {
   return (
     <div className="physics-vector" role="group" aria-label={label}>
-      <span>{label} (units/s)</span>
+      <span>
+        {label} {t('(units/s)', '（单位/秒）')}
+      </span>
       {['X', 'Y', 'Z'].map((axis, i) => (
         <label key={axis}>
           {axis}

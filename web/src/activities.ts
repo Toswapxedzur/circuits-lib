@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import type { Board, Readings } from './types'
 
 export const kinds = {
@@ -6,6 +7,16 @@ export const kinds = {
   lesson: 'Tutorial',
   assignment: 'Assignment',
 }
+const chineseKinds: Record<keyof typeof kinds, string> = {
+  design: '设计',
+  challenge: '挑战',
+  lesson: '教程',
+  assignment: '作业',
+}
+export function kindLabel(kind: keyof typeof kinds, plural = false) {
+  return t(kinds[kind] + (plural ? 's' : ''), chineseKinds[kind])
+}
+
 export type Publication = {
   token: string
   id: string

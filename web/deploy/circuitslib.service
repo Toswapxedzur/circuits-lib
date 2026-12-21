@@ -1,0 +1,33 @@
+[Unit]
+Description=CircuitsLib web and ngspice service
+After=network.target
+
+[Service]
+Type=simple
+User=circuitslib
+Group=circuitslib
+WorkingDirectory=/var/lib/circuitslib
+StateDirectory=circuitslib
+StateDirectoryMode=0700
+Environment=PATH=/opt/circuitslib/current/runtime/node_modules/node-linux-x64/bin:/usr/bin:/bin
+Environment=CIRCUITSLIB_ROOMS=/var/lib/circuitslib/rooms
+Environment=CIRCUITSLIB_HOST=127.0.0.1
+Environment=LD_PRELOAD=/usr/lib/jvm/java-21-openjdk-amd64/lib/libjsig.so
+ExecStart=/usr/bin/java -Xmx768m -XX:-CreateCoredumpOnCrash -XX:ActiveProcessorCount=2 --enable-native-access=ALL-UNNAMED -Dcircuitslib.loopbackProxy=true -Dcircuitslib.dist=/opt/circuitslib/current/web/dist -Dcircuitslib.web=/opt/circuitslib/current/web -cp /opt/circuitslib/current/lib/* com.minecart.server.web.WebServer 4876
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+MemoryMax=1536M
+TasksMax=256
+CPUQuota=150%
+
+[Install]
+WantedBy=multi-user.target

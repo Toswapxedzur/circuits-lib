@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import type { Vector3 } from 'three'
 import { catalog, devices, terminals } from '../board'
 import { expanded } from '../expansion'
@@ -6,12 +7,12 @@ import { paths, powered } from '../lightPaths'
 import type { Board, Part, Reading, Readings } from '../types'
 
 export const layers = {
-  off: 'No overlay',
-  current: 'Current',
-  voltage: 'Voltage',
-  heat: 'Heat',
-  field: 'Magnetic field',
-  light: 'Optical paths',
+  off: () => t('No overlay', '关闭图层'),
+  current: () => t('Current', '电流'),
+  voltage: () => t('Voltage', '电压'),
+  heat: () => t('Heat', '热损耗'),
+  field: () => t('Magnetic field', '磁场'),
+  light: () => t('Optical paths', '光路'),
 }
 export type Layer = keyof typeof layers
 export type Project = (x: number, y: number, z: number) => [number, number] | null

@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { useState } from 'react'
 import { Camera, Cog, Magnet, RotateCcw, Trash2, Waves, Wind } from 'lucide-react'
 import type { Session } from './sim/session'
@@ -70,21 +71,21 @@ function Conditions({ session, notice }: { session: Session; notice: Notice }) {
       {snap && (
         <>
           <Slider
-            label="Ambient light"
+            label={t('Ambient light', '环境光')}
             max={100}
             value={Math.round((board.ambient ?? 1) * 100)}
             unit="%"
             change={(v) => change({ ambient: v / 100 }, 'ambient')}
           />
           <Slider
-            label="Sun azimuth"
+            label={t('Sun azimuth', '太阳方位角')}
             max={359}
             value={Math.round(azimuth) % 360}
             unit="°"
             change={(v) => change({ sun: sunDirection(v, altitude) }, 'azimuth')}
           />
           <Slider
-            label="Sun elevation"
+            label={t('Sun elevation', '太阳高度角')}
             min={1}
             max={90}
             value={Math.max(1, Math.round(altitude))}
@@ -92,7 +93,7 @@ function Conditions({ session, notice }: { session: Session; notice: Notice }) {
             change={(v) => change({ sun: sunDirection(azimuth, v) }, 'altitude')}
           />
           <Slider
-            label="Gravity"
+            label={t('Gravity', '重力')}
             max={4}
             step={0.05}
             value={board.gravity ?? 1}
@@ -102,7 +103,7 @@ function Conditions({ session, notice }: { session: Session; notice: Notice }) {
         </>
       )}
       <Slider
-        label="Temperature"
+        label={t('Temperature', '温度')}
         min={-40}
         max={125}
         value={board.temperature ?? 27}
@@ -112,14 +113,14 @@ function Conditions({ session, notice }: { session: Session; notice: Notice }) {
       {snap && (
         <>
           <VectorInput
-            label="Wind"
+            label={t('Wind', '风速')}
             name="wind"
             value={board.wind}
             notice={notice}
             change={(wind) => change({ wind }, 'wind')}
           />
           <label className="env-option">
-            Water
+            {t('Water', '水')}
             <input
               type="checkbox"
               checked={board.waterLevel !== undefined}
@@ -129,16 +130,16 @@ function Conditions({ session, notice }: { session: Session; notice: Notice }) {
           {board.waterLevel !== undefined && (
             <>
               <Slider
-                label="Water level"
+                label={t('Water level', '水位')}
                 min={limits.waterLevel[0]}
                 max={limits.waterLevel[1]}
                 value={board.waterLevel}
-                unit=" units"
+                unit={t(' units', ' 单位')}
                 step={0.5}
                 change={(waterLevel) => change({ waterLevel }, 'level')}
               />
               <VectorInput
-                label="Water current"
+                label={t('Water current', '水流速度')}
                 name="flow"
                 value={board.flow}
                 notice={notice}
@@ -147,7 +148,7 @@ function Conditions({ session, notice }: { session: Session; notice: Notice }) {
             </>
           )}
           <label className="env-option">
-            Show fields
+            {t('Show fields', '显示物理场')}
             <input
               type="checkbox"
               checked={!!board.showFields}
@@ -155,18 +156,18 @@ function Conditions({ session, notice }: { session: Session; notice: Notice }) {
             />
           </label>
           {board.showFields && (
-            <div className="field-key" aria-label="Field colors">
+            <div className="field-key" aria-label={t('Field colors', '物理场图例')}>
               <span>
-                <Wind color="#76f2cf" /> Airflow
+                <Wind color="#76f2cf" /> {t('Airflow', '气流')}
               </span>
               <span>
-                <Waves color="#66c6ff" /> Water
+                <Waves color="#66c6ff" /> {t('Water', '水')}
               </span>
               <span>
-                <Magnet color="#dbabff" /> Magnetism
+                <Magnet color="#dbabff" /> {t('Magnetism', '磁场')}
               </span>
               <span>
-                <Cog color="#ffc45c" /> Link
+                <Cog color="#ffc45c" /> {t('Link', '机械连接')}
               </span>
             </div>
           )}
@@ -185,7 +186,7 @@ function Conditions({ session, notice }: { session: Session; notice: Notice }) {
             )
           }
         >
-          Return all loose parts
+          {t('Return all loose parts', '将所有散落元件归位')}
         </button>
       )}
       <button
@@ -208,7 +209,7 @@ function Conditions({ session, notice }: { session: Session; notice: Notice }) {
         }
       >
         <RotateCcw />
-        Reset conditions
+        {t('Reset conditions', '重置环境参数')}
       </button>
     </fieldset>
   )
@@ -223,29 +224,40 @@ function Display({ controls, notice }: { controls: Controls; notice: Notice }) {
     try {
       localStorage.setItem(graphicsKey, JSON.stringify(next))
     } catch {
-      notice('Browser storage unavailable. Graphics will reset on reload.')
+      notice(
+        t(
+          'Browser storage unavailable. Graphics will reset on reload.',
+          '浏览器存储不可用。重新加载后将恢复默认画面设置。',
+        ),
+      )
     }
   }
   return (
     <>
-      <h3>Render quality</h3>
+      <h3>{t('Render quality', '渲染质量')}</h3>
       <div className="row">
-        {(['Fast', 'Balanced', 'Fine'] as const).map((quality) => (
+        {(
+          [
+            ['Fast', t('Fast', '流畅')],
+            ['Balanced', t('Balanced', '均衡')],
+            ['Fine', t('Fine', '精细')],
+          ] as const
+        ).map(([quality, text]) => (
           <button
             key={quality}
             aria-pressed={quality === options.quality}
             onClick={() => update({ quality })}
           >
-            {quality}
+            {text}
           </button>
         ))}
       </div>
-      <h3>Shaders</h3>
+      <h3>{t('Shaders', '着色器')}</h3>
       {(
         [
-          ['contact', 'Contact shading'],
-          ['reflections', 'Reflections'],
-          ['volumes', 'Spotlight volumes'],
+          ['contact', t('Contact shading', '接触阴影')],
+          ['reflections', t('Reflections', '反射')],
+          ['volumes', t('Spotlight volumes', '聚光灯体积光')],
         ] as const
       ).map(([key, label]) => (
         <label className="env-option" key={key}>
@@ -257,12 +269,12 @@ function Display({ controls, notice }: { controls: Controls; notice: Notice }) {
           />
         </label>
       ))}
-      <h3>Workbench colors</h3>
+      <h3>{t('Workbench colors', '工作台配色')}</h3>
       <div className="row">
         {(
           [
-            ['background', 'Backdrop'],
-            ['plate', 'Plate tint'],
+            ['background', t('Backdrop', '背景')],
+            ['plate', t('Plate tint', '底板颜色')],
           ] as const
         ).map(([key, label]) => (
           <label key={key} className="env-option">
@@ -273,7 +285,7 @@ function Display({ controls, notice }: { controls: Controls; notice: Notice }) {
       </div>
       <button onClick={() => update(defaults)}>
         <RotateCcw />
-        Reset graphics
+        {t('Reset graphics', '重置画面设置')}
       </button>
     </>
   )
@@ -298,34 +310,40 @@ function Cameras({
       setViews(next)
       return true
     } catch {
-      notice('Browser storage unavailable. Camera positions could not be saved.')
+      notice(
+        t(
+          'Browser storage unavailable. Camera positions could not be saved.',
+          '浏览器存储不可用，无法保存视角。',
+        ),
+      )
       return false
     }
   }
   return (
     <>
-      <p>Saved in this browser for this world.</p>
+      <p>{t('Saved in this browser for this world.', '当前设计的视角保存在此浏览器中。')}</p>
       <form
         className="row"
         onSubmit={(e) => {
           e.preventDefault()
           const position = controls.capture()
-          if (!position) return notice('Wait for the 3D board to load')
+          if (!position) return notice(t('Wait for the 3D board to load', '请等待 3D 拼装板加载完成'))
           const name = title.trim()
           if (!name) return
-          if (views.some((v) => v.name === name)) return notice('Choose a different camera name')
+          if (views.some((v) => v.name === name))
+            return notice(t('Choose a different camera name', '视角名称已存在，请换一个名称'))
           if (save([...views, { name, ...position }])) setTitle('')
         }}
       >
         <input
-          aria-label="Camera name"
-          placeholder="Camera name"
+          aria-label={t('Camera name', '视角名称')}
+          placeholder={t('Camera name', '视角名称')}
           value={title}
           maxLength={48}
           onChange={(e) => setTitle(e.target.value)}
         />
         <button className="primary" disabled={!title.trim()}>
-          Save view
+          {t('Save view', '保存视角')}
         </button>
       </form>
       {views.map((view, i) => (
@@ -341,7 +359,10 @@ function Cameras({
             <Camera />
             <span>{view.name}</span>
           </button>
-          <Button label={'Delete camera ' + view.name} onClick={() => save(views.filter((_, j) => j !== i))}>
+          <Button
+            label={t('Delete camera ', '删除视角 ') + view.name}
+            onClick={() => save(views.filter((_, j) => j !== i))}
+          >
             <Trash2 />
           </Button>
         </div>
@@ -365,13 +386,17 @@ export function Environment({
   const [tab, setTab] = useState('World')
   const three = board.mode === '3d' && controls
   return (
-    <Panel title="Environment" side="view" close={close}>
+    <Panel title={t('Environment', '环境')} side="view" close={close}>
       <div className="environment">
         {three && (
           <div className="row">
-            {['World', 'Graphics', 'Cameras'].map((name) => (
+            {[
+              ['World', t('World', '场景')],
+              ['Graphics', t('Graphics', '画面')],
+              ['Cameras', t('Cameras', '视角')],
+            ].map(([name, text]) => (
               <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>
-                {name}
+                {text}
               </button>
             ))}
           </div>

@@ -1,3 +1,6 @@
+import { message } from './messages'
+import { LanguageSetting } from './LanguageSetting'
+import { t } from './i18n'
 import { useState } from 'react'
 import { FileDown, GitBranch, Check, Home, Presentation, Keyboard } from 'lucide-react'
 import { Button, Panel } from './ui'
@@ -10,7 +13,7 @@ import { world } from './worlds'
 
 function download(title: string, content: string) {
   const link = document.createElement('a')
-  link.download = title.replace(/[^\w .-]/g, '_') + '.json'
+  link.download = title.replace(/[^\p{L}\p{N}_ .-]/gu, '_') + '.json'
   link.href = URL.createObjectURL(new Blob([content], { type: 'application/json' }))
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 10000)
@@ -22,8 +25,14 @@ export function backup(p: Project) {
   )
 }
 export async function readDesign(file: File) {
-  if (file.size > 32 * 1024 * 1024) throw Error('File exceeds 32 MB')
-  const raw = JSON.parse(await file.text())
+  if (file.size > 32 * 1024 * 1024) throw Error(t('File exceeds 32 MB', '文件大小超过 32 MB'))
+  const content = await file.text()
+  let raw
+  try {
+    raw = JSON.parse(content)
+  } catch {
+    throw Error(t('The design file contains invalid JSON.', '设计文件的 JSON 格式无效。'))
+  }
   if (raw?.format === 'circuitslib-project-1') {
     validateProject(raw.project)
     return fork(raw.project, '')
@@ -52,9 +61,10 @@ export function Library({
   storage: string
 }) {
   const b = session.get().board
+  const [exportError, setExportError] = useState('')
   const [title, setTitle] = useState(b.title)
   return (
-    <Panel title="Design" close={close}>
+    <Panel title={t('Design', '设计')} close={close}>
       <form
         className="row"
         onSubmit={(e) => {
@@ -66,48 +76,65 @@ export function Library({
         }}
       >
         <input
-          aria-label="Design name"
+          aria-label={t('Design name', '设计名称')}
           value={title}
           maxLength={256}
           onChange={(e) => setTitle(e.target.value)}
         />
-        <Button label="Rename design" type="submit" disabled={!title.trim() || title.trim() === b.title}>
+        <Button
+          label={t('Rename design', '重命名设计')}
+          type="submit"
+          disabled={!title.trim() || title.trim() === b.title}
+        >
           <Check />
         </Button>
       </form>
       <p>
-        {storage} · {project.branches.length} {project.branches.length === 1 ? 'branch' : 'branches'}
+        {storage} · {project.branches.length}{' '}
+        {t(project.branches.length === 1 ? 'branch' : 'branches', '个分支')}
       </p>
       <button className="entry" onClick={history}>
         <GitBranch />
-        Branches & history
+        {t('Branches & history', '分支与历史')}
       </button>
       <button className="entry" onClick={present}>
         <Presentation />
-        Present
+        {t('Present', '演示')}
       </button>
       <button className="entry" onClick={shortcuts}>
         <Keyboard />
-        Keyboard shortcuts
+        {t('Keyboard shortcuts', '键盘快捷键')}
       </button>
-      <h3>Export</h3>
+      <LanguageSetting />
+      <h3>{t('Export', '导出')}</h3>
       <button className="entry" onClick={() => backup(project)}>
         <FileDown />
-        All branches & history
+        {t('All branches & history', '所有分支与历史记录')}
       </button>
       <button className="entry" onClick={() => download(b.title, exported(session.snapshot()))}>
         <FileDown />
-        Current design
+        {t('Current design', '当前设计')}
       </button>
       {b.mode === '3d' && (
-        <button className="entry" onClick={() => download(b.title + '.phys', exportDesktop(b))}>
+        <button
+          className="entry"
+          onClick={() => {
+            try {
+              download(b.title + '.phys', exportDesktop(b))
+              setExportError('')
+            } catch (error) {
+              setExportError(String(error))
+            }
+          }}
+        >
           <FileDown />
-          Desktop layout only
+          {t('Desktop layout only', '仅导出桌面版布局')}
         </button>
       )}
+      {exportError && <p role="alert">{message(exportError)}</p>}
       <button className="entry" onClick={home}>
         <Home />
-        Back to Home
+        {t('Back to Home', '返回首页')}
       </button>
     </Panel>
   )

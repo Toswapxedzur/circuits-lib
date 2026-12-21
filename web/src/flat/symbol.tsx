@@ -1,3 +1,5 @@
+import { t } from '../i18n'
+import { partName } from '../partNames'
 import { angleOf } from './physics'
 import type { Part, Reading } from '../types'
 import { catalog } from '../board'
@@ -21,10 +23,10 @@ function caption(p: Part) {
   if (p.model.startsWith('varres_')) return measure(10 + 990 * (p.control ?? 0), 'Ω')
   if (spec?.kind === 'BATTERY') return measure(value, 'V')
   if (spec?.kind === 'CAPACITOR') return measure(value, 'F')
-  if (p.model === 'switch') return (p.control ?? 0) > 0.5 ? 'Closed' : 'Open'
-  if (p.model === 'press') return (p.control ?? 0) > 0.5 ? 'Pressed' : 'Button'
+  if (p.model === 'switch') return (p.control ?? 0) > 0.5 ? t('Closed', '闭合') : t('Open', '断开')
+  if (p.model === 'press') return (p.control ?? 0) > 0.5 ? t('Pressed', '已按下') : t('Button', '按钮')
   if (p.model === 'tee_blue') return ''
-  return spec?.label ?? 'Junction'
+  return t(spec?.label ?? 'Junction', partName(p.model, 'zh-CN'))
 }
 
 // The desktop simulation gives us signed device currents. Positive travels

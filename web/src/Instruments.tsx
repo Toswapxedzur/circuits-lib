@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { Circle, Download, Pause, Play, Rewind, Square } from 'lucide-react'
+import { t, language } from './i18n'
 import { measurementChannels } from './board'
 import { Button, label, Panel } from './ui'
 import type { Session } from './sim/session'
@@ -29,13 +30,37 @@ type Props = {
   readOnly: boolean
 }
 
-const hints: Record<Layer, string> = {
-  off: '',
-  current: 'Conventional current along measured branches.',
-  voltage: 'Signed terminal voltage across each part.',
-  heat: 'Estimated resistive losses. Brighter means more watts.',
-  field: 'Local magnetic direction · ⊙ out of board · ⊗ into board.',
-  light: 'Powered laser rays and direct paths to sensors.',
+const quantityLabels: Record<Quantity, string> = {
+  voltage: '电压',
+  current: '电流',
+  power: '功率',
+  charge: '电荷量',
+  light: '光照',
+}
+const channels: Record<string, string> = {
+  pan: '水平',
+  tilt: '俯仰',
+  contact: '触点',
+  secondary: '次级',
+  amber: '黄灯',
+  green: '绿灯',
+  input: '输入',
+  output: '输出',
+}
+function channelLabel(id: string) {
+  const channel = id.split('~')[1]
+  return channel ? t(channel.toUpperCase(), channels[channel] ?? channel.toUpperCase()) : ''
+}
+const hints: Record<Layer, () => string> = {
+  off: () => '',
+  current: () => t('Conventional current along measured branches.', '箭头表示各测量支路的电流方向。'),
+  voltage: () => t('Signed terminal voltage across each part.', '显示各元件两端的电压，正负号表示极性。'),
+  heat: () =>
+    t('Estimated resistive losses. Brighter means more watts.', '估算电阻损耗。越亮表示损耗功率越大。'),
+  field: () =>
+    t('Local magnetic direction · ⊙ out of board · ⊗ into board.', '局部磁场方向 · ⊙ 垂直向外 · ⊗ 垂直向内'),
+  light: () =>
+    t('Powered laser rays and direct paths to sensors.', '显示通电激光器的光束和直达传感器的光路。'),
 }
 
 const format = (value: number) => String(Number(value.toPrecision(4)))
@@ -117,7 +142,15 @@ function Scope({
   const x = (sample: Sample) => ((sample.tick - first) * 288) / Math.max(1, last - first) + 3
   const series = probes.map((id) => samples.map((f) => measure(f.readings[id], quantity)))
   const values = series.flat().filter((x): x is number => x !== undefined && Number.isFinite(x))
-  if (!values.length) return <p>No {quantity} samples. Run the circuit or choose another probe.</p>
+  if (!values.length)
+    return (
+      <p>
+        {t(
+          `No ${quantity} samples. Run the circuit or choose another probe.`,
+          `暂无${quantityLabels[quantity]}数据。请运行仿真或选择其他探头。`,
+        )}
+      </p>
+    )
   const lo = Math.min(0, ...values),
     hi = Math.max(0, ...values)
   const y = (v: number) => (hi === lo ? 51 : 92 - ((v - lo) * 82) / (hi - lo))
@@ -128,7 +161,7 @@ function Scope({
         viewBox="0 0 294 102"
         className="lab-scope"
         role="img"
-        aria-label={quantity + ' over simulated time'}
+        aria-label={t(quantity + ' over simulated time', quantityLabels[quantity] + '随仿真时间的变化')}
       >
         <path d={'M3 ' + y(0) + 'h288'} stroke="#53617b" />
         <path d={'M' + cursor + ' 0v102'} stroke="#b1bdcf" strokeDasharray="2 4" />
@@ -231,15 +264,16 @@ export function Instruments({ session, open, close, selected, projectPoint, noti
     [board, open],
   )
   const first = primary.some((p) => p.id === probe) ? probe : primary[0]?.id
+  const locale = language()
   const options = useMemo(() => {
     const list = (second: boolean) =>
       primary.map((part, i) => (
         <option key={part.id} disabled={second && part.id === first} value={part.id}>
-          {label(part.model)} {part.id.split('~')[1]?.toUpperCase()} · {i + 1}
+          {label(part.model)} {channelLabel(part.id)} · {i + 1}
         </option>
       ))
     return [list(false), list(true)]
-  }, [primary, first])
+  }, [primary, first, locale])
   useEffect(() => {
     confirmRestore(undefined)
   }, [playback, state.board, state.running, open])
@@ -258,12 +292,12 @@ export function Instruments({ session, open, close, selected, projectPoint, noti
   function rewind() {
     if (!sample || recorder.recording || !recorder.live.includes(sample)) return
     const target = rewindTarget(session.get(), sample, readOnly, session.canSwitch())
-    if (!target) return notice('Pause a local simulation before rewinding.')
+    if (!target) return notice(t('Pause a local simulation before rewinding.', '请先暂停本地仿真，再回退。'))
     if (sample !== restore) return confirmRestore(sample)
     confirmRestore(undefined)
     session.restore(target)
     seek(undefined)
-    notice('Restored at ' + seconds(sample.tick) + ' s')
+    notice(t(`Restored at ${seconds(sample.tick)} s`, `已恢复到 ${seconds(sample.tick)} 秒`))
   }
 
   function record() {
@@ -304,33 +338,37 @@ export function Instruments({ session, open, close, selected, projectPoint, noti
         />
       )}
       {open && (
-        <Panel title="Instruments" side="right instruments" close={close}>
+        <Panel title={t('Instruments', '仪器')} side="right instruments" close={close}>
           <div className="row">
             <select
-              aria-label="Probe 1"
+              aria-label={t('Probe 1', '探头 1')}
               disabled={!first}
               value={first ?? ''}
               onChange={(e) => setProbe(e.target.value)}
             >
-              {!first && <option value="">No probes</option>}
+              {!first && <option value="">{t('No probes', '暂无探头')}</option>}
               {options[0]}
             </select>
             <select
-              aria-label="Measurement"
+              aria-label={t('Measurement', '测量项目')}
               value={quantity}
               onChange={(e) => setQuantity(e.target.value as Quantity)}
             >
               {Object.entries(units).map(([key, unit]) => (
                 <option key={key} value={key}>
-                  {key[0].toUpperCase() + key.slice(1)} · {unit}
+                  {t(key[0].toUpperCase() + key.slice(1), quantityLabels[key as Quantity])} · {unit}
                 </option>
               ))}
             </select>
           </div>
           {first && (
             <div className="row">
-              <select aria-label="Probe 2" value={second} onChange={(e) => setCompare(e.target.value)}>
-                <option value="">Compare…</option>
+              <select
+                aria-label={t('Probe 2', '探头 2')}
+                value={second}
+                onChange={(e) => setCompare(e.target.value)}
+              >
+                <option value="">{t('Compare…', '对比…')}</option>
                 {options[1]}
               </select>
               <div className="lab-values">
@@ -348,12 +386,17 @@ export function Instruments({ session, open, close, selected, projectPoint, noti
           {sample && first && <Scope samples={samples} index={index} probes={probes} quantity={quantity} />}
           <div className="lab-line">
             <strong>
-              {playback?.source ?? 'Live'} · {sample ? seconds(sample.tick) : '—'} s
+              {playback
+                ? playback.source === 'Recording'
+                  ? t('Recording', '实验记录')
+                  : t('History', '历史记录')
+                : t('Live', '实时')}{' '}
+              · {sample ? seconds(sample.tick) : '—'} s
             </strong>
-            {playback && <button onClick={() => seek(undefined)}>Live</button>}
+            {playback && <button onClick={() => seek(undefined)}>{t('Live', '实时')}</button>}
             {local && (
               <Button
-                label={state.running ? 'Pause simulation' : 'Run simulation'}
+                label={state.running ? t('Pause simulation', '暂停仿真') : t('Run simulation', '运行仿真')}
                 disabled={state.connection !== 'connected'}
                 onClick={session.run}
               >
@@ -363,7 +406,7 @@ export function Instruments({ session, open, close, selected, projectPoint, noti
           </div>
           <input
             type="range"
-            aria-label="Inspect time"
+            aria-label={t('Inspect time', '查看时间点')}
             min={0}
             max={Math.max(0, samples.length - 1)}
             value={Math.max(index, 0)}
@@ -380,13 +423,15 @@ export function Instruments({ session, open, close, selected, projectPoint, noti
           {canRewind && restore === sample ? (
             <>
               <p>
-                Restore the circuit and charge at {seconds(sample.tick)} s? Later edits and undo history will
-                be lost.
+                {t(
+                  `Restore the circuit and charge at ${seconds(sample.tick)} s? Later edits and undo history will be lost.`,
+                  `要恢复到 ${seconds(sample.tick)} 秒时的电路和电荷量吗？此后的编辑和撤销记录将丢失。`,
+                )}
               </p>
               <div className="row">
-                <button onClick={() => confirmRestore(undefined)}>Cancel</button>
+                <button onClick={() => confirmRestore(undefined)}>{t('Cancel', '取消')}</button>
                 <button className="primary" onClick={rewind}>
-                  Restore
+                  {t('Restore', '恢复')}
                 </button>
               </div>
             </>
@@ -395,21 +440,32 @@ export function Instruments({ session, open, close, selected, projectPoint, noti
               <div className="row">
                 <button disabled={samples.length < 2 && !recorder.tape.length} onClick={replay}>
                   {playback?.playing ? <Pause /> : <Play />}
-                  {playback?.playing ? 'Hold' : 'Replay'}
+                  {playback?.playing ? t('Hold', '暂停回放') : t('Replay', '回放')}
                 </button>
-                <button disabled={!canRewind} title="Pause and select a recent local sample" onClick={rewind}>
+                <button
+                  disabled={!canRewind}
+                  title={t('Pause and select a recent local sample', '暂停仿真并选择最近的本地采样点')}
+                  onClick={rewind}
+                >
                   <Rewind />
-                  Rewind
+                  {t('Rewind', '回退')}
                 </button>
               </div>
               {playback && (
                 <p>
-                  {local ? 'Pause to restore a recent sample.' : 'Replay is view only.'} The board stays live.
+                  {local
+                    ? t(
+                        'Pause to restore a recent sample. The board stays live.',
+                        '暂停仿真后可恢复到最近的采样点。电路仍显示实时状态。',
+                      )
+                    : t('Replay is view only. The board stays live.', '回放仅供查看。电路仍显示实时状态。')}
                 </p>
               )}
             </>
           )}
-          <h3>Experiment · {recorder.tape.length} samples</h3>
+          <h3>
+            {t(`Experiment · ${recorder.tape.length} samples`, `实验 · ${recorder.tape.length} 个采样点`)}
+          </h3>
           <div className="row">
             <button
               className="primary"
@@ -417,16 +473,20 @@ export function Instruments({ session, open, close, selected, projectPoint, noti
               onClick={record}
             >
               {recorder.recording ? <Square /> : <Circle />}
-              {recorder.recording ? 'Stop' : replace ? 'Replace' : 'Record'}
+              {recorder.recording ? t('Stop', '停止') : replace ? t('Replace', '覆盖') : t('Record', '记录')}
             </button>
             {replace ? (
-              <button onClick={() => confirmReplace(false)}>Cancel</button>
+              <button onClick={() => confirmReplace(false)}>{t('Cancel', '取消')}</button>
             ) : (
               (['csv', 'json'] as const).map((format) => (
                 <button
                   key={format}
                   disabled={!exportSamples.length}
-                  title={'Export ' + (recorder.tape.length ? 'recording' : 'history')}
+                  title={
+                    recorder.tape.length
+                      ? t('Export recording', '导出实验记录')
+                      : t('Export history', '导出历史记录')
+                  }
                   onClick={() => download(exportSamples, format)}
                 >
                   <Download />
@@ -436,25 +496,27 @@ export function Instruments({ session, open, close, selected, projectPoint, noti
             )}
           </div>
           {replace ? (
-            <p>Replace the previous recording?</p>
+            <p>{t('Replace the previous recording?', '覆盖上次的记录？')}</p>
           ) : recorder.ended ? (
             <p>{recorder.ended}</p>
           ) : (
-            recorder.tape.length > 0 && <p>Export before leaving this project.</p>
+            recorder.tape.length > 0 && (
+              <p>{t('Export before leaving this project.', '离开此项目之前，请先导出记录。')}</p>
+            )
           )}
-          <h3>Visualization</h3>
+          <h3>{t('Visualization', '可视化')}</h3>
           <select
-            aria-label="Visualization layer"
+            aria-label={t('Visualization layer', '可视化图层')}
             value={layer}
             onChange={(e) => setLayer(e.target.value as Layer)}
           >
             {Object.entries(layers).map(([id, name]) => (
               <option key={id} value={id} disabled={id === 'light' && board.mode !== '3d'}>
-                {name}
+                {name()}
               </option>
             ))}
           </select>
-          {layer !== 'off' && <p>{hints[layer]}</p>}
+          {layer !== 'off' && <p>{hints[layer]()}</p>}
         </Panel>
       )}
     </>

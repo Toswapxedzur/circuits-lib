@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { catalog, invalidPlacementIndex, released } from './board'
 import type { Board, Part } from './types'
 import { design, uid, validate, type World } from './worlds'
@@ -155,8 +156,8 @@ export function commit(p: Project, message: string): Project {
 
 export function restore(p: Project, id: string): Project {
   const target = revision(p, id)
-  if (dirty(p)) p = commit(p, 'Save changes before restore')
-  return record(p, checkout(p, target.board), 'Restore ' + id.slice(0, 8))
+  if (dirty(p)) p = commit(p, t('Save changes before restore', '恢复前保存修改'))
+  return record(p, checkout(p, target.board), t('Restore ', '恢复版本 ') + id.slice(0, 8))
 }
 
 const settings = [
@@ -362,7 +363,12 @@ export function merge(p: Project, name: string, choices: Choices = {}, message?:
   if (blocked) throw Error(blocked)
   if (conflicts.some(({ key }) => choices[key] !== 'ours' && choices[key] !== 'theirs'))
     throw Error('Resolve each conflict before merging.')
-  return record(p, checkout(p, board), message ?? 'Merge ' + name + ' into ' + p.active, branch(p, name).head)
+  return record(
+    p,
+    checkout(p, board),
+    message ?? t('Merge ' + name + ' into ' + p.active, '将 ' + name + ' 合并到 ' + p.active),
+    branch(p, name).head,
+  )
 }
 
 const boardKeys = [...settings, 'parts'] as const

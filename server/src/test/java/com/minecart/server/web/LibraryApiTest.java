@@ -2,6 +2,7 @@ package com.minecart.server.web;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import io.netty.handler.codec.http.DefaultHttpHeaders;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,6 +37,24 @@ class LibraryApiTest {
     @AfterEach void stop() {
         server.close();
         http.close();
+    }
+
+    @Test void rateLimitsUseOnlyOneAddressFromAnEnabledLocalProxy() {
+        var local = new InetSocketAddress("127.0.0.1", 4876).getAddress();
+        var direct = new InetSocketAddress("192.0.2.1", 1234).getAddress();
+        var headers = new DefaultHttpHeaders();
+        String key = "X-Forwarded-For";
+        assertEquals("127.0.0.1", LibraryApi.rateLimitAddress(local, headers, true));
+        headers.set(key, "192.0.2.2");
+        assertEquals("127.0.0.1", LibraryApi.rateLimitAddress(local, headers, false));
+        assertEquals("192.0.2.1", LibraryApi.rateLimitAddress(direct, headers, true));
+        assertEquals("192.0.2.2", LibraryApi.rateLimitAddress(local, headers, true));
+        headers.add(key, "192.0.2.3");
+        assertEquals("127.0.0.1", LibraryApi.rateLimitAddress(local, headers, true));
+        headers.set(key, "192.0.2.2, 192.0.2.3");
+        assertEquals("127.0.0.1", LibraryApi.rateLimitAddress(local, headers, true));
+        headers.set(key, "2001:db8::1");
+        assertEquals("2001:db8:0:0:0:0:0:1", LibraryApi.rateLimitAddress(local, headers, true));
     }
 
     private class Client {

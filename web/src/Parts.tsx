@@ -29,7 +29,9 @@ import { SymbolView } from './flat/symbol'
 import type { SceneProps } from './viewport'
 import type { Part } from './types'
 import './parts.css'
-import { Button, Panel, label } from './ui'
+import { Button, Panel } from './ui'
+import { language, t } from './i18n'
+import { drawerName, matchesPart } from './partNames'
 import type { Renderer } from './render'
 
 function Thumbnail({
@@ -154,7 +156,7 @@ export function Fan({ deck, index, choose, renderer }: DeckProps) {
     return at
   })
   return (
-    <div className="fan" aria-label="Hand">
+    <div className="fan" aria-label={t('Hand', '元件栏')}>
       {deck.map((m, i) => {
         const delta = centers[i] - centers[index]
         const angle = delta * 8.4
@@ -192,34 +194,26 @@ interface DrawerProps extends DeckProps {
 const snapGroups = { ...families, 'Clear fibre': fibreEnds.join(' ') }
 // Keep the schematic motor in Power. All other motion parts are 3D-only.
 const flatGroups = { ...families, Power: families.Power + ' motor', Motion: '' }
-const fibreSearch = [
-  'fibre',
-  'clearfibre',
-  'opticalfibre',
-  'fibreoptic',
-  'fibrecable',
-  'cable',
-  'adapter',
-  'adapters',
-]
+const categories: Record<keyof typeof snapGroups, string> = {
+  Power: '电源',
+  Light: '光源',
+  Optics: '光学',
+  Panels: '玻璃板',
+  Motion: '运动',
+  Instruments: '仪器',
+  Controls: '控制',
+  Sensors: '传感器',
+  Wires: '导线',
+  Electronics: '电子元件',
+  Sound: '声音',
+  Accessories: '配件',
+  'Clear fibre': '透明光纤',
+}
+const tabs = { Catalog: '目录', Collections: '集合', Modules: '模块' }
+type Tab = keyof typeof tabs
 function drawerLabel(model: string) {
-  if (model === 'fiber') return 'Fixed fibre'
-  if (model === 'adapters') return 'Fixed adapters'
-  return label(model)
+  return drawerName(model, language())
 }
-function matches(model: string, query: string, flat: boolean) {
-  if (!query) return true
-  const normalize = (s: string) =>
-    s
-      .toLowerCase()
-      .replace(/[µμ]/g, 'u')
-      .replace(/[ _#·-]/g, '')
-      .replaceAll('fiber', 'fibre')
-  const term = normalize(query)
-  if (!flat && fibreEnds.includes(model) && fibreSearch.includes(term)) return true
-  return [model, label(model), drawerLabel(model)].some((s) => normalize(s).includes(term))
-}
-type Tab = 'Catalog' | 'Collections' | 'Modules'
 export function Drawer(props: DrawerProps) {
   const { deck, index, renderer, close, flat, update } = props
   const [tab, open] = useState<Tab>('Catalog')
@@ -232,7 +226,7 @@ export function Drawer(props: DrawerProps) {
     : flat
       ? ['junction', ...schematic]
       : physical
-  const parts = available.filter((m) => matches(m, query, flat))
+  const parts = available.filter((m) => matchesPart(m, query, flat))
   const [focus, point] = useState(0)
   const id = parts[focus]
   function take(dir: number, model = id) {
@@ -257,6 +251,7 @@ export function Drawer(props: DrawerProps) {
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      if (e.isComposing || e.keyCode === 229) return
       if (tab !== 'Catalog' || e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLSelectElement)
         return
       if (e.target instanceof HTMLInputElement && e.key !== 'Escape' && e.key !== 'Enter') return
@@ -276,14 +271,20 @@ export function Drawer(props: DrawerProps) {
   })
   return (
     <Panel
-      title={tab === 'Catalog' ? `Parts · ${parts.length}` : flat ? 'Schematic parts' : 'Snap parts'}
+      title={
+        tab === 'Catalog'
+          ? t(`Parts · ${parts.length}`, `元件 · ${parts.length}`)
+          : flat
+            ? t('Schematic parts', '原理图元件')
+            : t('Snap parts', '拼装元件')
+      }
       side="drawer part-library"
       close={close}
     >
-      <nav className="part-tabs" aria-label="Parts library">
+      <nav className="part-tabs" aria-label={t('Parts library', '元件库')}>
         {(['Catalog', 'Collections', 'Modules'] as const).map((name) => (
           <button key={name} aria-pressed={tab === name} onClick={() => open(name)}>
-            {name}
+            {t(name, tabs[name])}
           </button>
         ))}
       </nav>
@@ -296,8 +297,8 @@ export function Drawer(props: DrawerProps) {
               <Search />
               <input
                 type="search"
-                placeholder="Find a part"
-                aria-label="Find a part"
+                placeholder={t('Find a part', '搜索元件')}
+                aria-label={t('Find a part', '搜索元件')}
                 value={query}
                 onChange={(e) => {
                   search(e.target.value)
@@ -306,7 +307,7 @@ export function Drawer(props: DrawerProps) {
               />
             </label>
             <select
-              aria-label="Part category"
+              aria-label={t('Part category', '元件类别')}
               value={family}
               onChange={(e) => {
                 filter(e.target.value)
@@ -314,11 +315,13 @@ export function Drawer(props: DrawerProps) {
                 point(0)
               }}
             >
-              <option value="">All parts</option>
+              <option value="">{t('All parts', '全部元件')}</option>
               {Object.entries(groups)
                 .filter(([, list]) => !flat || list.split(' ').some((m) => schematic.includes(m)))
                 .map(([name]) => (
-                  <option key={name}>{name}</option>
+                  <option key={name} value={name}>
+                    {t(name, categories[name as keyof typeof categories])}
+                  </option>
                 ))}
             </select>
           </div>
@@ -334,32 +337,54 @@ export function Drawer(props: DrawerProps) {
                 onDoubleClick={() => take(1, m)}
               >
                 <Thumbnail renderer={renderer} model={m} flat={flat} />
-                {deck.includes(m) && <Check className="in-hand" aria-label="In hand" />}
+                {deck.includes(m) && <Check className="in-hand" aria-label={t('In hand', '已加入元件栏')} />}
                 <span>{drawerLabel(m)}</span>
               </button>
             ))}
-            {!parts.length && <p>No matches</p>}
+            {!parts.length && <p>{t('No matches', '未找到匹配的元件')}</p>}
           </div>
           {!flat && (family || query) && parts.some((m) => fibreEnds.includes(m)) && (
             <small className="fibre-help">
-              To fit clear fibre, place a light and a receiver. Choose <strong>Fibre to</strong> in the
-              light’s inspector.
+              {language() === 'zh-CN' ? (
+                <>
+                  先放置光源和接收器，然后在光源属性中选择“<strong>光纤接至</strong>”。
+                </>
+              ) : (
+                <>
+                  To fit clear fibre, place a light and a receiver. Choose <strong>Fibre to</strong> in the
+                  light’s inspector.
+                </>
+              )}
             </small>
           )}
           <div className="row insert">
-            <Button label="Add left ([)" disabled={!id} onClick={() => take(-1)}>
+            <Button label={t('Add left ([)', '添加到左侧 ([)')} disabled={!id} onClick={() => take(-1)}>
               <ArrowLeftToLine />
-              Left
+              {t('Left', '左侧')}
             </Button>
-            <Button label="Replace (Enter)" disabled={!id} onClick={() => take(0)}>
+            <Button
+              className="replace-part"
+              label={t('Replace (Enter)', '替换 (Enter)')}
+              disabled={!id}
+              onClick={() => take(0)}
+            >
               <Replace />
-              Replace
+              {t('Replace', '替换')}
             </Button>
-            <Button className="primary" label="Add right (])" disabled={!id} onClick={() => take(1)}>
-              Right
+            <Button
+              className="primary"
+              label={t('Add right (])', '添加到右侧 (])')}
+              disabled={!id}
+              onClick={() => take(1)}
+            >
+              {t('Right', '右侧')}
               <ArrowRightToLine />
             </Button>
-            <Button label="Remove held part (Delete)" disabled={!index} onClick={remove}>
+            <Button
+              label={t('Remove held part (Delete)', '移除当前元件 (Delete)')}
+              disabled={!index}
+              onClick={remove}
+            >
               <Trash2 />
             </Button>
           </div>
@@ -399,14 +424,14 @@ function ShelfView({
     const choices = modules
       ? board.parts.map((p) => ({ id: p.id, model: p.model, pos: location(p, flat) }))
       : (flat ? ['junction', ...schematic] : physical).map((model) => ({ id: model, model, pos: '' }))
-    return choices.filter(({ model }) => matches(model, query, flat))
+    return choices.filter(({ model }) => matchesPart(model, query, flat))
   }, [board.parts, modules, creating, flat, query])
   const kind = modules ? 'module' : 'collection'
   function refresh() {
     try {
       setItems(shelf(board.mode).filter((item) => item.kind === kind))
     } catch {
-      notice('Browser storage unavailable')
+      notice(t('Browser storage unavailable', '无法使用浏览器存储空间'))
     }
   }
   useEffect(() => {
@@ -426,7 +451,7 @@ function ShelfView({
     const title = name.trim()
     if (!title || !ids.size) return
     if (items.some((item) => item.name.toLowerCase() === title.toLowerCase())) {
-      notice('This name is taken. Choose a different one.')
+      notice(t('This name is taken. Choose a different one.', '名称已被使用，请换一个名称。'))
       return
     }
     const common = { id: uid(), mode: board.mode, name: title }
@@ -438,7 +463,11 @@ function ShelfView({
       refresh()
       create(false)
     } catch (e) {
-      notice(e instanceof DOMException ? 'Could not save in this browser' : (e as Error).message)
+      notice(
+        e instanceof DOMException
+          ? t('Could not save in this browser', '无法在此浏览器中保存')
+          : (e as Error).message,
+      )
     }
   }
   function loadItem(item: SavedItem, append = false) {
@@ -466,20 +495,20 @@ function ShelfView({
     return (
       <>
         <input
-          aria-label="Name"
-          placeholder={modules ? 'Module name' : 'Collection name'}
+          aria-label={t('Name', '名称')}
+          placeholder={modules ? t('Module name', '模块名称') : t('Collection name', '集合名称')}
           maxLength={64}
           value={name}
           onChange={(e) => rename(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') save()
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) save()
           }}
         />
         <div className="part-tools">
           <input
             type="search"
-            aria-label="Filter parts"
-            placeholder="Filter parts"
+            aria-label={t('Filter parts', '筛选元件')}
+            placeholder={t('Filter parts', '筛选元件')}
             value={query}
             onChange={(e) => {
               setPage(0)
@@ -488,29 +517,29 @@ function ShelfView({
           />
           {modules && (
             <button disabled={!ids.size} onClick={() => pick(connected(board, ids))}>
-              Connected
+              {t('Connected', '选中相连元件')}
             </button>
           )}
           <button
             disabled={!shown.length}
             onClick={() => pick(new Set([...ids, ...shown.map((entry) => entry.id)]))}
           >
-            All
+            {t('All', '全选')}
           </button>
           <button disabled={!ids.size} onClick={() => pick(new Set())}>
-            Clear
+            {t('Clear', '清空')}
           </button>
         </div>
         {pages > 1 && (
           <div className="row">
             <button disabled={!current} onClick={() => setPage(current - 1)}>
-              Previous
+              {t('Previous', '上一页')}
             </button>
             <small>
               {current + 1} / {pages}
             </small>
             <button disabled={current + 1 >= pages} onClick={() => setPage(current + 1)}>
-              Next
+              {t('Next', '下一页')}
             </button>
           </div>
         )}
@@ -533,12 +562,12 @@ function ShelfView({
               {ids.has(id) && <Check />}
             </button>
           ))}
-          {!shown.length && <p>No matches</p>}
+          {!shown.length && <p>{t('No matches', '未找到匹配的元件')}</p>}
         </div>
         <div className="row">
-          <button onClick={() => create(false)}>Cancel</button>
+          <button onClick={() => create(false)}>{t('Cancel', '取消')}</button>
           <button className="primary" disabled={!name.trim() || !ids.size} onClick={save}>
-            Save · {ids.size}
+            {t('Save', '保存')} · {ids.size}
           </button>
         </div>
       </>
@@ -553,18 +582,19 @@ function ShelfView({
             parts
               .slice(0, 8)
               .map((part) => drawerLabel(typeof part === 'string' ? part : part.model))
-              .join(', ') + (parts.length > 8 ? '…' : '')
+              .join(t(', ', '、')) + (parts.length > 8 ? '…' : '')
           return (
             <div key={item.id} className="part-saved">
               <div className="part-info">
                 <strong>{item.name}</strong>
                 <small title={preview}>
-                  {parts.length} {parts.length === 1 ? 'part' : 'parts'} · {preview}
+                  {t(`${parts.length} ${parts.length === 1 ? 'part' : 'parts'}`, `${parts.length} 个元件`)} ·{' '}
+                  {preview}
                 </small>
               </div>
               {confirm === item.id ? (
                 <>
-                  <button onClick={() => deleting('')}>Cancel</button>
+                  <button onClick={() => deleting('')}>{t('Cancel', '取消')}</button>
                   <button
                     className="danger"
                     onClick={() => {
@@ -573,22 +603,27 @@ function ShelfView({
                         deleting('')
                         refresh()
                       } catch {
-                        notice('Browser storage unavailable')
+                        notice(t('Browser storage unavailable', '无法使用浏览器存储空间'))
                       }
                     }}
                   >
-                    Delete
+                    {t('Delete', '删除')}
                   </button>
                 </>
               ) : (
                 <>
-                  <button onClick={() => loadItem(item)}>{modules ? 'Insert' : 'Use hand'}</button>
+                  <button onClick={() => loadItem(item)}>
+                    {modules ? t('Insert', '插入') : t('Use hand', '换成此集合')}
+                  </button>
                   {!modules && (
-                    <Button label="Add collection to hand" onClick={() => loadItem(item, true)}>
+                    <Button
+                      label={t('Add collection to hand', '将集合加入元件栏')}
+                      onClick={() => loadItem(item, true)}
+                    >
                       <ListPlus />
                     </Button>
                   )}
-                  <Button label={'Remove ' + item.name} onClick={() => deleting(item.id)}>
+                  <Button label={t('Remove ', '移除 ') + item.name} onClick={() => deleting(item.id)}>
                     <Trash2 />
                   </Button>
                 </>
@@ -600,14 +635,25 @@ function ShelfView({
           <p>
             {modules
               ? board.parts.length
-                ? 'Save parts together to reuse their layout and settings.'
-                : 'Place parts on the board to save a module.'
-              : 'Build a hand of parts to reuse on other ' + (flat ? 'schematics.' : 'snap boards.')}
+                ? t(
+                    'Save parts together to reuse their layout and settings.',
+                    '将元件保存为模块，方便下次复用布局和设置。',
+                  )
+                : t('Place parts on the board to save a module.', '先在板上放置元件，再保存为模块。')
+              : flat
+                ? t(
+                    'Build a hand of parts to reuse on other schematics.',
+                    '保存常用元件，方便在其他原理图中复用。',
+                  )
+                : t(
+                    'Build a hand of parts to reuse on other snap boards.',
+                    '保存常用元件，方便在其他拼装板上复用。',
+                  )}
           </p>
         )}
       </div>
       <button className="primary new-item" disabled={modules && !board.parts.length} onClick={start}>
-        <Plus /> New {kind}
+        <Plus /> {modules ? t('New module', '新建模块') : t('New collection', '新建集合')}
       </button>
     </>
   )

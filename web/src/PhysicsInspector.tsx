@@ -1,3 +1,4 @@
+import { t, language } from './i18n'
 import { useMemo } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { emission, brightness } from './lightPaths'
@@ -42,21 +43,43 @@ function Driver({ p, editor, update }: Props) {
           {part.y ? ' ↑' + part.y / 5 : ''}
         </option>
       )),
-    [parts, p.id],
+    [parts, p.id, language()],
   )
   return (
     <label className="physics-driver">
-      {p.joint === 'spring' ? 'Anchor' : 'Driver'}
+      {p.joint === 'spring' ? t('Anchor', '锚点') : t('Driver', '驱动元件')}
       <select
-        title={p.driver ?? 'Choose a part'}
+        title={p.driver ?? t('Choose a part', '选择元件')}
         value={p.driver ?? ''}
         onChange={(e) => update({ driver: e.target.value || undefined })}
       >
-        <option value="">{p.joint === 'spring' ? 'Starting position' : 'Independent'}</option>
+        <option value="">
+          {p.joint === 'spring' ? t('Starting position', '初始位置') : t('Independent', '独立')}
+        </option>
         {options}
       </select>
     </label>
   )
+}
+
+const choiceNames: Record<string, string> = {
+  red: '红色',
+  green: '绿色',
+  blue: '蓝色',
+  white: '白色',
+  shaft: '转轴',
+  gear: '齿轮',
+  hinge: '铰链',
+  spring: '弹簧',
+  plastic: '塑料',
+  wood: '木材',
+  rubber: '橡胶',
+  steel: '钢',
+  glass: '玻璃',
+}
+function choiceName(value: string, capitalize = false) {
+  const english = capitalize ? value[0].toUpperCase() + value.slice(1) : value
+  return t(english, choiceNames[value] ?? english)
 }
 
 function Choice<T extends string>({
@@ -79,7 +102,7 @@ function Choice<T extends string>({
         {empty && <option value="">{empty}</option>}
         {values.map((v) => (
           <option key={v} value={v}>
-            {v[0].toUpperCase() + v.slice(1)}
+            {choiceName(v, true)}
           </option>
         ))}
       </select>
@@ -123,14 +146,14 @@ export function PhysicsInspector({ p, editor, update }: Props) {
       {emission(p) && (
         <>
           <Choice
-            title="Light tint"
-            empty="Original"
+            title={t('Light tint', '光源颜色')}
+            empty={t('Original', '原色')}
             values={['red', 'green', 'blue', 'white'] as const}
             value={p.tint}
             change={(tint) => update({ tint })}
           />
           <label>
-            Brightness · {Math.round(brightness(p) * 100)}%
+            {t('Brightness ·', '亮度 ·')} {Math.round(brightness(p) * 100)}%
             <input
               type="range"
               min={limits.brightness[0]}
@@ -144,20 +167,24 @@ export function PhysicsInspector({ p, editor, update }: Props) {
       )}
       {['photo', 'photodiode', 'solar_panel'].includes(p.model) && (
         <Choice
-          title="Color filter"
-          empty="None"
+          title={t('Color filter', '滤光片')}
+          empty={t('None', '无')}
           values={['red', 'green', 'blue'] as const}
           value={p.filter}
           change={(filter) => update({ filter })}
         />
       )}
-      {p.model === 'lens' && number('refractiveIndex', 'Refractive index', 1.5)}
+      {p.model === 'lens' && number('refractiveIndex', t('Refractive index', '折射率'), 1.5)}
       {builtin && !fixedDrive && (
         <label
           className="motor-enable"
-          title={linked ? 'The mechanical link enables motor physics' : undefined}
+          title={
+            linked
+              ? t('The mechanical link enables motor physics', '建立机械连接后，自动启用电机物理模拟')
+              : undefined
+          }
         >
-          {linked ? 'Motor physics · linked' : 'Motor physics'}
+          {linked ? t('Motor physics · linked', '电机物理模拟 · 已连接') : t('Motor physics', '电机物理模拟')}
           <input
             type="checkbox"
             checked={!!rotating}
@@ -169,11 +196,11 @@ export function PhysicsInspector({ p, editor, update }: Props) {
       {rotating && rotor && (
         <div className="meters">
           <div>
-            <small>Speed</small>
+            <small>{t('Speed', '转速')}</small>
             <strong>{+((rotor.speed * 30) / Math.PI).toFixed(1)} rpm</strong>
           </div>
           <div>
-            <small>Torque</small>
+            <small>{t('Torque', '扭矩')}</small>
             <strong>{measure(rotor.torque, 'N·m')}</strong>
           </div>
         </div>
@@ -181,16 +208,22 @@ export function PhysicsInspector({ p, editor, update }: Props) {
       {p.loose && (
         <>
           <button className="primary" onClick={() => update({ loose: undefined })}>
-            Return to board
+            {t('Return to board', '放回底板')}
           </button>
-          <p>Disconnected{body ? ' · ' + Math.hypot(...body.velocity).toFixed(1) + ' units/s' : ''}</p>
+          <p>
+            {t('Disconnected', '已断开')}
+            {body ? ' · ' + Math.hypot(...body.velocity).toFixed(1) + t(' units/s', ' 单位/秒') : ''}
+          </p>
         </>
       )}
       <details className="physics-group">
-        <summary>Mechanical link{p.joint && ' · ' + p.joint}</summary>
+        <summary>
+          {t('Mechanical link', '机械连接')}
+          {p.joint && ' · ' + choiceName(p.joint)}
+        </summary>
         <Choice
-          title="Joint"
-          empty="None"
+          title={t('Joint', '连接类型')}
+          empty={t('None', '无')}
           values={['shaft', 'gear', 'hinge', 'spring'] as const}
           value={p.joint}
           change={(joint) =>
@@ -205,50 +238,62 @@ export function PhysicsInspector({ p, editor, update }: Props) {
         {p.joint && <Driver p={p} editor={editor} update={update} />}
         {rotary(p) &&
           p.driver &&
-          number('ratio', p.joint === 'gear' ? 'Speed × (reversed)' : 'Speed ratio', 1)}
-        {spring && number('stiffness', 'Spring stiffness', 12)}
-        {spring && !p.loose && <p>Release one end to stretch the spring.</p>}
-        {p.joint === 'hinge' && number('stiffness', 'Return (N·m/rad)', 0.01)}
+          number(
+            'ratio',
+            p.joint === 'gear' ? t('Speed × (reversed)', '转速比（反向）') : t('Speed ratio', '转速比'),
+            1,
+          )}
+        {spring && number('stiffness', t('Spring stiffness', '弹簧刚度'), 12)}
+        {spring && !p.loose && <p>{t('Release one end to stretch the spring.', '释放一端即可拉伸弹簧。')}</p>}
+        {p.joint === 'hinge' && number('stiffness', t('Return (N·m/rad)', '复位刚度 (N·m/rad)'), 0.01)}
         {rotating && (
           <>
             {!builtin && (
               <Choice
-                title="Axis"
+                title={t('Axis', '旋转轴')}
                 values={['x', 'y', 'z'] as const}
                 value={p.axis ?? 'y'}
                 change={(axis) => update({ axis })}
               />
             )}
-            {number('load', 'Load (N·m)', 0)}
-            {number('inertia', 'Inertia (kg·m²)', inertia(p))}
-            {rotor && <p>Angle · {+(((rotor.angle * 180) / Math.PI) % 360).toFixed(1)}°</p>}
+            {number('load', t('Load (N·m)', '负载 (N·m)'), 0)}
+            {number('inertia', t('Inertia (kg·m²)', '转动惯量 (kg·m²)'), inertia(p))}
+            {rotor && (
+              <p>
+                {t('Angle ·', '角度 ·')} {+(((rotor.angle * 180) / Math.PI) % 360).toFixed(1)}°
+              </p>
+            )}
           </>
         )}
       </details>
       <details className="physics-group">
-        <summary>Body · {material}</summary>
+        <summary>
+          {t('Body', '物体')} · {choiceName(material)}
+        </summary>
         <Choice
-          title="Material"
+          title={t('Material', '材质')}
           values={['plastic', 'wood', 'rubber', 'steel', 'glass'] as const}
           value={material}
           change={(material) => update({ material })}
         />
-        {material === 'glass' && p.model !== 'lens' && number('refractiveIndex', 'Refractive index', 1.5)}
-        {number('mass', 'Mass', massOf(p))}
-        {number('friction', 'Friction', frictionOf(p))}
-        {number('restitution', 'Restitution', restitutionOf(p))}
+        {material === 'glass' &&
+          p.model !== 'lens' &&
+          number('refractiveIndex', t('Refractive index', '折射率'), 1.5)}
+        {number('mass', t('Mass', '质量'), massOf(p))}
+        {number('friction', t('Friction', '摩擦系数'), frictionOf(p))}
+        {number('restitution', t('Restitution', '恢复系数'), restitutionOf(p))}
         {[p.mass, p.friction, p.restitution].some((v) => v !== undefined) && (
           <button
             className="meter-reset"
             onClick={() => update({ mass: undefined, friction: undefined, restitution: undefined })}
           >
-            <RotateCcw /> Material defaults
+            <RotateCcw /> {t('Material defaults', '恢复材质默认值')}
           </button>
         )}
         {!p.loose && (
           <>
             <VectorInput
-              label="Launch velocity"
+              label={t('Launch velocity', '初速度')}
               name="impulse"
               value={p.impulse}
               notice={notice}
@@ -256,27 +301,30 @@ export function PhysicsInspector({ p, editor, update }: Props) {
             />
             <p>
               {p.ejected
-                ? 'Reinsert the cell first.'
+                ? t('Reinsert the cell first.', '请先装回电池。')
                 : p.locked
-                  ? 'Unlock to release.'
-                  : 'Release disconnects the part and reserves its spot.'}
+                  ? t('Unlock to release.', '请先解锁再释放。')
+                  : t(
+                      'Release disconnects the part and reserves its spot.',
+                      '释放后，元件会断开连接，原位置保留。',
+                    )}
             </p>
             <button
               className="primary"
               disabled={p.ejected || p.locked}
               onClick={() => update({ loose: true })}
             >
-              Release part
+              {t('Release part', '释放元件')}
             </button>
           </>
         )}
       </details>
       <details className="physics-group">
-        <summary>Magnetism &amp; flow</summary>
-        {number('magnetic', 'Magnet (±X)', p.model === 'magnet' ? 1 : 0)}
-        {number('coil', 'Coil turns', coilTurns(p))}
-        {number('area', 'Area ×', 1)}
-        {number('lift', 'Lift coefficient', 0)}
+        <summary>{t('Magnetism & flow', '磁场与流体')}</summary>
+        {number('magnetic', t('Magnet (±X)', '磁力 (±X)'), p.model === 'magnet' ? 1 : 0)}
+        {number('coil', t('Coil turns', '线圈匝数'), coilTurns(p))}
+        {number('area', t('Area ×', '面积倍数'), 1)}
+        {number('lift', t('Lift coefficient', '升力系数'), 0)}
       </details>
     </>
   )

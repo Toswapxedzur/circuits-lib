@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { useEffect, useState } from 'react'
 import { terminals } from './board'
 import { controlValue, rangeDistance, trimCapacitance, tripLimit, waveFrequency } from './expansion'
@@ -8,41 +9,59 @@ import { Numeric } from './PhysicsInputs'
 import { standSpec } from './stands'
 import type { Board, Part } from './types'
 
-const toggles: Record<string, [string, string]> = {
-  tilt: ['Stem to pin 1', 'Stem to pin 2'],
-  selector: ['A1 ↔ A2', 'B1 ↔ B2'],
-  motion: ['Simulate motion', 'Motion simulated'],
-  wet: ['Simulate water', 'Water simulated'],
-  fork: ['Block beam', 'Beam blocked'],
-}
 export function toggleLabel(model: string, on: boolean) {
-  return toggles[model]?.[+on] ?? (on ? 'Closed · on' : 'Open · off')
+  const toggles: Record<string, [string, string]> = {
+    tilt: [t('Stem to pin 1', '公共端接引脚 1'), t('Stem to pin 2', '公共端接引脚 2')],
+    selector: ['A1 ↔ A2', 'B1 ↔ B2'],
+    motion: [t('Simulate motion', '模拟运动'), t('Motion simulated', '正在模拟运动')],
+    wet: [t('Simulate water', '模拟浸水'), t('Water simulated', '正在模拟浸水')],
+    fork: [t('Block beam', '遮挡光束'), t('Beam blocked', '光束已遮挡')],
+  }
+  return toggles[model]?.[+on] ?? (on ? t('Closed · on', '闭合') : t('Open · off', '断开'))
 }
 
 export function deviceAdjustment(p: Part) {
   const value = controlValue(p)
   switch (p.model) {
     case 'wave':
-      return { text: `Square wave · ${+waveFrequency(p).toFixed(2)} Hz`, value }
+      return { text: `${t('Square wave', '方波')} · ${+waveFrequency(p).toFixed(2)} Hz`, value }
     case 'trim':
-      return { text: `Capacitance · ${+trimCapacitance(p).toFixed(1)} µF`, value }
+      return { text: `${t('Capacitance', '电容量')} · ${+trimCapacitance(p).toFixed(1)} µF`, value }
     case 'range':
-      return { text: `Target distance · ${+rangeDistance(p).toFixed(2)} posts`, value }
+      return {
+        text: `${t('Target distance', '目标距离')} · ${+rangeDistance(p).toFixed(2)} ${t('posts', '格')}`,
+        value,
+      }
   }
 }
 
-const hints: Record<string, string> = {
-  relay: 'The coil moves COM from NC to NO.',
-  transformer: 'Drive P with AC. Measure the output across S.',
-  bridge: 'Connect the source to AC1 and AC2. Take DC from + and −.',
-  fork: 'When powered, a blocked beam connects IN to OUT.',
-  motion: 'When powered, motion connects + to OUT.',
-  range: 'OUT scales IN from zero to full voltage over 10 posts.',
-  counter: 'Counts rising edges at 1.5 V on IN.',
-  scope: 'Measure A and B across separate pairs of probes.',
-  compass: 'The needle follows the field. Both pins are isolated.',
-  servo_b: 'SIG controls the angle from ground to supply voltage.',
-  servo_f: 'SIG controls the angle from ground to supply voltage.',
+const hints: Record<string, [string, string]> = {
+  relay: ['The coil moves COM from NC to NO.', '线圈通电后，公共端 COM 从常闭端 NC 切换到常开端 NO。'],
+  transformer: [
+    'Drive P with AC. Measure the output across S.',
+    '将交流电接至初级线圈 P，在次级线圈 S 两端测量输出。',
+  ],
+  bridge: [
+    'Connect the source to AC1 and AC2. Take DC from + and −.',
+    '交流电源接 AC1 和 AC2，从 + 和 − 端取直流电。',
+  ],
+  fork: ['When powered, a blocked beam connects IN to OUT.', '通电后，遮挡光束即可接通 IN 与 OUT。'],
+  motion: ['When powered, motion connects + to OUT.', '通电后，检测到运动时 + 与 OUT 导通。'],
+  range: [
+    'OUT scales IN from zero to full voltage over 10 posts.',
+    '距离从 0 增至 10 格时，OUT 电压从零升至 IN 电压。',
+  ],
+  counter: ['Counts rising edges at 1.5 V on IN.', 'IN 端电压每次上升至 1.5 V 时计数一次。'],
+  scope: ['Measure A and B across separate pairs of probes.', '用两对探头分别测量 A、B 通道。'],
+  compass: ['The needle follows the field. Both pins are isolated.', '指针随磁场转动。两个引脚互不相连。'],
+  servo_b: [
+    'SIG controls the angle from ground to supply voltage.',
+    '在 SIG 端施加从零到电源电压的信号以控制角度。',
+  ],
+  servo_f: [
+    'SIG controls the angle from ground to supply voltage.',
+    '在 SIG 端施加从零到电源电压的信号以控制角度。',
+  ],
 }
 
 // Sort each axis separately so a missing centre pin stays blank and the
@@ -55,13 +74,17 @@ export function PinMap({ p, labels }: { p: Part; labels: readonly string[] }) {
     rows = axis(1)
   const stand = standSpec(p.model)
   const hint = stand
-    ? ['Aim by voltage when powered.', stand.pan && 'H pans.', stand.tilt && 'V tilts.']
+    ? [
+        t('Aim by voltage when powered.', '通电后可用电压控制方向。'),
+        stand.pan && t('H pans.', 'H 控制水平转角。'),
+        stand.tilt && t('V tilts.', 'V 控制俯仰角。'),
+      ]
         .filter(Boolean)
         .join(' ')
-    : hints[p.model]
+    : hints[p.model] && t(...hints[p.model])
   return (
     <details className="physics-group">
-      <summary>Pin layout · top view</summary>
+      <summary>{t('Pin layout · top view', '引脚布局 · 俯视图')}</summary>
       <div className="device-pins" style={{ gridTemplateColumns: `repeat(${cols.length}, 1fr)` }}>
         {labels.map((name, i) => {
           const x = coords[i * 2],
@@ -69,7 +92,11 @@ export function PinMap({ p, labels }: { p: Part; labels: readonly string[] }) {
           const post = `${x / 12}, ${z / 12}`
           return (
             <span key={i} style={{ gridColumn: cols.indexOf(x) + 1, gridRow: rows.indexOf(z) + 1 }}>
-              {name}
+              {name === 'Red' || name === 'Green' || name === 'Amber'
+                ? t(name, { Red: '红灯', Green: '绿灯', Amber: '黄灯' }[name])
+                : name.startsWith('Coil')
+                  ? t(name, '线圈' + name.slice(4))
+                  : name}
               <small>{post}</small>
             </span>
           )
@@ -105,15 +132,20 @@ function Scope({ tick, a, b }: Sample) {
     <>
       <div className="meters scope-values">
         <div>
-          <small>Channel A</small>
+          <small>{t('Channel A', '通道 A')}</small>
           <strong>{measure(a, 'V')}</strong>
         </div>
         <div>
-          <small>Channel B</small>
+          <small>{t('Channel B', '通道 B')}</small>
           <strong>{measure(b, 'V')}</strong>
         </div>
       </div>
-      <svg viewBox="0 0 248 84" className="lab-scope" role="img" aria-label="Channel A and B voltage history">
+      <svg
+        viewBox="0 0 248 84"
+        className="lab-scope"
+        role="img"
+        aria-label={t('Channel A and B voltage history', '通道 A 和 B 的电压记录')}
+      >
         <path d="M4 42h240" stroke="#53617b" />
         {(['a', 'b'] as const).map((channel) => (
           <polyline
@@ -134,6 +166,10 @@ function Scope({ tick, a, b }: Sample) {
   )
 }
 
+function signalName(lens: 'red' | 'amber' | 'green' | 'off') {
+  return t(lens, { red: '红灯', amber: '黄灯', green: '绿灯', off: '熄灭' }[lens])
+}
+
 export function DeviceControls({ p, scene, update, notice, tick }: Props) {
   const data = scene.runtime?.instruments?.[p.id]
   const reset = () => update({ reset: !p.reset })
@@ -144,9 +180,9 @@ export function DeviceControls({ p, scene, update, notice, tick }: Props) {
       return (
         <>
           <label className="trip-current">
-            Trip current (A)
+            {t('Trip current (A)', fuse ? '熔断电流 (A)' : '脱扣电流 (A)')}
             <Numeric
-              label="Trip current (A)"
+              label={t('Trip current (A)', fuse ? '熔断电流 (A)' : '脱扣电流 (A)')}
               name="tripCurrent"
               value={tripLimit(p)}
               notice={notice}
@@ -155,9 +191,12 @@ export function DeviceControls({ p, scene, update, notice, tick }: Props) {
           </label>
           {latched(p, data) && (
             <>
-              <p role="status">{fuse ? 'Fuse blown' : 'Breaker tripped'} · clear the fault first</p>
+              <p role="status">
+                {fuse ? t('Fuse blown', '保险丝已熔断') : t('Breaker tripped', '断路器已跳闸')} ·{' '}
+                {t('clear the fault first', '请先排除故障')}
+              </p>
               <button className="device-action" onClick={reset}>
-                {fuse ? 'Replace fuse' : 'Reset breaker'}
+                {fuse ? t('Replace fuse', '更换保险丝') : t('Reset breaker', '复位断路器')}
               </button>
             </>
           )}
@@ -171,20 +210,23 @@ export function DeviceControls({ p, scene, update, notice, tick }: Props) {
       return (
         <div className="row">
           <strong>
-            {count} {count === 1 ? 'pulse' : 'pulses'}
+            {count} {t(count === 1 ? 'pulse' : 'pulses', '个脉冲')}
           </strong>
           <button className="device-action" disabled={!count} onClick={reset}>
-            Reset count
+            {t('Reset count', '计数清零')}
           </button>
         </div>
       )
     }
     case 'signal':
       return (
-        <div className="device-lamps" aria-label={`Signal · ${signalColor(scene, p) ?? 'off'}`}>
+        <div
+          className="device-lamps"
+          aria-label={`${t('Signal', '信号灯')} · ${signalName(signalColor(scene, p) ?? 'off')}`}
+        >
           {(['red', 'amber', 'green'] as const).map((lens) => (
             <div key={lens}>
-              <small>{lens}</small>
+              <small>{signalName(lens)}</small>
               <strong>{Math.round(100 * (data?.[lens] ?? 0))}%</strong>
             </div>
           ))}
@@ -193,39 +235,70 @@ export function DeviceControls({ p, scene, update, notice, tick }: Props) {
     case 'relay':
       return <p>COM ↔ {data?.pose ? 'NO' : 'NC'}</p>
     case 'solenoid':
-      return <p>Plunger · {data?.pose ? 'retracted' : 'extended'}</p>
+      return (
+        <p>
+          {t('Plunger ·', '柱塞 ·')} {data?.pose ? t('retracted', '已缩回') : t('extended', '已伸出')}
+        </p>
+      )
     case 'limit':
-      return <p>Contact · {data?.pose || controlValue(p) > 0.5 ? 'closed' : 'open'}</p>
+      return (
+        <p>
+          {t('Contact ·', '触点 ·')}{' '}
+          {data?.pose || controlValue(p) > 0.5 ? t('closed', '闭合') : t('open', '断开')}
+        </p>
+      )
     case 'motion':
     case 'fork':
-      return <p>Output · {data?.active ? 'closed' : 'open'}</p>
+      return (
+        <p>
+          {t('Output ·', '输出 ·')} {data?.active ? t('closed', '闭合') : t('open', '断开')}
+        </p>
+      )
     case 'range':
-      return <p>{data?.active ? `Detected · ${+(data.distance * 10).toFixed(2)} posts` : 'Unpowered'}</p>
+      return (
+        <p>
+          {data?.active
+            ? `${t('Detected', '检测距离')} · ${+(data.distance * 10).toFixed(2)} ${t('posts', '格')}`
+            : t('Unpowered', '未通电')}
+        </p>
+      )
     case 'wet':
       return (
-        <p>Probe · {controlValue(p) > 0.5 || (scene.waterLevel ?? -Infinity) >= p.y + 5 ? 'wet' : 'dry'}</p>
+        <p>
+          {t('Probe ·', '探头 ·')}{' '}
+          {controlValue(p) > 0.5 || (scene.waterLevel ?? -Infinity) >= p.y + 5
+            ? t('wet', '已浸水')
+            : t('dry', '干燥')}
+        </p>
       )
     case 'transformer':
-      return <p>Induced · {measure(data?.secondary ?? 0, 'V')} · 1∶2</p>
+      return (
+        <p>
+          {t('Induced ·', '感应电压 ·')} {measure(data?.secondary ?? 0, 'V')} · 1∶2
+        </p>
+      )
     case 'gate':
     case 'servo_b':
     case 'servo_f':
     case 'compass':
       return (
         <p>
-          {p.model === 'compass' ? 'Heading' : 'Angle'} · {Math.round(angleOf(scene, p)!)}°
+          {p.model === 'compass' ? t('Heading', '方位角') : t('Angle', '角度')} ·{' '}
+          {Math.round(angleOf(scene, p)!)}°
         </p>
       )
     case 'wave':
-      return <p>±5 V output</p>
+      return <p>{t('±5 V output', '输出 ±5 V')}</p>
     case 'coin':
-      return <p>3 V · 12 Ω internal resistance</p>
+      return <p>{t('3 V · 12 Ω internal resistance', '3 V · 内阻 12 Ω')}</p>
     case 'jack':
-      return <p>5 V · 0.1 Ω internal resistance</p>
+      return <p>{t('5 V · 0.1 Ω internal resistance', '5 V · 内阻 0.1 Ω')}</p>
     case 'inductor':
-      return <p>5 H · 25 Ω winding</p>
+      return <p>{t('5 H · 25 Ω winding', '5 H · 绕组电阻 25 Ω')}</p>
     case 'crystal':
-      return <p>Static model · 1 µF with 100 Ω series resistance</p>
+      return (
+        <p>{t('Static model · 1 µF with 100 Ω series resistance', '静态模型 · 1 µF 电容串联 100 Ω 电阻')}</p>
+      )
   }
   return null
 }

@@ -17,6 +17,8 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import { t } from './i18n'
+import { message } from './messages'
 import { api } from './api'
 import { measurable, released } from './board'
 import { Button, label } from './ui'
@@ -24,16 +26,28 @@ import { Thumbnail } from './Thumbnail'
 import { world, validate, exported } from './worlds'
 import type { Session } from './sim/session'
 import type { Board, Part } from './types'
-import { kinds, checkGoal, stepsOf, encodeSteps, type Step, type Publication } from './activities'
+import { kinds, kindLabel, checkGoal, stepsOf, encodeSteps, type Step, type Publication } from './activities'
 import './community.css'
 
 export type { Publication }
 type Notice = (message: string) => void
 type Account = { user: string | null; notice: Notice }
-const permissions = { view: 'View only', interact: 'Interact', edit: 'Edit' }
+function permissionLabel(permission: Publication['permission']) {
+  switch (permission) {
+    case 'view':
+      return t('View only', '仅查看')
+    case 'interact':
+      return t('Interact', '可交互')
+    case 'edit':
+      return t('Edit', '可编辑')
+  }
+}
 const kindList = Object.keys(kinds) as Publication['kind'][]
 const url = (token: string) => location.origin + '/#share=' + encodeURIComponent(token)
-const message = (e: unknown) => (e instanceof Error ? e.message : 'Could not reach the server')
+// Keep errors in their original form so a language change also updates open dialogs.
+const failure = (e: unknown) => (e instanceof Error ? e.message : 'Could not reach the server')
+const errorText = (text: string) =>
+  text === 'Could not reach the server' ? t(text, '无法连接服务器') : message(text)
 
 function Dialog({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -55,7 +69,7 @@ function Dialog({ title, close, children }: { title: string; close: () => void; 
     >
       <header>
         <h2>{title}</h2>
-        <Button label="Close" onClick={close}>
+        <Button label={t('Close', '关闭')} onClick={close}>
           <X />
         </Button>
       </header>
@@ -77,7 +91,7 @@ function CopyLink({ token, expanded = false }: { token: string; expanded?: boole
     <input
       readOnly
       autoFocus={manual}
-      aria-label="Share link"
+      aria-label={t('Share link', '分享链接')}
       value={link}
       onFocus={(e) => e.target.select()}
       onClick={(e) => e.currentTarget.select()}
@@ -87,7 +101,7 @@ function CopyLink({ token, expanded = false }: { token: string; expanded?: boole
     <>
       {expanded && input}
       <Button
-        label={copied ? 'Link copied' : 'Copy link'}
+        label={copied ? t('Link copied', '链接已复制') : t('Copy link', '复制链接')}
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(link)
@@ -98,13 +112,13 @@ function CopyLink({ token, expanded = false }: { token: string; expanded?: boole
         }}
       >
         {copied ? <Check /> : <Link2 />}
-        {expanded && (copied ? 'Copied' : 'Copy link')}
+        {expanded && (copied ? t('Copied', '已复制') : t('Copy link', '复制链接'))}
       </Button>
       {manual &&
         (expanded ? (
-          <small>Select the link and copy it manually.</small>
+          <small>{t('Select the link and copy it manually.', '请选中链接并手动复制。')}</small>
         ) : (
-          <Dialog title="Copy link" close={() => setManual(false)}>
+          <Dialog title={t('Copy link', '复制链接')} close={() => setManual(false)}>
             {input}
           </Dialog>
         ))}
@@ -124,7 +138,7 @@ function Preview({ board }: { board: Board }) {
   }, [board])
   return (
     <span className="pub-preview" onPointerEnter={() => hover(true)} onPointerLeave={() => hover(false)}>
-      {item ? <Thumbnail world={item} live={live} /> : 'Preview unavailable'}
+      {item ? <Thumbnail world={item} live={live} /> : t('Preview unavailable', '无法预览')}
     </span>
   )
 }
@@ -133,7 +147,7 @@ function Source({ token }: { token?: string }) {
   return token ? (
     <a className="pub-source" target="_blank" rel="noopener noreferrer" href={url(token)}>
       <GitFork size={14} />
-      Original design
+      {t('Original design', '原始设计')}
     </a>
   ) : null
 }
@@ -164,7 +178,7 @@ function Gallery({ user, open, login, notice }: CommunityProps) {
         if (active) setItems(r.items)
       })
       .catch((e) => {
-        if (active) fail(message(e))
+        if (active) fail(failure(e))
       })
     return () => {
       active = false
@@ -190,7 +204,7 @@ function Gallery({ user, open, login, notice }: CommunityProps) {
     try {
       open(item)
     } catch (e) {
-      notice(message(e))
+      notice(errorText(failure(e)))
     }
   }
   async function unpublish(item: Publication) {
@@ -198,73 +212,81 @@ function Gallery({ user, open, login, notice }: CommunityProps) {
     try {
       await api('unpublish', { user, token: item.token })
       setItems((previous) => previous?.filter((p) => p.token !== item.token))
-      notice('Unpublished')
+      notice(t('Unpublished', '已取消发布'))
     } catch (e) {
-      notice(message(e))
+      notice(errorText(failure(e)))
     } finally {
       pending(false)
       confirmRemove(undefined)
     }
   }
   return (
-    <section className="community" aria-label="Community">
+    <section className="community" aria-label={t('Community', '社区')}>
       <div className="pub-tools">
         {author ? (
           <>
-            <Button label="Back to gallery" onClick={() => go(false)}>
+            <Button label={t('Back to gallery', '返回作品广场')} onClick={() => go(false)}>
               <ArrowLeft />
             </Button>
             <h2>@{author}</h2>
             <small>
-              {items && items.length + ' public ' + (items.length === 1 ? 'project' : 'projects')}
+              {items &&
+                t(
+                  items.length + ' public ' + (items.length === 1 ? 'project' : 'projects'),
+                  items.length + ' 个公开项目',
+                )}
             </small>
           </>
         ) : (
           <>
             <button aria-pressed={!mine} onClick={() => go(false)}>
               <Globe />
-              Gallery
+              {t('Gallery', '作品广场')}
             </button>
             <button aria-pressed={mine} onClick={() => (user ? go(true) : login())}>
-              My publications
+              {t('My publications', '我的发布')}
             </button>
           </>
         )}
-        <Button label="Refresh publications" onClick={() => reload((n) => n + 1)}>
+        <Button label={t('Refresh publications', '刷新作品')} onClick={() => reload((n) => n + 1)}>
           <RefreshCw />
         </Button>
         <label className="search">
           <Search />
           <input
-            aria-label="Search publications"
+            aria-label={t('Search publications', '搜索作品')}
             type="search"
-            placeholder="Search designs or people"
+            placeholder={t('Search designs or people', '搜索设计或用户')}
             value={query}
             onChange={(e) => search(e.target.value)}
           />
         </label>
-        <select aria-label="Filter publications" value={kind} onChange={(e) => filter(e.target.value)}>
-          <option value="">All types</option>
+        <select
+          aria-label={t('Filter publications', '筛选作品')}
+          value={kind}
+          onChange={(e) => filter(e.target.value)}
+        >
+          <option value="">{t('All types', '全部类型')}</option>
           {kindList.map((k) => (
             <option value={k} key={k}>
-              {kinds[k]}s
+              {kindLabel(k, true)}
             </option>
           ))}
         </select>
       </div>
       {error ? (
         <p role="alert">
-          {error} <button onClick={() => reload((n) => n + 1)}>Retry</button>
+          {errorText(error)} <button onClick={() => reload((n) => n + 1)}>{t('Retry', '重试')}</button>
         </p>
       ) : !matches ? (
-        <p role="status">Loading publications…</p>
+        <p role="status">{t('Loading publications…', '正在加载作品…')}</p>
       ) : !matches.length ? (
         <p role="status">
           {needle || kind
-            ? 'No matching publications.'
+            ? t('No matching publications.', '没有匹配的作品。')
             : mine
-              ? 'Publish a cloud project to share it here.'
-              : 'No public projects yet.'}
+              ? t('Publish a cloud project to share it here.', '发布云端项目，即可在这里分享。')
+              : t('No public projects yet.', '暂无公开项目。')}
         </p>
       ) : (
         <div className="pub-gallery">
@@ -274,8 +296,11 @@ function Gallery({ user, open, login, notice }: CommunityProps) {
                 <Preview board={item.board} />
                 <strong>{item.board.title}</strong>
                 <small>
-                  {kinds[item.kind]} · {permissions[item.permission]}
-                  {mine && (item.visibility === 'public' ? ' · Public' : ' · Unlisted')}
+                  {kindLabel(item.kind)} · {permissionLabel(item.permission)}
+                  {mine &&
+                    (item.visibility === 'public'
+                      ? t(' · Public', ' · 公开')
+                      : t(' · Unlisted', ' · 仅限链接'))}
                 </small>
               </button>
               <div className="pub-actions">
@@ -289,11 +314,14 @@ function Gallery({ user, open, login, notice }: CommunityProps) {
                 {item.author === user && (
                   <>
                     {item.kind === 'assignment' && (
-                      <Button label="Review submissions" onClick={() => reviewWork(item)}>
+                      <Button
+                        label={t('Review submissions', '查看已交作业')}
+                        onClick={() => reviewWork(item)}
+                      >
                         <Files />
                       </Button>
                     )}
-                    <Button label="Unpublish" onClick={() => confirmRemove(item)}>
+                    <Button label={t('Unpublish', '取消发布')} onClick={() => confirmRemove(item)}>
                       <Trash2 />
                     </Button>
                   </>
@@ -303,20 +331,28 @@ function Gallery({ user, open, login, notice }: CommunityProps) {
           ))}
         </div>
       )}
-      {matches && matches.length > limit && <button onClick={() => show((n) => n + 24)}>Load more</button>}
+      {matches && matches.length > limit && (
+        <button onClick={() => show((n) => n + 24)}>{t('Load more', '加载更多')}</button>
+      )}
       {remove && (
-        <Dialog title="Unpublish?" close={() => !busy && confirmRemove(undefined)}>
+        <Dialog title={t('Unpublish?', '要取消发布吗？')} close={() => !busy && confirmRemove(undefined)}>
           <p>
-            Links to “{remove.board.title}” will stop working.
+            {t(
+              'Links to “' + remove.board.title + '” will stop working.',
+              '“' + remove.board.title + '”的分享链接将失效。',
+            )}
             {remove.kind === 'assignment' &&
-              ' Unpublishing also deletes all submissions. Download any you want to keep first.'}
+              t(
+                ' Unpublishing also deletes all submissions. Download any you want to keep first.',
+                '取消发布也会删除所有已提交的作业。请先下载需要保留的作业。',
+              )}
           </p>
           <div className="pub-actions">
             <button disabled={busy} onClick={() => confirmRemove(undefined)}>
-              Cancel
+              {t('Cancel', '取消')}
             </button>
             <button className="danger" disabled={busy} onClick={() => unpublish(remove)}>
-              Unpublish
+              {t('Unpublish', '取消发布')}
             </button>
           </div>
         </Dialog>
@@ -357,10 +393,10 @@ function StepFields({
         return (
           <div key={i} className="pub-step">
             <div className="pub-actions">
-              <label htmlFor={'pub-step-' + i}>Step {i + 1}</label>
+              <label htmlFor={'pub-step-' + i}>{t('Step ' + (i + 1), '第 ' + (i + 1) + ' 步')}</label>
               {steps.length > 1 && (
                 <Button
-                  label={'Remove step ' + (i + 1)}
+                  label={t('Remove step ' + (i + 1), '删除第 ' + (i + 1) + ' 步')}
                   onClick={() => setSteps(steps.filter((_, n) => i !== n))}
                 >
                   <Trash2 />
@@ -373,12 +409,12 @@ function StepFields({
               maxLength={2000}
               value={text}
               rows={2}
-              placeholder="What should the learner do?"
+              placeholder={t('What should the learner do?', '请写下这一步的操作要求')}
               onChange={(e) => change({ text: e.target.value })}
             />
             {parts.length > 0 && (
               <select
-                aria-label={'Check step ' + (i + 1)}
+                aria-label={t('Check step ' + (i + 1), '检查第 ' + (i + 1) + ' 步')}
                 value={goal?.id ?? ''}
                 onChange={(e) =>
                   change({
@@ -388,10 +424,10 @@ function StepFields({
                   })
                 }
               >
-                <option value="">Self-check</option>
+                <option value="">{t('Self-check', '自行检查')}</option>
                 {parts.map((p) => (
                   <option key={p.id} value={p.id}>
-                    Measure {partName(p)}
+                    {t('Measure', '测量')} {partName(p)}
                   </option>
                 ))}
               </select>
@@ -399,15 +435,15 @@ function StepFields({
             {goal && (
               <div className="pub-goal">
                 <select
-                  aria-label="Magnitude comparison"
+                  aria-label={t('Magnitude comparison', '绝对值比较')}
                   value={goal.test}
                   onChange={(e) => change({ goal: { ...goal, test: e.target.value === '≥' ? '≥' : '≤' } })}
                 >
-                  <option value="≥">At least</option>
-                  <option value="≤">At most</option>
+                  <option value="≥">{t('At least', '不小于')}</option>
+                  <option value="≤">{t('At most', '不大于')}</option>
                 </select>
                 <input
-                  aria-label="Target magnitude"
+                  aria-label={t('Target magnitude', '目标绝对值')}
                   type="number"
                   required
                   min="0"
@@ -416,7 +452,7 @@ function StepFields({
                   onChange={(e) => change({ goal: { ...goal, value: e.target.valueAsNumber } })}
                 />
                 <select
-                  aria-label="Measurement unit"
+                  aria-label={t('Measurement unit', '测量单位')}
                   value={goal.unit}
                   onChange={(e) => change({ goal: { ...goal, unit: e.target.value === 'V' ? 'V' : 'mA' } })}
                 >
@@ -430,7 +466,7 @@ function StepFields({
       })}
       <button type="button" onClick={() => setSteps([...steps, { text: '' }])}>
         <Plus />
-        Add step
+        {t('Add step', '添加步骤')}
       </button>
     </>
   )
@@ -478,26 +514,29 @@ export function Publish({
       })
       published(result.token)
     } catch (e) {
-      fail(message(e))
+      fail(failure(e))
     } finally {
       pending(false)
     }
   }
   return (
-    <Dialog title={token ? 'Published' : 'Publish project'} close={() => !busy && close()}>
+    <Dialog
+      title={token ? t('Published', '已发布') : t('Publish project', '发布项目')}
+      close={() => !busy && close()}
+    >
       <strong>{board.title}</strong>
       {token ? (
         <>
           <p>
             {visibility === 'public'
-              ? 'Visible in the public gallery.'
-              : 'Anyone with this link can open the project.'}
+              ? t('Visible in the public gallery.', '已在作品广场公开展示。')
+              : t('Anyone with this link can open the project.', '持有链接的人都可以打开此项目。')}
           </p>
           <div className="pub-actions">
             <CopyLink token={token} expanded />
           </div>
           <button className="primary" onClick={close}>
-            Done
+            {t('Done', '完成')}
           </button>
         </>
       ) : (
@@ -510,41 +549,43 @@ export function Publish({
         >
           <div className="pub-fields">
             <label>
-              Publish as
+              {t('Publish as', '作品类型')}
               <select value={kind} onChange={(e) => setKind(e.target.value as Publication['kind'])}>
                 {kindList.map((k) => (
                   <option value={k} key={k}>
-                    {kinds[k]}
+                    {kindLabel(k)}
                   </option>
                 ))}
               </select>
             </label>
             <label>
-              Visibility
+              {t('Visibility', '可见范围')}
               <select
                 value={visibility}
                 onChange={(e) => setVisibility(e.target.value as Publication['visibility'])}
               >
-                <option value="unlisted">Anyone with link</option>
-                <option value="public">Public gallery</option>
+                <option value="unlisted">{t('Anyone with link', '持有链接的人')}</option>
+                <option value="public">{t('Public gallery', '作品广场')}</option>
               </select>
             </label>
           </div>
           {design ? (
             <>
               <label>
-                Access
+                {t('Access', '访问权限')}
                 <select
                   value={permission}
                   onChange={(e) => setPermission(e.target.value as Publication['permission'])}
                 >
-                  <option value="view">View only</option>
-                  <option value="interact">Interact with controls</option>
-                  <option value="edit">Signed-in viewers can update this copy</option>
+                  <option value="view">{t('View only', '仅查看')}</option>
+                  <option value="interact">{t('Interact with controls', '可操作控件')}</option>
+                  <option value="edit">
+                    {t('Signed-in viewers can update this copy', '登录用户可更新此副本')}
+                  </option>
                 </select>
               </label>
               <label>
-                Description
+                {t('Description', '说明')}
                 <textarea value={text} rows={3} maxLength={2000} onChange={(e) => describe(e.target.value)} />
               </label>
             </>
@@ -552,25 +593,40 @@ export function Publish({
             <>
               <small>
                 {kind === 'lesson'
-                  ? 'Guide learners through the circuit controls.'
+                  ? t('Guide learners through the circuit controls.', '逐步引导学习者操作电路。')
                   : kind === 'assignment'
-                    ? 'Students edit a private copy and submit it to you.'
-                    : 'Each learner can build and test a private solution.'}
+                    ? t(
+                        'Students edit a private copy and submit it to you.',
+                        '学生可以编辑自己的私有副本并提交给你。',
+                      )
+                    : t(
+                        'Each learner can build and test a private solution.',
+                        '每位学习者都可以独立搭建并测试自己的方案，其他人无法查看。',
+                      )}
               </small>
               <StepFields board={board} steps={steps} setSteps={setSteps} />
             </>
           )}
           <small>
-            {visibility === 'public' ? 'Everyone' : 'Anyone with the link'} can open and remix this snapshot.
-            Your cloud project stays separate.
+            {visibility === 'public' ? t('Everyone', '所有人') : t('Anyone with the link', '持有链接的人')}
+            {t(
+              ' can open and remix this snapshot. Your cloud project stays separate.',
+              '都可以打开这份快照并在副本上改编。你的云端项目不受影响。',
+            )}
           </small>
           <Source token={source} />
           {description.length > 1800 && (
-            <small role="status">{description.length} / 2000 characters including checks</small>
+            <small role="status">
+              {description.length} / 2000 {t('characters including checks', '字符，含检查条件')}
+            </small>
           )}
-          {error && <p role="alert">{error}</p>}
+          {error && <p role="alert">{errorText(error)}</p>}
           <button className="primary" disabled={busy || incomplete || description.length > 2000}>
-            {busy ? 'Publishing…' : visibility === 'public' ? 'Publish to gallery' : 'Create link'}
+            {busy
+              ? t('Publishing…', '正在发布…')
+              : visibility === 'public'
+                ? t('Publish to gallery', '发布到作品广场')
+                : t('Create link', '创建链接')}
           </button>
         </form>
       )}
@@ -614,7 +670,7 @@ function Submissions({
         if (active) setItems(r.items)
       })
       .catch((e) => {
-        if (active) fail(message(e))
+        if (active) fail(failure(e))
       })
     return () => {
       active = false
@@ -625,43 +681,53 @@ function Submissions({
     try {
       await api('submit', { user, token, board: released(board) })
       close()
-      notice('Submitted to @' + item.author)
+      notice(t('Submitted to @', '已提交给 @') + item.author)
     } catch (e) {
-      fail(message(e))
+      fail(failure(e))
     } finally {
       pending(false)
     }
   }
   return (
-    <Dialog title={teacher ? 'Submissions' : 'Submit assignment'} close={() => !busy && close()}>
+    <Dialog
+      title={teacher ? t('Submissions', '已交作业') : t('Submit assignment', '提交作业')}
+      close={() => !busy && close()}
+    >
       <strong>{item.board.title}</strong>
       {items?.map((work) => (
         <div key={work.author} className="pub-work">
           <Preview board={work.board} />
-          <span>{teacher ? '@' + work.author : 'Previous submission'}</span>
-          <Button label={'Download submission by ' + work.author} onClick={() => download(work)}>
+          <span>{teacher ? '@' + work.author : t('Previous submission', '上次提交的作业')}</span>
+          <Button
+            label={t('Download submission by ' + work.author, '下载 ' + work.author + ' 提交的作业')}
+            onClick={() => download(work)}
+          >
             <Download />
           </Button>
         </div>
       ))}
       {error ? (
         <p role="alert">
-          {error} <button onClick={() => reload((n) => n + 1)}>Retry</button>
+          {errorText(error)} <button onClick={() => reload((n) => n + 1)}>{t('Retry', '重试')}</button>
         </p>
       ) : !items ? (
-        <p>Loading submissions…</p>
+        <p>{t('Loading submissions…', '正在加载已交作业…')}</p>
       ) : (
-        teacher && !items.length && <p>No submissions yet.</p>
+        teacher && !items.length && <p>{t('No submissions yet.', '还没有人提交作业。')}</p>
       )}
       {!teacher && session && items && (
         <>
           <p>
-            Send your current circuit to @{item.author} as @{user}.
-            {items.length > 0 && ' This replaces your previous submission.'}
+            {t(
+              'Send your current circuit to @' + item.author + ' as @' + user + '.',
+              '以 @' + user + ' 的身份将当前电路提交给 @' + item.author + '。',
+            )}
+            {items.length > 0 &&
+              t(' This replaces your previous submission.', '本次提交将覆盖上次提交的作业。')}
           </p>
           <button className="primary" disabled={busy} onClick={() => submit(session.get().board)}>
             <Send />
-            {items.length ? 'Replace submission' : 'Submit'}
+            {items.length ? t('Replace submission', '覆盖上次提交') : t('Submit', '提交')}
           </button>
         </>
       )}
@@ -696,7 +762,13 @@ function PublicationControls({ item, user, session, remix, login, notice }: BarP
   function submissions() {
     if (user) review(true)
     else if (login) login()
-    else notice('Sign in from Home, then reopen the assignment to submit.')
+    else
+      notice(
+        t(
+          'Sign in from Home, then reopen the assignment to submit.',
+          '请先在首页登录，再重新打开作业并提交。',
+        ),
+      )
   }
   const [original, credit] = useState<Publication>()
   const steps = useMemo(() => stepsOf(item), [item])
@@ -708,7 +780,10 @@ function PublicationControls({ item, user, session, remix, login, notice }: BarP
   useEffect(() => {
     if (reading?.met) mark(true)
   }, [reading?.met, index])
-  const access = kind === 'assignment' || kind === 'challenge' ? 'Private attempt' : permissions[permission]
+  const access =
+    kind === 'assignment' || kind === 'challenge'
+      ? t('Private attempt', '个人作答')
+      : permissionLabel(permission)
   useEffect(() => {
     if (!item.source) return
     let active = true
@@ -731,9 +806,9 @@ function PublicationControls({ item, user, session, remix, login, notice }: BarP
         board: released(board),
       })
       acknowledge(result.version)
-      notice('Updated the shared design')
+      notice(t('Updated the shared design', '已更新共享设计'))
     } catch (e) {
-      notice(message(e))
+      notice(errorText(failure(e)))
     } finally {
       pending(false)
     }
@@ -742,25 +817,25 @@ function PublicationControls({ item, user, session, remix, login, notice }: BarP
     <>
       <div className="float top middle bar surface pub-bar">
         <button aria-expanded={details} onClick={() => expand(!details)}>
-          {kind === 'design' ? permissions[permission] : kinds[kind]}
+          {kind === 'design' ? permissionLabel(permission) : kindLabel(kind)}
           <ChevronDown />
         </button>
         <button onClick={remix}>
           <GitFork />
-          Remix
+          {t('Remix', '改编')}
         </button>
         {kind === 'design' &&
           permission === 'edit' &&
           (user ? (
             <button className="primary" disabled={busy} onClick={update}>
-              Update
+              {t('Update', '更新')}
             </button>
           ) : (
-            login && <button onClick={login}>Sign in</button>
+            login && <button onClick={login}>{t('Sign in', '登录')}</button>
           ))}
         {kind === 'assignment' && (
           <Button
-            label={user === author ? 'Submissions' : 'Submit assignment'}
+            label={user === author ? t('Submissions', '已交作业') : t('Submit assignment', '提交作业')}
             className="primary"
             onClick={submissions}
           >
@@ -770,10 +845,10 @@ function PublicationControls({ item, user, session, remix, login, notice }: BarP
         <CopyLink token={token} />
       </div>
       {details && (
-        <section aria-label={kinds[kind] + ' details'} className="pub-details surface">
+        <section aria-label={kindLabel(kind) + t(' details', '详情')} className="pub-details surface">
           <header>
             <strong>{item.board.title}</strong>
-            <Button label="Hide details" onClick={() => expand(false)}>
+            <Button label={t('Hide details', '收起详情')} onClick={() => expand(false)}>
               <X />
             </Button>
           </header>
@@ -783,30 +858,45 @@ function PublicationControls({ item, user, session, remix, login, notice }: BarP
           {original ? (
             <a className="pub-source" href={url(original.token)} target="_blank" rel="noopener noreferrer">
               <GitFork size={14} />
-              Remixed from {original.board.title} by @{original.author}
+              {t(
+                'Remixed from ' + original.board.title + ' by @' + original.author,
+                '改编自 @' + original.author + ' 的“' + original.board.title + '”',
+              )}
             </a>
           ) : (
             <Source token={item.source} />
           )}
           {permission === 'edit' && !user && !login && (
-            <p>Sign in from Home and reopen this link to update the shared design.</p>
+            <p>
+              {t(
+                'Sign in from Home and reopen this link to update the shared design.',
+                '请在首页登录后重新打开此链接，即可更新共享设计。',
+              )}
+            </p>
           )}
           {kind === 'assignment' && !user && !login && (
-            <p>Copy the link, sign in from Home, then reopen it before you start. Guest work is temporary.</p>
+            <p>
+              {t(
+                'Copy the link, sign in from Home, then reopen it before you start. Guest work is temporary.',
+                '请复制链接，在首页登录后重新打开链接并开始作答。访客的作答仅临时保留。',
+              )}
+            </p>
           )}
           {step && (
             <>
               {step.text && <p>{step.text}</p>}
               {goal && (
                 <div className="pub-readout">
-                  <span>{target ? partName(target) : 'Restore the measured part'}</span>
+                  <span>{target ? partName(target) : t('Restore the measured part', '请恢复被测元件')}</span>
                   <strong>
-                    Target {goal.test} {goal.value} {goal.unit}
+                    {t('Target', '目标')} {goal.test} {goal.value} {goal.unit}
                   </strong>
                   <small>
-                    {reading ? Number(reading.value.toPrecision(4)) + ' ' + goal.unit : 'No reading'}
+                    {reading
+                      ? Number(reading.value.toPrecision(4)) + ' ' + goal.unit
+                      : t('No reading', '暂无读数')}
                   </small>
-                  {reached && <Check size={18} aria-label="Target reached" />}
+                  {reached && <Check size={18} aria-label={t('Target reached', '已达标')} />}
                 </div>
               )}
             </>
@@ -815,29 +905,40 @@ function PublicationControls({ item, user, session, remix, login, notice }: BarP
             <div className="pub-actions">
               {step ? (
                 <>
-                  <Button label="Previous step" disabled={index === 0} onClick={() => move(index - 1)}>
+                  <Button
+                    label={t('Previous step', '上一步')}
+                    disabled={index === 0}
+                    onClick={() => move(index - 1)}
+                  >
                     <ChevronLeft />
                   </Button>
                   <small>
-                    Step {index + 1} of {steps.length}
+                    {t(
+                      'Step ' + (index + 1) + ' of ' + steps.length,
+                      '第 ' + (index + 1) + ' 步，共 ' + steps.length + ' 步',
+                    )}
                   </small>
                   <button className="primary" disabled={!!goal && !reached} onClick={() => move(index + 1)}>
-                    {index + 1 === steps.length ? 'Finish' : 'Next'}
+                    {index + 1 === steps.length ? t('Finish', '完成') : t('Next', '下一步')}
                     <ChevronRight />
                   </button>
                 </>
               ) : (
                 <>
                   <Check size={18} />
-                  Steps complete
-                  <button onClick={() => move(0)}>Review</button>
+                  {t('Steps complete', '全部步骤已完成')}
+                  <button onClick={() => move(0)}>{t('Review', '回顾')}</button>
                 </>
               )}
             </div>
           )}
           {kind === 'assignment' && (
             <button onClick={submissions}>
-              {user === author ? 'Review submissions' : user ? 'Submit assignment' : 'Sign in to submit'}
+              {user === author
+                ? t('Review submissions', '查看已交作业')
+                : user
+                  ? t('Submit assignment', '提交作业')
+                  : t('Sign in to submit', '登录后提交')}
             </button>
           )}
         </section>

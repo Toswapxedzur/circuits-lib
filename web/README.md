@@ -1,6 +1,12 @@
 # CircuitsLib web editor
 
-Open [CircuitsLib](http://127.0.0.1:4876/) on Mini2. Home shows personal designs with whole-board previews, search, sorting, folders, favorites and trash. Hover a thumbnail to run an isolated preview. A fresh library starts empty. Use **New design** for a blank snap board or schematic, or import a file.
+Open [CircuitsLib](https://circuit.blopybox.net/) or the [local editor](http://127.0.0.1:4876/) on Mini2. Home shows personal designs with whole-board previews, search, sorting, folders, favorites and trash. Hover a thumbnail to run an isolated preview. A fresh library starts empty. Use **New design** for a blank snap board or schematic, or import a file.
+
+## Language
+
+Choose **Automatic**, **English** or **简体中文** from the language control above sign-in on Home or in the editor’s **Design** menu. The choice applies immediately to open tabs on this site and stays in this browser. Search the parts drawer in either language. Design names, branch names and saved history remain as written.
+
+Automatic selects Simplified Chinese for a Chinese browser language or a network registered in mainland China, Hong Kong, Macao or Taiwan. Other users see English. Without a network hint, the browser time zone supplies the regional fallback. The [site](deploy/README.md) checks address ranges locally without GPS, cookies or a third-party visitor lookup. A VPN or mobile carrier can change the inferred region.
 
 ## Storage and branches
 

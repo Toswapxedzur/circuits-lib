@@ -1,0 +1,25 @@
+circuit.blopybox.net {
+    encode zstd gzip
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+        Permissions-Policy "geolocation=(), camera=(), microphone=()"
+        X-Frame-Options DENY
+    }
+    handle /language-region {
+        header Cache-Control "private, no-store"
+        header Content-Type "text/plain; charset=utf-8"
+        import /etc/caddy/circuitslib-regions.caddy
+        respond @chinese "zh-CN"
+        respond "en"
+    }
+    handle {
+        reverse_proxy 127.0.0.1:4876 {
+            transport http {
+                keepalive off
+                dial_timeout 3s
+                response_header_timeout 25s
+            }
+        }
+    }
+}

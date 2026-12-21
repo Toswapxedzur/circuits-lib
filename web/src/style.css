@@ -654,7 +654,7 @@ select {
   max-height: calc(100% - 2 * var(--edge) - 124px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 }
 .panel .row > button:has(svg:only-child):not([aria-label]),
-.panel .row > [aria-label='Replace (Enter)'] {
+.panel .row > .replace-part {
   flex: 1;
   padding-inline: 7px;
 }

@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { released } from '../board'
 import type { Board, Frame, Reading } from '../types'
 import type { World } from '../worlds'
@@ -34,7 +35,19 @@ export class Recorder {
   readonly live: Sample[] = []
   readonly tape: Sample[] = []
   recording = false
-  ended = ''
+  private endReason: 'world' | 'time' | 'full' | undefined
+  get ended() {
+    switch (this.endReason) {
+      case 'world':
+        return t('Recording ended when the world changed.', '设计已切换，记录已停止。')
+      case 'time':
+        return t('Recording ended when the world or time changed.', '设计或仿真时间已变更，记录已停止。')
+      case 'full':
+        return t('Recording full. Export it before recording again.', '记录已满。请先导出再继续记录。')
+      default:
+        return ''
+    }
+  }
   private previous?: Frame
   private sourceId?: string
   private liveParts = 0
@@ -43,7 +56,7 @@ export class Recorder {
   disconnect() {
     this.previous = undefined
     this.live.length = this.liveParts = 0
-    if (this.recording) this.stop('Recording ended when the world changed.')
+    if (this.recording) this.stop('world')
   }
 
   capture({ id, board, tick, charges, lights, runtime, frame }: State) {
@@ -51,14 +64,14 @@ export class Recorder {
     if (this.sourceId && this.sourceId !== id) {
       this.disconnect()
       this.tape.length = this.tapeParts = 0
-      this.ended = ''
+      this.endReason = undefined
     }
     this.previous = frame
     this.sourceId = id
     const last = this.live.at(-1)
     if (last && tick < last.tick) {
       this.live.length = this.liveParts = 0
-      if (this.recording) this.stop('Recording ended when the world or time changed.')
+      if (this.recording) this.stop('time')
     } else if (last?.tick === tick) {
       // Gravity can advance on a paused electrical tick. Keep one sample
       // at the latest pose, without pairing a new design with old meters.
@@ -83,7 +96,7 @@ export class Recorder {
 
   private append(sample: Sample) {
     if (this.tape.length >= 3600 || this.tapeParts + sample.board.parts.length > 240000) {
-      this.stop('Recording full. Export it before recording again.')
+      this.stop('full')
       return
     }
     this.tape.push(sample)
@@ -92,15 +105,15 @@ export class Recorder {
 
   start() {
     this.tape.length = this.tapeParts = 0
-    this.ended = ''
+    this.endReason = undefined
     this.recording = true
     const last = this.live.at(-1)
     if (last) this.append(last)
   }
 
-  stop(reason = '') {
+  stop(reason?: Recorder['endReason']) {
     this.recording = false
-    this.ended = reason
+    this.endReason = reason
   }
 }
 

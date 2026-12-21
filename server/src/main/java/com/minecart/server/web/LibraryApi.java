@@ -2,6 +2,7 @@ package com.minecart.server.web;
 
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
+import com.google.common.net.InetAddresses;
 import com.google.gson.*;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
@@ -16,6 +17,7 @@ import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 import java.io.IOException;
 import java.io.StringReader;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -78,7 +80,8 @@ final class LibraryApi implements AutoCloseable {
         } else {
             String cookie = ServerCookieDecoder.STRICT.decode(headers.get(COOKIE, "")).stream()
                     .filter(c -> COOKIE_NAME.equals(c.name())).map(c -> c.value()).findFirst().orElse("");
-            String ip = ((InetSocketAddress) ctx.channel().remoteAddress()).getAddress().getHostAddress();
+            String ip = rateLimitAddress(((InetSocketAddress) ctx.channel().remoteAddress()).getAddress(),
+                    headers, Boolean.getBoolean("circuitslib.loopbackProxy"));
             boolean secure = origin.regionMatches(true, 0, "https:", 0, 6);
             // Copy before Netty releases the aggregated request. No references to other headers survive.
             String body = request.content().toString(UTF_8);
@@ -88,6 +91,17 @@ final class LibraryApi implements AutoCloseable {
                 error(ctx, SERVICE_UNAVAILABLE, "Library busy. Try again shortly.");
             }
         }
+    }
+
+    // Direct Caddy overwrites X-Forwarded-For with the peer IP. Never trust a chain
+    // or forwarded addresses on standalone servers and non-loopback connections.
+    static String rateLimitAddress(InetAddress peer, HttpHeaders headers, boolean loopbackProxy) {
+        if (loopbackProxy && peer.isLoopbackAddress()) {
+            var values = headers.getAll("X-Forwarded-For");
+            if (values.size() == 1 && InetAddresses.isInetAddress(values.getFirst()))
+                return InetAddresses.forString(values.getFirst()).getHostAddress();
+        }
+        return peer.getHostAddress();
     }
 
     private void handle(ChannelHandlerContext ctx, String ip, String cookie, boolean secure, String body) {

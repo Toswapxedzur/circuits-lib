@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { useEffect, useRef, useState } from 'react'
 import type { World } from './worlds'
 import type { Readings } from './types'
@@ -82,7 +83,7 @@ export function Thumbnail({ world, live = false }: { world: World; live?: boolea
         />
       )}
       {flat && visible && <Schematic board={world.board} readings={readings} live={animate} />}
-      {failed && <span>Preview unavailable</span>}
+      {failed && <span>{t('Preview unavailable', '无法预览')}</span>}
     </span>
   )
 }

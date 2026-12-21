@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent } from 'react'
 import type { Board, EditorProps, Part } from '../types'
@@ -199,6 +200,7 @@ export default function FlatEditor(props: EditorProps) {
       if (!drag.current) magnify(local(e), local(e), Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0016)))
     }
     const escape = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return
       if (e.key === 'Escape' && !document.querySelector('.dismiss')) {
         cancel()
         setTool('')
@@ -317,7 +319,7 @@ export default function FlatEditor(props: EditorProps) {
     } else if (g.kind === 'place') {
       const part = { ...placement(tool, turn, terminal, target), id: newId() }
       const next = addParts(board, [part])
-      if (next === board) notice('This spot is occupied')
+      if (next === board) notice(t('This spot is occupied', '此处已被占用'))
       else {
         change(next)
         select(part.id)
@@ -352,8 +354,14 @@ export default function FlatEditor(props: EditorProps) {
         if (next !== board) {
           change(next)
           select(next.parts.some((q) => q.id === p.id) ? p.id : null)
-        } else if (p.locked) notice('Unlock this part to move it')
-        else if (distance(at, g.at) > 1.5) notice('A fixed connection blocks this move. Alt-drag to detach.')
+        } else if (p.locked) notice(t('Unlock this part to move it', '请先解锁元件再移动'))
+        else if (distance(at, g.at) > 1.5)
+          notice(
+            t(
+              'A fixed connection blocks this move. Alt-drag to detach.',
+              '固定连接阻止了移动。按住 Alt 拖动即可断开连接。',
+            ),
+          )
       }
     }
   }
@@ -392,7 +400,7 @@ export default function FlatEditor(props: EditorProps) {
       ref={svg}
       className="flat-editor"
       role="application"
-      aria-label="2D circuit editor"
+      aria-label={t('2D circuit editor', '原理图编辑器')}
       style={{ cursor }}
       onPointerDown={down}
       onPointerMove={move}

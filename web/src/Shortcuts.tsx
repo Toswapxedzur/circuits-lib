@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { useState } from 'react'
 import { Panel } from './ui'
 const defaults = { parts: 'e', rotate: 'r', fit: 'f', lab: 'i', history: 'b', present: 'p' }
@@ -15,8 +16,16 @@ export function readKeys(): Keys {
 }
 export function Shortcuts({ keys, bind, close }: { keys: Keys; bind: (k: Keys) => void; close: () => void }) {
   const [draft, set] = useState(keys)
+  const labels = {
+    parts: t('Parts', '元件'),
+    rotate: t('Rotate', '旋转'),
+    fit: t('Fit', '适应窗口'),
+    lab: t('Instruments', '仪器'),
+    history: t('History', '历史记录'),
+    present: t('Present', '演示'),
+  }
   return (
-    <Panel title="Keyboard shortcuts" close={close}>
+    <Panel title={t('Keyboard shortcuts', '键盘快捷键')} close={close}>
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -29,7 +38,7 @@ export function Shortcuts({ keys, bind, close }: { keys: Keys; bind: (k: Keys) =
       >
         {(Object.keys(defaults) as (keyof Keys)[]).map((k) => (
           <label key={k} className="keyRow">
-            {k === 'lab' ? 'Instruments' : k[0].toUpperCase() + k.slice(1)}
+            {labels[k]}
             <input
               maxLength={1}
               required
@@ -39,13 +48,20 @@ export function Shortcuts({ keys, bind, close }: { keys: Keys; bind: (k: Keys) =
             />
           </label>
         ))}
-        {!valid(draft) && <small>Choose a different letter or number for each shortcut.</small>}
+        {!valid(draft) && (
+          <small>
+            {t(
+              'Choose a different letter or number for each shortcut.',
+              '每个快捷键需使用不同的英文字母或数字。',
+            )}
+          </small>
+        )}
         <div className="row">
           <button type="button" onClick={() => set(defaults)}>
-            Reset
+            {t('Reset', '重置')}
           </button>
           <button className="primary" disabled={!valid(draft)}>
-            Save
+            {t('Save', '保存')}
           </button>
         </div>
       </form>

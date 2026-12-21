@@ -1,3 +1,6 @@
+import { useSyncExternalStore } from 'react'
+import { t, language, subscribeLanguage } from './i18n'
+import { message as translate } from './messages'
 import { useState, useEffect, useRef } from 'react'
 import { Session } from './sim/session'
 import { api } from './api'
@@ -71,6 +74,7 @@ export class DocumentSession {
 }
 
 export function Workspace() {
+  useSyncExternalStore(subscribeLanguage, language)
   const [store, ready] = useState<ProjectStore>()
   const [user, identify] = useState<string | null>(null)
   const [online, connect] = useState(false)
@@ -203,7 +207,7 @@ export function Workspace() {
   if (!store)
     return (
       <main className="emptyShelf">
-        <p>{failure || 'Opening CircuitsLib…'}</p>
+        <p>{failure ? translate(failure) : t('Opening CircuitsLib…', '正在打开 CircuitsLib…')}</p>
       </main>
     )
   return (
@@ -240,7 +244,7 @@ export function Workspace() {
       )}
       {message && (
         <div className="toast surface workspaceToast" role="status">
-          {message}
+          {translate(message)}
         </div>
       )}
     </>

@@ -292,7 +292,7 @@
   }
   .home aside {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     padding: 10px 14px 6px;
   }
   .home nav {
