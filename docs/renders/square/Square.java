@@ -45,7 +45,7 @@ public final class Square extends Catalog {
     }
 
     BufferedImage shot(String id,int scale,int x,int y,int h,int v) {
-        boolean tube=id.startsWith("lens_")||id.startsWith("convex")||id.startsWith("concave");
+        boolean tube=id.startsWith("power")||id.startsWith("lens_")||id.startsWith("convex")||id.startsWith("concave");
         int w=Integer.parseInt(id.substring(id.lastIndexOf('_')+1));
         float target=heights.get(w)[tube?1:0];
         try(var s=rig.new Stage(id,scale,x,y,100,new Vector3(0,target,0))) {
@@ -146,6 +146,28 @@ public final class Square extends Catalog {
         save(p,"bases");
     }
 
+    void powers() throws IOException {
+        int cell=292;
+        var page=new Sensors.Sheet(7*cell+56,608);
+        var badges=Files.readAllLines(SRC.resolve("badges.txt"));
+        page.label("Lens power",48,72,48,LIGHT);
+        center(page,"H     /     12 × 12 glass",1874,69,28,ACCENT);
+        page.rule(101);
+        String[] labels={"−3","−2","−1","0","+1","+2","+3"};
+        for(int i=0;i<7;i++) {
+            int x=28+cell*i+cell/2;
+            var img=shot("power"+i+"_7_12",12,40,83,0,0);
+            page.place(img,x,267,cell-14,320);
+            String badge=badges.get(i);
+            for(int j=0;j<25;j++) {
+                page.g.setColor(new Color(Integer.parseInt(badge.substring(j*8,j*8+6),16)));
+                page.g.fillRect(x-45+18*(j%5),448+18*(j/5),18,18);
+            }
+            center(page,labels[i],x,587,36,LIGHT);
+        }
+        save(page,"power");
+    }
+
     void motion() throws IOException {
         int n=56;
         var frames=new BufferedImage[n];
@@ -182,6 +204,7 @@ public final class Square extends Catalog {
                 widths[j]=Integer.parseInt(a[0]);
                 heights.put(widths[j],new float[]{Float.parseFloat(a[1]),Float.parseFloat(a[2])});
             }
+            powers();
             compare(false,rows.get(0).split("\t"));
             compare(true,rows.get(1).split("\t"));
             settings(rows);

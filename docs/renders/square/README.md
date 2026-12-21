@@ -2,7 +2,7 @@
 
 The owner selected **F · Twin glints** for the glass panel and **H · Nickel rims** for the lens tube. The seven widths below replace the earlier 6–12 range. This is an artwork selection and fit study. The footprint threshold and pivot heights are proposed dimensions.
 
-[Panel sizes](panel-sizes.png) · [Tube sizes](sizes.png) · [Terminal layout](bases.png) · [XXL movement](motion.gif) · [Material settings](settings.png)
+[Seven power markings](power.png) · [Panel sizes](panel-sizes.png) · [Tube sizes](sizes.png) · [Terminal layout](bases.png) · [XXL movement](motion.gif) · [Material settings](settings.png)
 
 The [original panels](glass.png) and [original tubes](tubes.png) show the eight artwork alternatives at 12 pixels. The size sheets show the selected designs at the same camera scale across all seven widths. Each final cell shows another state of the 24-pixel part.
 
@@ -18,7 +18,9 @@ With both controls at zero the panel is clear. At 50% reflectivity and zero opac
 
 ## Lens tubes
 
-Each sleeve encloses a full square of glass at each end. A plus identifies a convex lens and a minus identifies a concave lens. The inner curve stays hidden. Size and concavity are the only lens properties. H appears on the stands in the dimension and movement examples.
+Each sleeve encloses a full square of glass at each end. A plus identifies a convex lens and a minus identifies a concave lens. The inner curve stays hidden. The two lens properties are size and signed power. H appears on the stands in the dimension and movement examples.
+
+The [power study](power.png) shows the 12-pixel tube with seven proposed settings. Negative powers run from red (−3) through orange (−2) to gold (−1). A grey zero marks flat glass. Positive powers progress from teal (+1) to blue (+2) and violet (+3). The sign stays white. Only the five-pixel square on the roof and the existing mark on each lip change hue. The enlarged marks below the models are sampled from their actual textures. These are relative levels. Focal distances remain open.
 
 | Preset | Clear glass | Tube exterior | Base positions | Panel pivot | Tube pivot |
 | --- | --- | --- | --- | --- | --- |

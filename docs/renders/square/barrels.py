@@ -5,9 +5,9 @@ NAMES=('Plain case','White collar','Twin ends','Recessed grip',*sleeves.NAMES)
 WINDOW='245E87AA 3385A88F 55B3D387 67C9E580 A5E6F4A5 CFF7FFBE F6FFFFEA'
 
 
-def draw(b,i,w,d,concave,axis):
+def draw(b,i,w,d,concave,axis,*,power=None):
     if i>=4:
-        sleeves.draw(b,i-4,w,d,concave,axis)
+        sleeves.draw(b,i-4,w,d,concave,axis,power=power)
     else:
         shell(b,i,w,d,concave,axis)
     def glass(x,y):

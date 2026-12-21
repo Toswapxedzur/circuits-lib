@@ -33,13 +33,14 @@ def pivot(w,lens):
     return max(AXIS,5.5+w/2)
 
 
-def insert(i,w,kind):
-    lens=kind in ('convex','concave')
+def insert(i,w,kind,*,power=None):
+    lens=power is not None or kind in ('convex','concave')
     axis=pivot(w,lens)
     b=preview.Study(f'{kind}_{i}_{w}')
     d=(3*w+1)//2 if lens else 1
     if lens:
-        barrels.draw(b,i,w,d,kind=='concave',axis)
+        concave=kind=='concave' if power is None else power<0
+        barrels.draw(b,i,w,d,concave,axis,power=power)
     else:
         panels.draw(b,i,w,axis,preview.assemble,**MATERIALS[kind])
     b.finish()
@@ -146,11 +147,34 @@ def board(mode,w,pieces):
         b.write()
 
 
+def strengths(w):
+    pieces=[insert(BARREL,w,f'power{n+3}',power=n) for n in range(-3,4)]
+    reference=pieces[0].data['elements']
+    badges=[]
+    for part in pieces:
+        elements=part.data['elements']
+        assert elements[1:]==reference[1:]
+        roof=elements[0]['faces']
+        for face in ('east','west','down'):
+            assert roof[face]==reference[0]['faces'][face]
+        # Read the badge directly from the top texture used by the renderer.
+        rows=next(r for r,s in preview.assemble.SPRITES.items() if s==roof['up'])[::-1]
+        start=(w+1)//2-2
+        badges.append(''.join(r[start*8:(start+5)*8] for r in rows[-6:-1]))
+    assert len(set(badges))==7 and all(len(b)==200 for b in badges)
+    return badges
+
+
 def main():
     rows=['\t'.join(panels.NAMES),'\t'.join(barrels.NAMES)]
     for kind,props in MATERIALS.items():
         rows.append(f"{kind}\t{props['color']}\t{round(props['opacity']*100)}%\t{round(props['reflectivity']*100)}%")
+    key=None
     for w in WIDTHS:
+        badges=strengths(w)
+        if key is not None:
+            assert badges==key
+        key=badges
         panes=[insert(PANEL,w,k) for k in MATERIALS]
         tubes=[insert(BARREL,w,k) for k in ('convex','concave')]
         # Keep the original A–H review sheets reproducible at the reference size.
@@ -163,6 +187,7 @@ def main():
             board(mode,w,panes)
         board('lens',w,tubes)
         print(f'{w} × {w} glass  ·  {(3*w+1)//2} deep  ·  panel F and tube H fit')
+    (WORK/'badges.txt').write_text('\n'.join(key))
     preview.write_preview(WORK,rows)
 
 

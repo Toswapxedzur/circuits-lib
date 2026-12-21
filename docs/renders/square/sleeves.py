@@ -11,7 +11,19 @@ FINISHES = (
 )
 
 
-def draw(b, i, w, d, concave, axis):
+# Tube H. The five-pixel badge and the two existing rim marks share one ink.
+POWER = {
+    -3: ('E52C38', 'FF5960'),
+    -2: ('F07416', 'FF9B40'),
+    -1: ('EFBF12', 'FFDF54'),
+     0: ('7E8DA1', 'A9B6C5'),
+     1: ('00AB9B', '20D9C6'),
+     2: ('2366D9', '258BEF'),
+     3: ('8B44D6', 'AB72F4'),
+}
+
+
+def draw(b, i, w, d, concave, axis, *, power=None):
     body, trim, lip = FINISHES[i]
     # The trim and the dark inner lining share the outer wall sprites.
     colours = {'o': '151C2C'}
@@ -24,6 +36,9 @@ def draw(b, i, w, d, concave, axis):
     bottom = axis - size / 2
     ink = {'+': 'FFFFFF', 'c': 'DA372F' if concave else '2366D9',
            'h': 'F65537' if concave else '258BEF'}
+    if power is not None:
+        assert i == 3 and power in POWER
+        ink['c'], ink['h'] = POWER[power]
     cx, cz = (size - 1) // 2, (d - 1) // 2
     if i == 3:
         cz = d - 4
@@ -32,7 +47,10 @@ def draw(b, i, w, d, concave, axis):
     # width of the top face for the coloured band.
     def top(x, z):
         dx, dz = abs(x - cx), abs(z - cz)
-        if (dz == 0 and dx <= 1) or (not concave and dx == 0 and dz == 1):
+        if power == 0:
+            if max(dx, dz) == 1:
+                return '+'
+        elif (dz == 0 and dx <= 1) or (not concave and dx == 0 and dz == 1):
             return '+'
         if dz <= 2 and (dx <= 2 or i == 2):
             return 'h' if z == cz - 2 else 'c'
