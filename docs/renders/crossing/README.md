@@ -1,8 +1,8 @@
 # Model crossing
 
-[Eight designs per part](crossing.pdf) · [Example sequence](crossing.gif)
+[Selected parts](selected.png) · [Selected sequence](selected.gif) · [Eight designs per part](crossing.pdf)
 
-The example uses signal F, barrier A and bell E. The light changes from green to amber to red. The hammer strikes as the arm lowers. The light returns to green after the arm rises. The timing is for a silent visual comparison. Each part can be chosen independently.
+The owner selected traffic light G with twin feet, barrier H with a cast counterweight and bell C with an underside hammer. The [original example](crossing.gif) uses F, A and E. The light changes from green to amber to red. The hammer strikes as the arm lowers. The light returns to green after the arm rises. The timing is for a silent visual comparison.
 
 | Family | Proposed connections | Compare |
 | --- | --- | --- |
@@ -25,4 +25,4 @@ sh docs/renders/crossing/render.sh
 python3 -B docs/renders/crossing/book.py
 ```
 
-Pass `signal`, `gate` or `bell` to the shell script for one family. The full run also produces the combined example.
+Pass `signal`, `gate` or `bell` to the shell script for one family. The full run produces both sequences and the selected lineup.

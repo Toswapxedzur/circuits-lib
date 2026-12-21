@@ -141,15 +141,31 @@ public final class Crossing extends Catalog {
                              gate?8:signal?95:54);
     }
 
-    // A single illustrative sequence, using the same geometry as the sheets.
-    void example() throws IOException {
+    // Share one sequence across the original example and the selected parts.
+    void sequence(char signal, char gate, char bell, String name) throws IOException {
         var lights=new BufferedImage[3];
         var bells=new BufferedImage[2];
-        for(int i=0;i<3;i++) lights[i]=shot("signal",5,i,10,45,16);
-        for(int i=0;i<2;i++) bells[i]=shot("bell",4,i,10,45,16);
-        String[] captions={"Traffic light   F","Barrier   A","Bell   E"};
+        for(int i=0;i<3;i++) lights[i]=shot("signal",signal-'A',i,10,45,16);
+        for(int i=0;i<2;i++) bells[i]=shot("bell",bell-'A',i,10,45,16);
+        String[] captions={"Traffic light   "+signal,"Barrier   "+gate,"Bell   "+bell};
+        if(name.equals("selected")) {
+            var trio=new Sensors.Sheet(2250,655);
+            trio.rule(102);
+            for(int i=0;i<3;i++) {
+                int x=375+i*750;
+                label(trio.g,captions[i],x,70,38,LIGHT,true);
+                var image=switch(i) {
+                    case 0 -> shot("signal",signal-'A',0,17,53,12);
+                    case 1 -> shot("gate",gate-'A',0,17,53,10);
+                    default -> shot("bell",bell-'A',0,17,53,10);
+                };
+                trio.place(PartsStudy.trim(image),x,372,708,512);
+            }
+            trio.g.dispose();
+            save(trio.page,name);
+        }
         var frames=new BufferedImage[72];
-        try(var arm=rig.new Stage("gate_A_0",10,24,45,100,new Vector3(0,16,0))) {
+        try(var arm=rig.new Stage("gate_"+gate+"_0",10,24,45,100,new Vector3(0,16,0))) {
             for(int j=0;j<frames.length;j++) {
                 int light=j<15 || j>=69?2:j<25?1:0;
                 boolean ringing=j>=25 && j<45;
@@ -171,7 +187,7 @@ public final class Crossing extends Catalog {
                 frames[j]=sheet.page;
             }
         }
-        PartsStudy.writeLoop(frames,ROOT.resolve("crossing.gif").toAbsolutePath().toString(),10);
+        PartsStudy.writeLoop(frames,ROOT.resolve(name+".gif").toAbsolutePath().toString(),10);
     }
 
     @Override public void create() {
@@ -182,7 +198,10 @@ public final class Crossing extends Catalog {
                 stills(row);
                 motion(row);
             }
-            if(lines.size()==3) example();
+            if(lines.size()==3) {
+                sequence('F','A','E',"crossing");
+                sequence('G','H','C',"selected");
+            }
         } catch(IOException ex) {
             throw new IllegalStateException(ex);
         }
