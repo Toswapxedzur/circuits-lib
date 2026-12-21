@@ -29,7 +29,7 @@ class PowerPart(preview.Study):
                        for e in elements), (self.data['id'],x,z)
         # Stop each printed trace under the first mounting foot. The transformer's
         # four leads use the underside and have no exposed traces between coils.
-        if not panel:
+        if not panel and not self.data['id'].startswith('fuse_pick_'):
             for sign in (-1, 1):
                 edges = [max(sign*e['from'][0], sign*e['to'][0]) for e in elements
                          if e['from'][1]==4 and e['from'][2]<0<e['to'][2]
@@ -42,7 +42,11 @@ class PowerPart(preview.Study):
 
 def main():
     lines = []
-    for key in sys.argv[1:] or SPECS:
+    for key in sys.argv[1:] or [*SPECS, 'picks']:
+        if key == 'picks':
+            import picks
+            lines.append(picks.generate(PowerPart))
+            continue
         fields = preview.family(key, SPECS[key], key in STATES, PowerPart)
         lines.append('\t'.join([fields,*STATES.get(key,())]))
     preview.write_preview(WORK, lines)

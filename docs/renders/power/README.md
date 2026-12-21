@@ -1,5 +1,13 @@
 # Power and protection
 
+## Owner selections
+
+[Selected parts](selected.png) · [Operating states](selected-states.png) · [Editable drawings](picks.py)
+
+The transformer uses E’s lengthwise coils with B’s smaller left and larger right winding. Fuse A sits directly on the strip. Its body is 13 pixels long, down from 19. Each lead bends down to a printed trace. The two leads and the fusible link are zero-thickness sheets, one pixel wide. Breaker A retains the original single toggle and red trip window.
+
+## Original alternatives
+
 [Comparison book](power.pdf) · [Fuse states](fuse.gif) · [Breaker states](breaker.gif)
 
 These are editable artwork proposals. Letters restart for each component. The footprints, colours and interactions are provisional. This study adds no electrical models, ratings or fault detection.
@@ -23,4 +31,4 @@ sh docs/renders/power/render.sh
 python3 -B docs/renders/power/book.py
 ```
 
-Pass `transformer`, `fuse` or `breaker` to the shell script for one family. Render the full set before rebuilding the book.
+Pass `picks` for the selected artwork or `transformer`, `fuse` or `breaker` to the shell script for one family. Render the full set before rebuilding the book.

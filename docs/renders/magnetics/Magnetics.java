@@ -201,10 +201,40 @@ public final class Magnetics extends Catalog {
         PartsStudy.writeLoop(frames,OUT.resolve("pivot.gif").toAbsolutePath().toString(),8);
     }
 
+    void powerPicks() throws IOException {
+        var sheet=new Sensors.Sheet(2250,660);
+        String[] titles={"Transformer   E + B","Fuse   A","Circuit breaker   A"};
+        String[] ids={"transformer_pick","fuse_pick_rest","breaker_pick_rest"};
+        sheet.rule(102);
+        for(int i=0;i<3;i++) {
+            int x=375+750*i;
+            label(sheet.g,titles[i],x,70,38,LIGHT,true);
+            var image=Artwork.capture(loader.model(ids[i]),17,Sensors.BG,23,82,100,new ComponentEntity(),true);
+            sheet.place(image,x,375,700,525);
+        }
+        sheet.g.dispose();
+        ImageIO.write(sheet.page,"png",OUT.resolve("selected.png").toFile());
+
+        // Read the wire and contact gap from just above the board.
+        var detail=new Sensors.Sheet(1660,866);
+        String[] views={"Intact","Blown","Closed","Tripped"};
+        for(int i=0;i<4;i++) {
+            String id=(i<2?"fuse_pick_":"breaker_pick_")+(i%2==0?"rest":"active");
+            int x=415+830*(i%2), y=i<2?0:350;
+            if(i==2) detail.rule(y);
+            label(detail.g,views[i],x,y+55,33,i%2==0?ACCENT:WARM,true);
+            var image=Artwork.capture(loader.model(id),19,Sensors.BG,11,26,100,new ComponentEntity(),true);
+            detail.place(image,x,y+(i<2?197:284),787,i<2?270:446);
+        }
+        detail.g.dispose();
+        ImageIO.write(detail.page,"png",OUT.resolve("selected-states.png").toFile());
+    }
+
     @Override public void create() {
         try {
             for(String line:Files.readAllLines(SRC.resolve("index.tsv"))) {
                 String[] row=line.split("\t");
+                if(row[0].equals("power-picks")) {powerPicks(); continue;}
                 if(row[0].equals("pivot")) {pivot(row); continue;}
                 proof(row,false);
                 proof(row,true);

@@ -16,6 +16,15 @@ the **capacitor** — from scratch.
 > a couple of exact dimensions are historical; treat `Parts.java` + the committed models as the source of truth
 > for geometry, and see the project memory `snap-part-art-style` for the up-to-date grid spec (studs at ±12).
 
+## Drawing real components
+
+Start with the simplest familiar form of the real part. Apply this to **every option** and include it in briefs for independent artists. Keep the features a player needs to recognize the part, connect it and see what changes. Check that the part still reads at board scale with its name hidden.
+
+- Prefer a compact rectangular body, exposed terminals and a clear working feature. Use a flat face or zero-thickness lead where it reads clearly. Add a support, rim, screw or grille only when it explains the construction or the function.
+- Vary proportions, orientation, mounting or the working feature. Keep later options as simple as earlier ones. Letters identify alternatives and carry no ranking. A request for eight designs can be met with eight close variations of familiar hardware.
+- Keep the texture quiet. Group highlights and shadows according to the material and the upper-left light. Preserve the selected board and snap geometry. Reserve elaborate inventions for fictional parts or an explicit request.
+- Compare the [power selections](renders/power/selected.png) and [operating states](renders/power/selected-states.png). The fuse is identifiable from its glass, two end caps and thin link. The break in that link shows the fault without another indicator.
+
 ## The journey (how we got here)
 
 1. **Engine pivot.** An earlier attempt chased photoreal "Complementary-shader" visuals in a separate
