@@ -8,10 +8,13 @@ from pathlib import Path
 
 from draw import PAINT, preview, WORK
 import patterns
+import cloud
 
 PITCH = 12
 EDGE = PITCH // 2
 RESIN = '41566C81 637B9368 809AB15C B8D3E84D C5E0F56A D9EFFFA3 F5FDFFD2'
+# A clear moulded rim catches more light than the plate's centre.
+CLOUD_RIM = '53657A85 788FA9A0 9BB0C67D B8D3E84D CDE4F872 E6F4FFAC F8FDFFDB'
 BLUE = PAINT['A'][1]
 LEVELS = 'abcdefghijklm'
 
@@ -28,12 +31,16 @@ def ramp(clear,patterned=False):
 
 
 @lru_cache(None)
-def surface(w,h,pattern=None,origin=(0,0)):
+def surface(w,h,pattern=None,origin=(0,0),span=None):
+    field=cloud.field(w,h,origin) if pattern=='cloud' else None
     def pixel(x,z):
         if x==0 or z==0: return '5'
         if x==w-1 or z==h-1: return '1'
         # Soft, stepped upper-left light across the whole moulding.
         u,v=(x+.5)/w,(z+.5)/h
+        if field is not None and span:
+            u=(origin[0]+x+.5)/span[0]
+            v=(origin[1]+z+.5)/span[1]
         t=.45*u+.55*v
         shade=round((len(LEVELS)-1)*(t+.16*t*(1-t)*(1-2*t)))
         if pattern is not None:
@@ -41,7 +48,7 @@ def surface(w,h,pattern=None,origin=(0,0)):
             # gentle and mask the nearest pixels around the actual post.
             shade=3+shade//2
             if not (4<=x%PITCH<=7 and 4<=z%PITCH<=7):
-                shade+=patterns.tone(pattern,x+origin[0],z+origin[1])
+                shade+=field[z][x] if field is not None else patterns.tone(pattern,x+origin[0],z+origin[1])
         if min(x,z)==1: shade-=2
         if min(w-1-x,h-1-z)==1: shade+=2
         # A short contact shadow on the lower right of each post.
@@ -52,11 +59,11 @@ def surface(w,h,pattern=None,origin=(0,0)):
     return [''.join(pixel(x,z) for x in range(w)) for z in range(h)]
 
 
-def tile(b,cols,rows,clear,left,back,pattern=None,origin=(0,0)):
+def tile(b,cols,rows,clear,left,back,pattern=None,origin=(0,0),span=None):
     if cols<1 or rows<1: raise ValueError('Both dimensions must be positive')
     w,h=cols*PITCH,rows*PITCH
-    resin=RESIN if clear else BLUE
-    b.box(left+w/2,4,back+h/2,w,2,h,resin,up=(surface(w,h,pattern,origin),ramp(clear,pattern is not None)),
+    resin=(CLOUD_RIM if pattern=='cloud' else RESIN) if clear else BLUE
+    b.box(left+w/2,4,back+h/2,w,2,h,resin,up=(surface(w,h,pattern,origin,span),ramp(clear,pattern is not None)),
           down=['1'*w]*h,south=['2'*w,'1'*w],north=['2'*w,'1'*w],
           west=['3'*h,'2'*h],east=['1'*h,'0'*h])
     posts={}
@@ -114,9 +121,15 @@ def bridge(b,boards,name,x,z,turn):
     return hosts
 
 
+def prefix(pattern):
+    if pattern is None: return ''
+    if pattern=='cloud': return 'cloud_'
+    return chr(65+pattern)+'_'
+
+
 def single(cols,rows,clear,pattern=None):
     name='plain_%s_%dx%d'%('clear' if clear else 'blue',cols,rows)
-    if pattern is not None: name=chr(65+pattern)+'_'+name
+    name=prefix(pattern)+name
     b=preview.Study(name)
     w,h=cols*PITCH,rows*PITCH
     b.limits=w/2,h/2,7
@@ -130,11 +143,11 @@ def single(cols,rows,clear,pattern=None):
 
 
 def joined(clear,gap,pattern=None):
-    prefix='' if pattern is None else chr(65+pattern)+'_'
-    b=preview.Study(prefix+('apart_' if gap else 'joined_')+('clear' if clear else 'blue'))
-    boards=[tile(b,6,7,clear,-60,-42,pattern),
-            tile(b,4,4,clear,12+gap,-42,pattern,(72,0)),
-            tile(b,4,3,clear,12+gap,6+gap,pattern,(72,48))]
+    b=preview.Study(prefix(pattern)+('apart_' if gap else 'joined_')+('clear' if clear else 'blue'))
+    span=(120,84)
+    boards=[tile(b,6,7,clear,-60,-42,pattern,(0,0),span),
+            tile(b,4,4,clear,12+gap,-42,pattern,(72,0),span),
+            tile(b,4,3,clear,12+gap,6+gap,pattern,(72,48),span)]
     if not gap:
         full=set(product(range(-54,55,12),range(-36,37,12)))
         assert set().union(*boards)==full and sum(map(len,boards))==len(full)
@@ -147,11 +160,21 @@ def joined(clear,gap,pattern=None):
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--pattern',choices='ABCDEFGH')
+    parser.add_argument('--cloud',action='store_true')
     parser.add_argument('--patterns',action='store_true')
     parser.add_argument('columns',type=int,nargs='?',default=10)
     parser.add_argument('rows',type=int,nargs='?',default=7)
     args=parser.parse_args()
     if min(args.columns,args.rows)<1: parser.error('Give positive stud counts')
+    if args.cloud:
+        if len(sys.argv)==2: cloud.check_field()
+        for clear in (False,True):
+            print(single(args.columns,args.rows,clear,'cloud'))
+            if len(sys.argv)==2:
+                single(24,14,clear,'cloud')
+                joined(clear,0,'cloud')
+        preview.write_preview(WORK,[])
+        sys.exit(0)
     if args.patterns:
         names=[]
         for i,name in enumerate(patterns.NAMES):

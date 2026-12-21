@@ -1,6 +1,21 @@
 # Snap baseboards
 
-## Surface options for the selected joinable plate
+## A · Clouded plastic
+
+[24 × 14 board in blue and translucent plastic](cloud-large.png) · [10 × 7 and joined plates](cloud.png)
+
+The owner selected texture A from `ae2a41f` and requested less repetition at larger sizes. [cloud.py](cloud.py) reuses the original hand-drawn shapes, varying the location, length, height, lean and tone of each patch by its position. Enlarging the board reveals more of the same pattern at its original pixel scale. The translucent version has a 30% opacity field, with brighter moulded edges and studs. The diagonal strip sits behind the board to demonstrate the transparency.
+
+The generator checks the 24 × 14 sample for duplicate 36 × 24 pixel blocks before applying any lighting. All 56 blocks differ. Joined plates use a shared origin and lighting span. Their edge highlights stay visible while the pattern continues across both seams. Each edge remains 6 pixels from the nearest stud centre.
+
+The first command rebuilds the previews. The second exports both finishes for a custom column and row count to `display/build/baseboard/cloud_16x9/`.
+
+```sh
+sh docs/renders/baseboard/render.sh --cloud
+sh docs/renders/baseboard/render.sh --cloud 16 9
+```
+
+## Earlier surface options for the selected joinable plate
 
 [Blue](patterns-blue.png) · [Translucent](patterns-clear.png) · [Diode and resistor across joins](patterns-joined.png)
 

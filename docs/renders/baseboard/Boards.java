@@ -25,7 +25,8 @@ public final class Boards extends ApplicationAdapter {
         var config=new Lwjgl3ApplicationConfiguration();
         config.setInitialVisible(false);
         config.disableAudio(true);
-        config.setWindowedMode(960,720);
+        if(args.length==1 && args[0].equals("--cloud")) config.setWindowedMode(1800,1050);
+        else config.setWindowedMode(960,720);
         config.setBackBufferConfig(8,8,8,8,24,0,4);
         config.setOpenGLEmulation(Lwjgl3ApplicationConfiguration.GLEmulation.GL30,3,2);
         new Lwjgl3Application(new Boards(),config);
@@ -168,8 +169,39 @@ public final class Boards extends ApplicationAdapter {
         }
     }
 
+    void largeBoards() throws IOException {
+        var s=new Sheet(1780,1984);
+        s.label("A    Clouded plastic",58,77,48,INK,false);
+        s.label("24 × 14 studs",1554,74,32,MUTED,true);
+        for(int i=0;i<2;i++){
+            boolean clear=i==1;
+            int top=114+932*i,y=top+500;
+            s.rule(50,top,1730,top);
+            s.label(clear?"Translucent    ·    30% opacity":"Blue",59,top+61,34,MINT,false);
+            String id="cloud_plain_"+(clear?"clear":"blue")+"_24x14";
+            var board=shot(id,5,false,BG);
+            s.place(board,890,y,1670,851);
+            if(clear){
+                // Render over a lighter swatch to show how much of the surface
+                // beneath the plate remains visible through the plastic.
+                var backing=new Color(0x637791);
+                var over=shot(id,5,false,backing);
+                if(over.getWidth()!=board.getWidth() || over.getHeight()!=board.getHeight())
+                    throw new IllegalStateException("Backing changed crop");
+                s.g.setClip(new Polygon(new int[]{1198,1476,1083,805},
+                    new int[]{y-442,y-442,y+421,y+421},4));
+                s.g.setColor(backing);
+                s.g.fillRect(0,y-442,1780,863);
+                s.place(over,890,y,1670,851);
+                s.g.setClip(null);
+            }
+        }
+        s.save("cloud-large");
+    }
+
     void plain() throws IOException {
-        String modelPrefix="";
+        boolean cloud=options[0].equals("--cloud");
+        String modelPrefix=cloud?"cloud_":"";
         if(options[0].equals("--pattern")) {
             modelPrefix=options[1]+"_";
             options=new String[]{"--plain",options.length>2?options[2]:"10",options.length>3?options[3]:"7"};
@@ -206,14 +238,15 @@ public final class Boards extends ApplicationAdapter {
             return;
         }
         var page=new Sheet(1900,1334);
-        page.label("A    Plain baseboard",53,73,47,INK,false);
+        if(cloud) largeBoards();
+        page.label(cloud?"A    Clouded plastic":"A    Plain baseboard",53,73,47,INK,false);
         page.label("10 × 7 studs     /     120 × 84 px",1560,70,30,MUTED,true);
         page.rule(44,107,1856,107);
         page.label("Blue",502,163,35,MINT,true);
         page.label("Translucent    ·    30% opacity",1413,163,35,MINT,true);
         for(int i=0;i<2;i++) {
             int y=438+626*i;
-            String prefix=i==0?"plain_":"joined_";
+            String prefix=modelPrefix+(i==0?"plain_":"joined_");
             String suffix=i==0?"_10x7":"";
             page.place(shot(prefix+"blue"+suffix,6,false,BG),502,y,875,512);
             String id=prefix+"clear"+suffix;
@@ -225,6 +258,10 @@ public final class Boards extends ApplicationAdapter {
         page.rule(44,730,1856,730);
         page.label("Three boards joined",54,790,39,INK,false);
         page.label("6 × 7    +    4 × 4    +    4 × 3",1530,787,29,MUTED,true);
+        if(cloud) {
+            page.save("cloud");
+            return;
+        }
         page.save("plain-A");
 
         var fit=new Sheet(1850,932);
