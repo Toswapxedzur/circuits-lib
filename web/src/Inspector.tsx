@@ -1,5 +1,5 @@
 import { Lock, LockOpen, RotateCw, Trash2 } from 'lucide-react'
-import { catalog, devices } from './board'
+import { catalog, devices, isHolder, momentary, toggled } from './board'
 import { Button, label, Panel, replace } from './ui'
 import type { EditorProps, Part } from './types'
 import { validate } from './worlds'
@@ -11,6 +11,53 @@ const fields: Record<string, string[]> = {
   DIODE: ['Forward (Ω)', 'Reverse (Ω)'],
   SOLAR: ['Irradiance (0–1)'],
 }
+// A manual stimulus represents the environment. Never request browser sensor
+// permissions or suggest that these idealized devices sample the room.
+function adjustment(p: Part, params: number[]) {
+  const v = p.control ?? 0
+  if (p.model.startsWith('varres_')) {
+    const ohms = Math.round(10 + 990 * v)
+    const text = p.model === 'varres_tee' ? `Wiper · ${ohms} Ω / ${1010 - ohms} Ω` : `Resistance · ${ohms} Ω`
+    return { text, value: v }
+  }
+  switch (p.model) {
+    case 'laser':
+    case 'spotlight': {
+      const value = p.control ?? 25 / 65
+      return { text: `Elevation · ${Math.round(value * 65 - 25)}°`, value }
+    }
+    case 'generator':
+      return { text: `Crank · ${Math.round(v * 120)} rpm · ${(params[0] * v).toFixed(2)} V`, value: v }
+    case 'mic':
+      return { text: `Signal · ${(params[0] * v * 1000).toFixed(1)} mV`, value: v }
+    case 'photo':
+    case 'photodiode': {
+      const value = p.control ?? 1
+      return { text: `Light · ${Math.round(value * 100)}%`, value }
+    }
+    case 'rgb':
+      return { text: `Hue · ${Math.round(360 * v)}°`, value: v }
+    case 'digit': {
+      const value = Math.round((p.control ?? 8 / 9) * 9)
+      return { text: `Display · ${value}`, value, max: 9 }
+    }
+  }
+}
+
+const description: Record<string, string> = {
+  varres_tee: 'The stem is the wiper. Readings are for the first leg.',
+  voltmeter: 'Connect in parallel. The scale spans 0–6 V.',
+  ammeter: 'Connect in series. The scale spans 0–100 mA.',
+  piezo: 'Resistive load only. No audio playback.',
+  mic: 'Set a simulated DC signal.',
+  photo: 'Simulated light varies resistance from 100 kΩ to 100 Ω.',
+  photodiode: 'Simulated light drives a photovoltaic model up to 1 mA.',
+  reed: 'Click to simulate a magnet.',
+  ir: 'Click to simulate an IR signal across the two end contacts.',
+  tilt: 'Click to switch which end connects to the stem.',
+  digit: 'Manual display. The pins are inactive.',
+}
+
 export function Inspector({
   part: p,
   left,
@@ -28,8 +75,9 @@ export function Inspector({
   const reading = readings[p.id]
   const spec = catalog.find((c) => c.model === p.model)
   const params = spec?.params.map((v, i) => p.params?.[i] ?? v) ?? []
-  const slider = p.model.startsWith('varres_')
-  const panel = board.mode === '3d' && spec?.kind === 'SOLAR'
+  const slider = adjustment(p, params)
+  const panel = board.mode === '3d' && p.model === 'solar_panel'
+  const on = (p.control ?? 0) > 0.5
   function update(properties: Partial<Part>, group?: string) {
     const next = replace(board, { ...p, ...properties })
     try {
@@ -41,12 +89,17 @@ export function Inspector({
       return false
     }
   }
+  const custom = p.params?.some((v, i) => v !== spec?.params[i])
+  const name =
+    custom && p.model.startsWith('resistor_')
+      ? 'Resistor'
+      : custom && spec?.kind === 'CAPACITOR'
+        ? 'Capacitor'
+        : custom && p.model === 'battery_3v'
+          ? 'Battery'
+          : label(p.model)
   return (
-    <Panel
-      title={label(p.model)}
-      side={left ? 'left inspector' : 'right inspector'}
-      close={() => select(null)}
-    >
+    <Panel title={name} side={left ? 'left inspector' : 'right inspector'} close={() => select(null)}>
       {reading && spec?.kind !== 'CONDUCTOR' && (
         <div className="meters">
           <strong>{reading.voltage.toFixed(3)} V</strong>
@@ -56,14 +109,14 @@ export function Inspector({
       )}
       {slider ? (
         <label>
-          Resistance · {Math.round(10 + 990 * (p.control ?? 0))} Ω
+          {slider.text}
           <input
             type="range"
             min={0}
-            max={1}
-            step=".001"
-            value={p.control ?? 0}
-            onChange={(e) => update({ control: +e.target.value }, 'control-' + p.id)}
+            max={slider.max ?? 1}
+            step={slider.max ? 1 : 0.001}
+            value={slider.value}
+            onChange={(e) => update({ control: +e.target.value / (slider.max ?? 1) }, 'control-' + p.id)}
           />
         </label>
       ) : panel ? (
@@ -91,7 +144,7 @@ export function Inspector({
           </label>
         ))
       )}
-      {p.model === 'battery' && board.mode === '3d' && (
+      {isHolder(p.model) && board.mode === '3d' && (
         <button className="primary" onClick={() => update({ ejected: !p.ejected })}>
           {p.ejected ? 'Reinsert cell' : 'Eject cell'}
         </button>
@@ -126,16 +179,17 @@ export function Inspector({
           </select>
         </label>
       )}
-      {p.model === 'switch' && (
-        <button
-          aria-pressed={(p.control ?? 0) > 0.5}
-          onClick={() => update({ control: Number((p.control ?? 0) <= 0.5) })}
-        >
-          {(p.control ?? 0) > 0.5 ? 'Closed · on' : 'Open · off'}
+      {toggled(p.model) && (
+        <button aria-pressed={on} onClick={() => update({ control: Number(!on) })}>
+          {p.model === 'tilt' ? (on ? 'Stem to pin 2' : 'Stem to pin 1') : on ? 'Closed · on' : 'Open · off'}
         </button>
       )}
-      {p.model === 'press' && <p>Hold the button on the board to close the circuit.</p>}
-      {spec?.kind === 'NONE' && <p>This part has no electrical model.</p>}
+      {momentary(p.model) && <p>Hold this part on the board to close the circuit.</p>}
+      {description[p.model] ? (
+        <p>{description[p.model]}</p>
+      ) : (
+        spec?.kind === 'NONE' && <p>This part has no electrical model.</p>
+      )}
       {p.model === 'transistor_pnp' && <p>Uses the desktop NPN approximation.</p>}
       {p.model === 'wire_2' && board.mode === '2d' && (
         <button aria-pressed={!!p.rigid} onClick={() => update({ rigid: !p.rigid })}>

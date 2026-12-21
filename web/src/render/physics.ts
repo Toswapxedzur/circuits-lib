@@ -1,5 +1,6 @@
 import type Ammo from 'ammojs3'
 import * as T from 'three'
+import { isHolder } from '../board'
 import metadata from '../geometry/metadata.json'
 import type { Board, Part } from '../types'
 
@@ -114,6 +115,7 @@ function boxFor(model: string) {
   }
 }
 const cell = boxFor('battery_cell')
+const openHolder = (p?: Part) => p?.ejected && isHolder(p.model)
 const toModel = cell.center.clone().invert()
 const placement = (p: Part) =>
   new T.Matrix4().makeRotationY((p.turn * Math.PI) / 2).setPosition(p.x, p.y, p.z)
@@ -152,7 +154,7 @@ export class BoardPhysics {
     let changed = resize
     for (const [id, body] of this.loose) {
       const p = next.get(id)
-      if (p?.model === 'battery' && p.ejected) continue
+      if (openHolder(p)) continue
       this.world.remove(body)
       this.loose.delete(id)
       this.poses.delete(id)
@@ -187,7 +189,7 @@ export class BoardPhysics {
         this.fixed.set(p.id, { part: p, body })
         changed = true
       }
-      if (p.model === 'battery' && p.ejected && !this.loose.has(p.id)) this.eject(p, board)
+      if (openHolder(p) && !this.loose.has(p.id)) this.eject(p, board)
     }
     // A sleeping body may have lost its support.
     if (changed) for (const b of this.loose.values()) b.rigid.activate(true)

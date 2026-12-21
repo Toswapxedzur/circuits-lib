@@ -1,11 +1,12 @@
-import { catalog, invalidPlacementIndex, terminals } from '../board'
+import { schematic } from '../kit'
+import { invalidPlacementIndex, terminals } from '../board'
 import type { Board, Part } from '../types'
 
 // SnapScreen.physFile is the per-world physical side file, independent of
 // WorldStorage. PhysicalBoardView.SaveEntry holds only the model ID and the
 // column-major libGDX Matrix4.val. Control values, charge, custom electrical
 // parameters, lighting, locks and board dimensions do not travel with it.
-const models = new Set(catalog.map((c) => c.model))
+const models = new Set(schematic)
 const turns = [0, 1, 2, 3]
 
 function transform(turn: number, x: number, y: number, z: number) {
@@ -72,6 +73,8 @@ export function importDesktop(raw: unknown): Board {
 
 export function exportDesktop(board: Board): string {
   if (board.mode !== '3d') throw Error('Desktop placement files require a 3D board')
+  if (board.parts.some((p) => !models.has(p.model)))
+    throw Error('This layout uses web-only parts. Use Export to keep the full circuit.')
   return JSON.stringify(
     board.parts.map((p) => {
       if (

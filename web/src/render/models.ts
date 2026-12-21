@@ -74,12 +74,29 @@ const swell: Behaviour = (v, _p, r, dt) => {
   const target = Math.min(0.4, 0.15 * Math.log1p(Math.abs(r?.charge ?? 0) / 1e-3))
   return v + T.MathUtils.clamp(target - v, -8 * dt, 8 * dt)
 }
+const turn =
+  (speed: number): Behaviour =>
+  (v, _p, r, dt) =>
+    (v + Math.abs(r?.current ?? 0) * speed * dt) % 1
+// Keep the laser level on first placement. Sign convention is positive up.
+export const elevation = (p: Part) => (p.control ?? 25 / 65) * 65 - 25
 const behaviour = new Map<string, Behaviour>([
   ['switch', (_v, p) => (p.control ?? 0) * 4 - 2],
   ['press', (_v, p) => p.control ?? 0],
   ['varres_bar', (_v, p) => (p.control ?? 0) * 2],
   ['varres_clock', (_v, p) => p.control ?? 0],
-  ['motor', (v, _p, r, dt) => (v + Math.abs(r?.current ?? 0) * 90 * dt) % 1],
+  ['varres_tee', (_v, p) => (p.control ?? 0) * 2 - 1],
+  ['motor', turn(90)],
+  ['fan', turn(90)],
+  ['slowmotor', turn(20)],
+  // The smaller gear makes 1½ reverse turns per crank turn. Wrap after
+  // two full turns so all three moving assemblies return to their origin.
+  ['generator', (v, p, _r, dt) => (v + (p.control ?? 0) * 2 * dt) % 2],
+  ['laser', (_v, p) => elevation(p)],
+  ['spotlight', (_v, p) => elevation(p)],
+  ['capacitor_small_10', swell],
+  ['capacitor_medium_100', swell],
+  ['capacitor_big_470', swell],
   ['capacitor_small', swell],
   ['capacitor_medium', swell],
   ['capacitor_big', swell],

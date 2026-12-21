@@ -91,7 +91,7 @@ final class Rooms {
             Set<String> down = new HashSet<>();
             for (var item : snapshot.board.getAsJsonArray("parts")) {
                 JsonObject part = item.getAsJsonObject();
-                if ("press".equals(string(part, "model")) && part.has("control")
+                if (Set.of("press", "touch", "vibration").contains(string(part, "model")) && part.has("control")
                         && part.get("control").getAsDouble() > 0) {
                     down.add(string(part, "id"));
                 }

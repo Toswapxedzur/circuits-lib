@@ -317,6 +317,42 @@ class WebServerTest {
         }
     }
 
+    @Test void kitPinsAndGeneratorDriveAreValidatedBeforeBuildingNativeDivider() throws Exception {
+        String divider = """
+                {"type":"open","shared":false,"running":false,
+                 "board":{"title":"Crank","cols":9,"rows":8,"mode":"3d","parts":[
+                  {"id":"b","model":"generator","x":24,"y":0,"z":54,"turn":0,"control":0.5},
+                  {"id":"r","model":"varres_tee","x":24,"y":0,"z":24,"turn":0,"control":0.5},
+                  {"id":"p","model":"wire_4","x":12,"y":5,"z":42,"turn":3},
+                  {"id":"s","model":"wire_4","x":36,"y":5,"z":42,"turn":3},
+                  {"id":"t","model":"magnet","x":72,"y":0,"z":24,"turn":0}]},
+                 "devices":[{"id":"b","kind":"BATTERY","xz":[12,60,36,60],"params":[3,1]},
+                            {"id":"r","kind":"RESISTOR","xz":[12,24,36,24,24,12],"params":[505]},
+                            {"id":"p","kind":"CONDUCTOR","xz":[12,24,12,36,12,48,12,60],"params":[]},
+                            {"id":"s","kind":"CONDUCTOR","xz":[36,24,36,36,36,48,36,60],"params":[]},
+                            {"id":"t","kind":"NONE","xz":[],"params":[]}]}
+                """;
+        try (Peer a = new Peer()) {
+            for (String bad : new String[]{
+                    divider.replace("[3,1]", "[6,1]"),
+                    divider.replace("12,36,12,48,", ""),
+                    divider.replace("[505]", "[1000]"),
+                    divider.replace("24,12]", "24,24]"),
+                    divider.replace("\"xz\":[]", "\"xz\":[72,24]")}) {
+                a.send(bad);
+                a.expect("error");
+            }
+            a.send(divider);
+            a.expect("state");
+            a.send("{\"type\":\"step\",\"revision\":0}");
+            a.expect("state");
+            var readings = a.expect("frame").getAsJsonObject("readings");
+            assertEquals(2, readings.size());
+            assertEquals(3. / 1011, readings.getAsJsonObject("r").get("current").getAsDouble(), 1e-8);
+            assertEquals(3. * 505 / 1011, readings.getAsJsonObject("r").get("voltage").getAsDouble(), 1e-6);
+        }
+    }
+
     @Test void snapTerminalRotationAndButtonRelease() throws Exception {
         String pressed = PRESSED;
         try (Peer a = new Peer()) {

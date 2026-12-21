@@ -1,6 +1,8 @@
 // Node 22+. Run from web/ against a local :server:runWeb instance.
 import assert from 'node:assert/strict'
 import { on, once } from 'node:events'
+import { collection } from '../src/kit'
+import { showcase } from '../src/showcase'
 import { demo, devices } from '../src/board'
 import { flatDemo } from '../src/flat/circuit'
 import { createSolver } from '../src/sim/spice'
@@ -23,6 +25,8 @@ function schematic(title: string, components: Component[]): Board {
 
 const cases: [Board, number][] = [
   [demo(), 1],
+  [showcase(), 1],
+  [collection(), 1],
   [flatDemo(), 1],
   [
     schematic('BJT', [

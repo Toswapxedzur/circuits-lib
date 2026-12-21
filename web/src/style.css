@@ -392,6 +392,19 @@ label:not(.search) input,
 select {
   margin-top: 4px;
 }
+.finder {
+  margin-bottom: 10px;
+  flex-shrink: 0;
+}
+.finder select {
+  flex: 0 0 123px;
+  margin: 0;
+}
+.finder .search {
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+}
 .search {
   position: relative;
   margin-bottom: 10px;
@@ -408,7 +421,7 @@ select {
 }
 .tray {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
   overflow: auto;
   min-height: 0;
@@ -417,7 +430,10 @@ select {
   padding: 3px;
 }
 .tray button {
-  height: 94px;
+  height: 102px;
+  white-space: normal;
+  padding: 0 3px;
+  line-height: 1.1;
   flex-direction: column;
   gap: 0;
   font-size: 12px;
@@ -703,4 +719,15 @@ select {
   .middle {
     top: 54px;
   }
+}
+
+.meter-watch {
+  position: absolute;
+  pointer-events: none;
+  transform: translateX(-50%);
+  padding: 8px 15px;
+  color: var(--on);
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  white-space: nowrap;
 }

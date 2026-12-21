@@ -36,7 +36,18 @@ import FlatEditor, { rotateFlat } from './flat'
 import '@fontsource-variable/nunito-sans'
 import './style.css'
 
-const session = new Session()
+import { collection } from './kit'
+import { showcase } from './showcase'
+import { world } from './worlds'
+
+// A direct link always opens a fresh, editable copy. Reload resumes its edits.
+function linkedExample() {
+  const make = location.hash === '#demo' ? showcase : location.hash === '#kit' ? collection : undefined
+  if (!make) return
+  history.replaceState(null, '', location.pathname + location.search)
+  return world(make())
+}
+const session = new Session(linkedExample())
 type Menu = 'worlds' | 'simulation' | 'help' | 'view' | 'parts'
 const invite = () => (location.hash.startsWith('#join=') ? location.hash.slice(6) : '')
 function App() {
@@ -104,10 +115,10 @@ function App() {
     session.change(next)
     select(null)
   }
+  const pinCount = tool ? terminals({ model: tool, id: '', x: 0, y: 0, z: 0, turn: 0 }).length / 2 : 0
   function cycle(dir: number) {
-    if (!tool) return
-    const n = terminals({ model: tool, id: '', x: 0, y: 0, z: 0, turn: 0 }).length / 2
-    pin((i) => (i + n + dir) % n)
+    if (pinCount < 2) return
+    pin((i) => (i + pinCount + dir) % pinCount)
   }
   const editor: SceneProps = {
     board: b,
@@ -133,7 +144,11 @@ function App() {
     session.start()
     const lock = () => fly(document.pointerLockElement === canvas.current)
     const join = () => {
-      if (invite()) show('simulation')
+      const example = linkedExample()
+      if (example) {
+        session.open(example)
+        show(undefined)
+      } else if (invite()) show('simulation')
     }
     document.addEventListener('pointerlockchange', lock)
     window.addEventListener('hashchange', join)
@@ -305,9 +320,11 @@ function App() {
             <Button label="Rotate (R)" onClick={rotate}>
               <RotateCw />
             </Button>
-            <Button label="Change terminal (])" onClick={() => cycle(1)}>
-              Pin {terminal + 1}
-            </Button>
+            {pinCount > 1 && (
+              <Button label="Change terminal (])" onClick={() => cycle(1)}>
+                Pin {terminal + 1}
+              </Button>
+            )}
           </div>
         )}
       </div>
@@ -461,6 +478,8 @@ function App() {
     </main>
   )
 }
-createRoot(document.getElementById('root')!).render(<App />)
+const root = createRoot(document.getElementById('root')!)
+root.render(<App />)
+if (import.meta.hot) import.meta.hot.dispose(() => root.unmount())
 if (import.meta.env.PROD && 'serviceWorker' in navigator)
   navigator.serviceWorker.register('/sw.js').catch(console.warn)

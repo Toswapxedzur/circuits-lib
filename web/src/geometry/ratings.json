@@ -1,0 +1,19 @@
+{
+  "resistor_1k": [1000],
+  "resistor_5k1": [5100],
+  "resistor_10k": [10000],
+  "resistor_100k": [100000],
+  "capacitor_small_10": [0.00001, 1],
+  "capacitor_medium_100": [0.0001, 1],
+  "capacitor_big_470": [0.00047, 1],
+  "film20": [2e-8, 1],
+  "film100": [1e-7, 1],
+  "battery_3v": [3, 0.01],
+  "lamp_3v": [30],
+  "lamp_6v": [60],
+  "generator": [6, 1],
+  "mic": [0.05, 600],
+  "piezo": [1000],
+  "voltmeter": [10000000],
+  "ammeter": [0.01]
+}

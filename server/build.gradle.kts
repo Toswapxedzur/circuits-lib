@@ -8,7 +8,10 @@ application {
 
 // Use the same committed terminal offsets and role names as the browser, without loading libGDX.
 tasks.processResources {
-    from(rootProject.file("web/src/geometry/metadata.json")) { into("com/minecart/server/web") }
+    from(rootProject.file("web/src/geometry")) {
+        include("metadata.json", "ratings.json")
+        into("com/minecart/server/web")
+    }
 }
 
 tasks.register<JavaExec>("runWeb") {

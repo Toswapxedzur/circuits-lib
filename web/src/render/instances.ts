@@ -1,5 +1,6 @@
 import * as T from 'three'
 import type { Board, Part, Readings } from '../types'
+import { appearance } from './optics'
 import { animate, bind, type Binding, type Models } from './models'
 
 interface Instance {
@@ -26,6 +27,8 @@ export class Instances {
   private posts?: T.InstancedMesh
   private selected = new T.Box3Helper(new T.Box3(), 0x000000)
   private values = new Map<string, number>()
+  private frames = new Map<Part, string>()
+  private lastReadings?: Readings
 
   constructor(
     private models: Models,
@@ -65,6 +68,7 @@ export class Instances {
   private rebuild(board: Board, readings: Readings, entities?: ReadonlyMap<string, T.Matrix4>) {
     const pending = new Map<T.BufferGeometry, { material: T.Material; instances: Instance[] }>()
     this.parts = board.parts
+    this.frames.clear()
     this.bounds.min.set(-18, -2, -18)
     this.bounds.max.set(board.cols * 12 + 6, 1, board.rows * 12 + 6)
     const values = new Map<string, number>()
@@ -78,7 +82,17 @@ export class Instances {
         pending.get(g)!.instances.push(instance)
         // Keep the ortho fit stable as the rotor turns or a capacitor swells.
         box.copy(g.boundingBox!).applyMatrix4(instance.pose)
-        if (instance.binding) box.expandByScalar(8)
+        if (instance.binding) {
+          const part = instance.part
+          if (part.model === 'generator' || part.model === 'fan') {
+            // Full swept bounds of the offset crank handle and the wide fan.
+            const radius = part.model === 'generator' ? 26 : 18
+            box.min.x = part.x - radius
+            box.min.z = part.z - radius
+            box.max.x = part.x + radius
+            box.max.z = part.z + radius
+          } else box.expandByScalar(8)
+        }
         if (instance.dynamic) box.expandByScalar(3)
         this.bounds.union(box)
       }
@@ -89,7 +103,9 @@ export class Instances {
         .makeRotationY((part.turn * Math.PI) / 2)
         .setPosition(part.x, part.y, part.z)
       const cell = entities?.get(part.id)
-      register(cell ? '$openHolder' : part.model, { part, root, pose: root, value: 0 })
+      const frame = appearance(part, readings[part.id])
+      if (frame) this.frames.set(part, frame)
+      register(cell ? '$openHolder' : (frame ?? part.model), { part, root, pose: root, value: 0 })
       if (cell) register('battery_cell', { part, root: cell, pose: cell.clone(), value: 0, dynamic: true })
       for (const binding of this.models.get(part.model)!.movables) {
         const value = animate(this.values.get(part.id) ?? 0, part, readings[part.id], 0)
@@ -147,6 +163,17 @@ export class Instances {
     const resized = board.cols !== this.cols || board.rows !== this.rows
     if (resized) this.base(board)
     let dirty = resized || board.parts !== this.parts
+    // Readings usually change far more often than artwork. Rebatch only on
+    // crossing a lit threshold or the next position of a moving meter strip.
+    if (!dirty && readings !== this.lastReadings) {
+      for (const [part, frame] of this.frames) {
+        if (appearance(part, readings[part.id]) !== frame) {
+          dirty = true
+          break
+        }
+      }
+    }
+    this.lastReadings = readings
     if (dirty) this.rebuild(board, readings, entities)
     const selection = this.selected.box.makeEmpty()
     const box = new T.Box3()
@@ -173,7 +200,7 @@ export class Instances {
               entry.value,
               part,
               readings[part.id],
-              !running && part.model === 'motor' ? 0 : dt,
+              !running && binding.channel === 'spin' ? 0 : dt,
             )
             if (v !== entry.value) {
               entry.value = v
@@ -205,11 +232,14 @@ export class Instances {
     if (!hit || hit.instanceId === undefined) return null
     const group = this.groups.get((hit.object as T.InstancedMesh).geometry)!
     const entry = group.instances[hit.instanceId]
-    return {
-      id: entry.part.id,
-      point: hit.point,
-      channel: entry.dynamic ? 'ejected' : entry.binding?.channel,
+    const { model, id } = entry.part
+    let channel = entry.dynamic ? 'ejected' : entry.binding?.channel
+    if (model === 'voltmeter' || model === 'ammeter') {
+      const p = hit.point.clone().applyMatrix4(entry.root.clone().invert())
+      // The 9 × 7 scale window includes the fixed pointer, never the badge.
+      if (p.y >= 6.999 && p.x >= -1.5 && p.x <= 7.5 && Math.abs(p.z) <= 3.5) channel = 'scale'
     }
+    return { id, point: hit.point, channel }
   }
 
   dispose() {

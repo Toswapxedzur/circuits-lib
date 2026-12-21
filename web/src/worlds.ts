@@ -1,4 +1,4 @@
-import { catalog, demo, invalidPlacementIndex, released } from './board'
+import { catalog, demo, invalidPlacementIndex, isHolder, released } from './board'
 import type { Board, Charges, Frame } from './types'
 export const uid = () => crypto.getRandomValues(new Uint32Array(4)).join('-')
 export type Mode = 'local' | 'cloud' | 'shared'
@@ -111,7 +111,7 @@ export function validate(b: Board) {
       ids.has(p.id) ||
       (p.control !== undefined && (!legal(p.control) || p.control < 0 || p.control > 1)) ||
       (p.ejected !== undefined &&
-        (typeof p.ejected !== 'boolean' || p.model !== 'battery' || b.mode !== '3d')) ||
+        (typeof p.ejected !== 'boolean' || !isHolder(p.model) || b.mode !== '3d')) ||
       (p.angle !== undefined && (!legal(p.angle) || b.mode !== '2d')) ||
       (p.oriented !== undefined && (typeof p.oriented !== 'boolean' || b.mode !== '2d')) ||
       (p.pivot !== undefined &&
@@ -123,6 +123,7 @@ export function validate(b: Board) {
       throw Error('Invalid component in world')
     ids.add(p.id)
     if (b.mode === '2d') {
+      if (spec?.web) throw Error('This component needs a 3D board')
       const n =
         p.model === 'junction'
           ? 2
@@ -168,7 +169,7 @@ export function imported(raw: unknown): World {
     throw Error('Unsupported or overlapping parts')
   const charges: Charges = Object.create(null)
   for (const p of input.board.parts)
-    if (p.model.startsWith('capacitor_')) {
+    if (catalog.find((c) => c.model === p.model)?.kind === 'CAPACITOR') {
       const q = input.charges?.[p.id] ?? 0
       if (!Number.isFinite(q) || Math.abs(q) > 1e12) throw Error('Invalid stored charge')
       charges[p.id] = q

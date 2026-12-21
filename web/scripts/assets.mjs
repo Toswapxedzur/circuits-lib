@@ -2,6 +2,8 @@
 // desktop game's committed model and sprite resources, including their UV order.
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { art, pixels } from './catalog.mjs'
+import { motion } from './motion.mjs'
 import { PNG } from 'pngjs'
 
 const resources = fileURLToPath(new URL('../../display/src/main/resources/', import.meta.url))
@@ -14,6 +16,9 @@ for (const path of readdirSync(source).sort()) {
   if (model.id + '.json' !== path) throw Error('Wrong model id in ' + path)
   models.set(model.id, model)
 }
+
+for (const [id, model] of Object.entries(art)) models.set(id, model)
+motion(models)
 
 // Parts.buildBattery ends with two calls to oneBattery. Only the +Z bay is
 // emptied on ejection. Validate the five boxes making up that cell before
@@ -63,7 +68,13 @@ boardModel(
 const sprites = new Map()
 function sprite(name) {
   if (!sprites.has(name)) {
-    sprites.set(name, PNG.sync.read(readFileSync(resources + 'textures/parts/' + name + '.png')))
+    const rows = pixels[name]
+    if (rows) {
+      const width = rows[0].length / 8
+      if (!Number.isInteger(width) || rows.some((r) => r.length !== width * 8))
+        throw Error('Broken artwork: ' + name)
+      sprites.set(name, { width, height: rows.length, data: Buffer.from(rows.join(''), 'hex') })
+    } else sprites.set(name, PNG.sync.read(readFileSync(resources + 'textures/parts/' + name + '.png')))
   }
   return sprites.get(name)
 }
@@ -118,9 +129,11 @@ const octants = ['', '_nw', '_se', '_sw']
 const atlas = new PNG({ width, height: height * octants.length })
 for (const [name, tex] of sprites)
   for (const [row, suffix] of octants.entries()) {
-    const image = suffix
-      ? PNG.sync.read(readFileSync(resources + 'textures/parts/' + name + suffix + '.png'))
-      : tex
+    // The selected hand-painted grids stay fixed under dynamic scene lighting.
+    const image =
+      suffix && !pixels[name]
+        ? PNG.sync.read(readFileSync(resources + 'textures/parts/' + name + suffix + '.png'))
+        : tex
     if (image.width !== tex.width || image.height !== tex.height) throw Error('Octant size mismatch: ' + name)
     for (let j = -1; j <= tex.height; j++)
       for (let i = -1; i <= tex.width; i++) {

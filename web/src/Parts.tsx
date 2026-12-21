@@ -8,10 +8,10 @@ import {
   Search,
   Trash2,
 } from 'lucide-react'
-import { catalog } from './board'
+import { families, physical, schematic } from './kit'
 import { Button, Panel, label } from './ui'
 import type { Renderer } from './render'
-export const models = catalog.map((p) => p.model)
+
 function Thumbnail({
   model,
   renderer,
@@ -41,9 +41,46 @@ export function Fan({ deck, index, choose, renderer }: DeckProps) {
   const span = (m: string) =>
     m === ''
       ? 0.46
-      : ['solar_panel', 'motor', 'battery', 'speaker', 'ic'].includes(m)
+      : [
+            'solar_panel',
+            'motor',
+            'fan',
+            'generator',
+            'battery',
+            'battery_3v',
+            'speaker',
+            'ic',
+            'digit',
+            'tree',
+            'wire_1',
+            'rotor',
+            'magnet',
+            'adapters',
+            'jumper',
+            'audio',
+            'fiber',
+            'hooks',
+            'wire',
+          ].includes(m)
         ? 0.88
-        : ['tee_blue', 'transistor_npn', 'transistor_pnp', 'wire_2', 'battery_cell'].includes(m)
+        : [
+              'tee_blue',
+              'transistor_npn',
+              'transistor_pnp',
+              'wire_2',
+              'battery_cell',
+              'varres_tee',
+              'tilt',
+              'ir',
+              'amp',
+              'alarm',
+              'space',
+              'music',
+              'recording',
+              'radio',
+              'holder',
+              'cover',
+            ].includes(m)
           ? 0.64
           : 0.42
   let width = 0
@@ -84,9 +121,15 @@ interface DrawerProps extends DeckProps {
 }
 export function Drawer({ deck, index, renderer, close, flat, update }: DrawerProps) {
   const [query, search] = useState('')
-  const parts = (flat ? ['junction', ...models] : models).filter((m) =>
-    (label(m) + ' ' + m).toLowerCase().includes(query.toLowerCase()),
-  )
+  const [family, filter] = useState('')
+  const group = families[family as keyof typeof families]
+  const available = flat ? ['junction', ...schematic] : group ? group.split(' ') : physical
+  const normalize = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[µμ]/g, 'u')
+      .replace(/[ _#·]/g, '')
+  const parts = available.filter((m) => normalize(label(m) + ' ' + m).includes(normalize(query)))
   const [focus, point] = useState(0)
   const id = parts[focus]
   function take(dir: number, model = id) {
@@ -111,6 +154,7 @@ export function Drawer({ deck, index, renderer, close, flat, update }: DrawerPro
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      if (e.target instanceof HTMLSelectElement) return
       if (e.target instanceof HTMLInputElement && e.key !== 'Escape' && e.key !== 'Enter') return
       if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
         const n = (focus + (e.key === 'ArrowRight' ? 1 : -1) + parts.length) % (parts.length || 1)
@@ -127,21 +171,39 @@ export function Drawer({ deck, index, renderer, close, flat, update }: DrawerPro
     return () => window.removeEventListener('keydown', key)
   })
   return (
-    <Panel title="Parts" side="drawer" close={close}>
-      <label className="search">
-        <Search />
-        <input
-          type="search"
-          placeholder="Find a part"
-          aria-label="Find a part"
-          value={query}
-          onChange={(e) => {
-            search(e.target.value)
-            point(0)
-          }}
-        />
-      </label>
-      <div className="tray">
+    <Panel title={`Parts · ${parts.length}`} side="drawer" close={close}>
+      <div className="row finder">
+        <label className="search">
+          <Search />
+          <input
+            type="search"
+            placeholder="Find a part"
+            aria-label="Find a part"
+            value={query}
+            onChange={(e) => {
+              search(e.target.value)
+              point(0)
+            }}
+          />
+        </label>
+        {!flat && (
+          <select
+            aria-label="Part category"
+            value={family}
+            onChange={(e) => {
+              filter(e.target.value)
+              search('')
+              point(0)
+            }}
+          >
+            <option value="">All parts</option>
+            {Object.keys(families).map((name) => (
+              <option key={name}>{name}</option>
+            ))}
+          </select>
+        )}
+      </div>
+      <div className="tray" key={family + query}>
         {parts.map((m, i) => (
           <button
             key={m}

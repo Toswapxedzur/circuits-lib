@@ -98,3 +98,17 @@ test('rotated holders launch along their local axis and each loose cell is indep
   assert.equal(scene.bodyCount, 3)
   scene.dispose()
 })
+
+test('the 3 V holder ejects one cell, keeps it across edits and accepts reinsertion', () => {
+  const scene = new BoardPhysics(bullet)
+  const p = { ...holder, model: 'battery_3v' }
+  scene.update(board(p), tick)
+  const pose = scene.poses.get(p.id)
+  assert.ok(pose)
+  scene.update(board({ ...p }), tick)
+  assert.equal(scene.poses.get(p.id), pose)
+  scene.update(board({ ...p, ejected: false }), tick)
+  assert.equal(scene.poses.size, 0)
+  assert.equal(scene.bodyCount, 2)
+  scene.dispose()
+})

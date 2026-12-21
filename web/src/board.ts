@@ -1,4 +1,5 @@
 import metadata from './geometry/metadata.json'
+import ratings from './geometry/ratings.json'
 import type { Board, Device, Kind, Part } from './types'
 
 // SnapModelBridge.Electrical. Both transistor models drive the desktop BJT.
@@ -18,10 +19,11 @@ const roles: Record<string, [Kind, ...number[]]> = {
   NONE: ['NONE'],
 }
 
-export const catalog = metadata.map(({ model, label, electrical }) => {
+const defaults: Record<string, number[]> = ratings
+export const catalog = metadata.map(({ model, label, electrical, web }) => {
   const [kind, ...params] = roles[electrical]
   if (model.startsWith('varres_')) params[0] = 10
-  return { model, label, kind, params }
+  return { model, label, kind, params: defaults[model] ?? params, web: !!web }
 })
 
 const specs = new Map(metadata.map((m, i) => [m.model, { ...m, ...catalog[i] }]))
@@ -44,15 +46,39 @@ function rotate(x: number, z: number, turn: number): [number, number] {
 
 // Terminal index order throughout, including BJT collector, emitter, base.
 export function terminals(p: Part): number[] {
+  return contacts(p, false)
+}
+
+// Long wires have more studs on top than mounting sockets underneath.
+function contacts(p: Part, top: boolean): number[] {
   if (p.pins) return [...p.pins]
   if (p.model === 'junction') return [p.x, p.z]
-  const local = specs.get(p.model)!.pins
+  const spec = specs.get(p.model)!
+  const local = top && spec.studs ? spec.studs : spec.pins
   const pins: number[] = []
   for (let i = 0; i < local.length; i += 2) {
     const [x, z] = rotate(local[i], local[i + 1], p.turn)
     pins.push(p.x + x, p.z + z)
   }
   return pins
+}
+
+// Loose accessories have a board anchor but never create an electrical node.
+export function anchorPoints(p: Part): number[] {
+  const pins = terminals(p)
+  return pins.length ? pins : [p.x, p.z]
+}
+
+export function isHolder(model: string) {
+  return model === 'battery' || model === 'battery_3v'
+}
+
+export function momentary(model: string) {
+  return model === 'press' || model === 'touch' || model === 'vibration'
+}
+
+export function toggled(model: string) {
+  return model === 'switch' || model === 'reed' || model === 'tilt' || model === 'ir'
 }
 
 function bounds(p: Part, field: 'visual' | 'collision'): number[] {
@@ -82,11 +108,39 @@ function overlap(a: number[], b: number[]) {
   )
 }
 
+// The handle and blades sweep beyond their mounting plates. Reserve a
+// cylinder at the moving height, leaving low wires and nearby studs free.
+function sweep(p: Part) {
+  if (p.model === 'generator') {
+    const [x, z] = rotate(4, -4.5, p.turn)
+    return { x: p.x + x, z: p.z + z, low: p.y + 22, high: p.y + 33, radius: Math.hypot(20.5, 2.5) }
+  }
+  if (p.model === 'fan')
+    return { x: p.x, z: p.z, low: p.y + 18, high: p.y + 19, radius: Math.hypot(17.5, 1.5) }
+}
+
+function blockedBy(p: Part, q: Part) {
+  const s = sweep(p)
+  if (!s) return false
+  const b = bounds(q, 'visual')
+  if (s.low >= b[4] || s.high <= b[1]) return false
+  const t = sweep(q)
+  if (t && s.low < t.high && t.low < s.high && Math.hypot(s.x - t.x, s.z - t.z) < s.radius + t.radius)
+    return true
+  const dx = Math.max(0, b[0] - s.x, s.x - b[3])
+  const dz = Math.max(0, b[2] - s.z, s.z - b[5])
+  return dx * dx + dz * dz < s.radius * s.radius
+}
+
 function obstacle(board: Board, p: Part): string | undefined {
   if (!specs.has(p.model) || p.pins || !Number.isInteger(p.turn) || ![p.x, p.y, p.z].every(Number.isFinite))
     return 'Invalid physical part'
-  const others = board.parts.filter((q) => q.id !== p.id).map((q) => bounds(q, 'collision'))
-  const pins = terminals(p)
+  const loose = !specs.get(p.model)!.pins.length
+  if (loose && p.y !== 0) return 'Place loose accessories on the board'
+  const others = board.parts
+    .filter((q) => q.id !== p.id)
+    .map((q) => ({ box: bounds(q, 'collision'), supports: specs.get(q.model)!.pins.length > 0 }))
+  const pins = anchorPoints(p)
   for (let i = 0; i < pins.length; i += 2) {
     const x = pins[i],
       z = pins[i + 1]
@@ -106,13 +160,21 @@ function obstacle(board: Board, p: Part): string | undefined {
     if (
       Math.abs(p.y) >= 1.5 &&
       !others.some(
-        (b) => Math.abs(b[4] - p.y) < 1.6 && x > b[0] - 1 && x < b[3] + 1 && z > b[2] - 1 && z < b[5] + 1,
+        ({ box: b, supports }) =>
+          supports &&
+          Math.abs(b[4] - p.y) < 1.6 &&
+          x > b[0] - 1 &&
+          x < b[3] + 1 &&
+          z > b[2] - 1 &&
+          z < b[5] + 1,
       )
     )
       return 'Support every terminal at the same height'
   }
   const box = bounds(p, 'collision')
-  if (others.some((b) => overlap(box, b))) return 'This space is occupied'
+  if (others.some((q) => overlap(box, q.box))) return 'This space is occupied'
+  if (board.parts.some((q) => p.id !== q.id && (blockedBy(p, q) || blockedBy(q, p))))
+    return 'Leave room for the crank or fan to turn'
 }
 
 export function validPlacement(board: Board, p: Part): boolean {
@@ -129,7 +191,14 @@ export function invalidPlacementIndex(board: Board): number {
   if (bad >= 0) return bad
   const buckets = new Map<string, Part[]>()
   const groups = board.parts.map((p) => {
-    const box = bounds(p, 'collision')
+    const box = bounds(p, 'visual')
+    const s = sweep(p)
+    if (s) {
+      box[0] = Math.min(box[0], s.x - s.radius)
+      box[2] = Math.min(box[2], s.z - s.radius)
+      box[3] = Math.max(box[3], s.x + s.radius)
+      box[5] = Math.max(box[5], s.z + s.radius)
+    }
     const nearby: Part[][] = []
     // Include the 1.6 unit support tolerance on bucket boundaries.
     const cell = (v: number) => Math.floor(v / (2 * pitch))
@@ -164,7 +233,7 @@ export function snap(
   const old = board.parts.find((p) => p.id === ignoreId)
   const id = ignoreId ?? crypto.getRandomValues(new Uint32Array(3)).join('-')
   const part: Part = { ...old, id, model, x: 0, y: 0, z: 0, turn: mod(Math.round(turn), 4) }
-  const local = terminals(part)
+  const local = anchorPoints(part)
   const pin = mod(terminal, local.length / 2) * 2
   const ax = Math.round(x / pitch) * pitch,
     az = Math.round(z / pitch) * pitch
@@ -172,9 +241,9 @@ export function snap(
   part.z = az - local[pin + 1]
   // Only a stud at the targeted socket raises the part. Never auto-climb
   // when another part obstructs the free end.
-  for (const q of board.parts) {
+  for (const q of specs.get(model)!.pins.length ? board.parts : []) {
     if (q.id === ignoreId) continue
-    const pins = terminals(q)
+    const pins = contacts(q, true)
     for (let i = 0; i < pins.length; i += 2) {
       if (pins[i] === ax && pins[i + 1] === az) {
         part.y = Math.max(part.y, q.y + specs.get(q.model)!.collision[4])
@@ -223,16 +292,25 @@ function irradiance(board: Board, panel: Part): number {
 
 export function devices(board: Board): Device[] {
   return board.parts.map((p) => {
-    const xz = terminals(p)
-    if (p.model === 'junction' || (p.model === 'battery' && p.ejected))
+    const xz = contacts(p, true)
+    if (p.model === 'junction' || (isHolder(p.model) && p.ejected))
       return { id: p.id, xz, kind: 'NONE', params: [] }
     const spec = specs.get(p.model)!
     const control = Math.max(0, Math.min(1, p.control ?? 0))
     let kind = spec.kind
     const params = spec.params.map((v, i) => p.params?.[i] ?? v)
-    if (spec.electrical === 'SWITCH' && control <= 0.5) kind = 'NONE'
+    // Tilt is a changeover switch. Its stem connects to exactly one end.
+    // The IR receiver is a dry contact across the two ends, with a manual input.
+    if (p.model === 'tilt') xz.splice(control > 0.5 ? 0 : 2, 2)
+    else if (spec.electrical === 'SWITCH') {
+      if (p.model === 'ir') xz.splice(4, 2)
+      if (control <= 0.5) kind = 'NONE'
+    }
     if (p.model.startsWith('varres_')) params[0] = 10 + 990 * control
-    if (kind === 'SOLAR' && board.mode === '3d') params[0] = irradiance(board, p)
+    if (p.model === 'generator' || p.model === 'mic') params[0] *= control
+    if (p.model === 'photo') params[0] = 100 + 99900 * (1 - (p.control ?? 1))
+    if (p.model === 'photodiode') params[0] = (p.control ?? 1) * 0.01
+    else if (kind === 'SOLAR' && board.mode === '3d') params[0] = irradiance(board, p)
     return { id: p.id, xz, kind, params }
   })
 }
@@ -289,7 +367,7 @@ export function rotateSnap(board: Board, p: Part): Board {
 // A momentary switch has no pressed pose after the gesture ends. Do not
 // serialize an active pointer into history, local storage or a download.
 export function released(board: Board): Board {
-  const held = (p: Part) => p.model === 'press' && !!p.control
+  const held = (p: Part) => momentary(p.model) && !!p.control
   if (!board.parts.some(held)) return board
   return { ...board, parts: board.parts.map((p) => (held(p) ? { ...p, control: 0 } : p)) }
 }

@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.reflect.TypeToken;
 import com.minecart.elements.edge.Capacitor;
 import com.minecart.logic.CircuitEdge;
 import com.minecart.logic.PhysicalCircuitBuilder;
@@ -33,7 +34,18 @@ final class WebCircuit {
     private static final Set<String> RESERVED_IDS = Set.of("__proto__", "constructor", "toString", "valueOf",
             "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toLocaleString", "__defineGetter__",
             "__defineSetter__", "__lookupGetter__", "__lookupSetter__");
-    private record Model(String model, String electrical, double[] pins) {}
+    private record Model(String model, String electrical, double[] pins, double[] studs, boolean web) {}
+    private static final Map<String, double[]> RATINGS = ratings();
+
+    private static Map<String, double[]> ratings() {
+        try (var reader = new InputStreamReader(WebCircuit.class.getResourceAsStream("ratings.json"),
+                StandardCharsets.UTF_8)) {
+            return new Gson().fromJson(reader, new TypeToken<Map<String, double[]>>() {});
+        } catch (IOException e) {
+            throw new ExceptionInInitializerError(e);
+        }
+    }
+
     private static final Map<String, Model> CATALOG = catalog();
 
     private static Map<String, Model> catalog() {
@@ -44,7 +56,7 @@ final class WebCircuit {
         } catch (IOException e) {
             throw new ExceptionInInitializerError(e);
         }
-        models.put("junction", new Model("junction", "NONE", new double[2]));
+        models.put("junction", new Model("junction", "NONE", new double[2], null, false));
         return Map.copyOf(models);
     }
 
@@ -91,6 +103,7 @@ final class WebCircuit {
         }
 
         var plan = new ArrayList<PhysicalCircuitBuilder.Part>(devices.size());
+        int index = 0;
         for (JsonElement item : devices) {
             JsonObject device = item.getAsJsonObject();
             String id = string(device, "id");
@@ -104,11 +117,20 @@ final class WebCircuit {
             // Quantize as doubles like the browser before narrowing to core floats. A pin
             // just below an odd coordinate could otherwise round up onto a different net.
             for (int i = 0; i < coords.length; i++) xz[i] = 2 * Math.round(coords[i] / 2);
-            plan.add(new PhysicalCircuitBuilder.Part(plan.size(), xz, kind, params));
+            // The wiper splits one resistive track. Only the first leg has a user-visible reading.
+            if (kind == Kind.RESISTOR && xz.length == 6) {
+                plan.add(new PhysicalCircuitBuilder.Part(index, new float[]{xz[0], xz[1], xz[4], xz[5]}, kind, params));
+                plan.add(new PhysicalCircuitBuilder.Part(~index, Arrays.copyOfRange(xz, 2, 6), kind,
+                        new double[]{1010 - params[0]}));
+            } else {
+                plan.add(new PhysicalCircuitBuilder.Part(index, xz, kind, params));
+            }
+            index++;
         }
         var result = PhysicalCircuitBuilder.build(world, plan);
-        result.edges().forEach((index, edge) -> {
-            String id = string(devices.get(index).getAsJsonObject(), "id");
+        result.edges().forEach((key, edge) -> {
+            if (key < 0) return;
+            String id = string(devices.get(key).getAsJsonObject(), "id");
             if (edge instanceof Capacitor cap) cap.setSolvedCharge(charges.getOrDefault(id, 0.0));
             edges.put(id, edge);
         });
@@ -117,14 +139,22 @@ final class WebCircuit {
     /** A peer must not supply one board for rendering and another for simulation. */
     private static void validateDevice(JsonObject part, boolean flat, Kind kind, double[] coords, double[] params) {
         Model spec = CATALOG.get(string(part, "model"));
-        require(spec != null && coords.length == spec.pins.length);
+        require(spec != null && !(flat && spec.web));
+        double control = part.has("control") ? part.get("control").getAsDouble() : 0;
+        double[] active = switch (spec.model) {
+            case "tilt" -> new double[]{spec.pins[control > .5 ? 2 : 0], spec.pins[control > .5 ? 3 : 1],
+                    spec.pins[4], spec.pins[5]};
+            case "ir" -> Arrays.copyOf(spec.pins, 4);
+            default -> spec.studs == null ? spec.pins : spec.studs;
+        };
+        require(coords.length == active.length);
         if (flat) {
             require(Arrays.equals(coords, numbers(part, "pins", 64, COORD_LIMIT)));
         } else {
             require(!spec.model.equals("junction") && !part.has("pins"));
             int turn = part.get("turn").getAsInt();
             for (int i = 0; i < coords.length; i += 2) {
-                double x = spec.pins[i], z = spec.pins[i + 1];
+                double x = active[i], z = active[i + 1];
                 for (int j = 0; j < turn; j++) {
                     double oldX = x;
                     x = z;
@@ -134,15 +164,14 @@ final class WebCircuit {
                         && coords[i + 1] == part.get("z").getAsDouble() + z);
             }
         }
-        double control = part.has("control") ? part.get("control").getAsDouble() : 0;
         Kind role = switch (spec.electrical) {
             case "WIRE" -> Kind.CONDUCTOR;
-            case "SWITCH" -> control > .5 ? Kind.CONDUCTOR : Kind.NONE;
+            case "SWITCH" -> spec.model.equals("tilt") || control > .5 ? Kind.CONDUCTOR : Kind.NONE;
             case "MOTOR", "LAMP" -> Kind.RESISTOR;
             case "LED" -> Kind.DIODE;
             default -> Kind.valueOf(spec.electrical);
         };
-        if (part.has("ejected")) require(!flat && spec.model.equals("battery"));
+        if (part.has("ejected")) require(!flat && (spec.model.equals("battery") || spec.model.equals("battery_3v")));
         boolean ejected = part.has("ejected") && bool(part, "ejected");
         require(kind == (ejected ? Kind.NONE : role));
         double[] expected = switch (spec.electrical) {
@@ -155,6 +184,7 @@ final class WebCircuit {
             case "SOLAR" -> new double[]{1};
             default -> new double[0];
         };
+        if (RATINGS.containsKey(spec.model)) expected = RATINGS.get(spec.model).clone();
         require(params.length == (ejected ? 0 : expected.length));
         if (part.has("params")) {
             double[] values = numbers(part, "params", expected.length, 1e12);
@@ -172,6 +202,12 @@ final class WebCircuit {
         if (spec.model.startsWith("varres_")) expected[0] = 10 + 990 * control;
         // The browser samples mesh shadows. Only its bounded irradiance enters the native model.
         if (kind == Kind.SOLAR && !flat) expected[0] = params[0];
+        double light = part.has("control") ? control : 1;
+        switch (spec.model) {
+            case "generator", "mic" -> expected[0] *= control;
+            case "photo" -> expected[0] = 100 + 99900 * (1 - light);
+            case "photodiode" -> expected[0] = .01 * light;
+        }
         require(Arrays.equals(params, expected));
     }
 

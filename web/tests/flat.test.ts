@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { catalog, devices } from '../src/board'
+import { schematic } from '../src/kit'
+import { devices } from '../src/board'
 import FlatEditor, { flatDemo, rotateFlat } from '../src/flat'
 import { addParts, isWire, moveFlat, partAt, route, terminals, wire, wireCurrents } from '../src/flat/circuit'
 import { createSolver } from '../src/sim/spice'
@@ -13,7 +14,7 @@ const board = (...parts: Part[]): Board => ({ title: 'Test', mode: '2d', cols: 1
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-7, `${a} ≠ ${b}`)
 
 test('all catalog symbols and rotations preserve terminal order, validate and render', () => {
-  const parts = catalog.map(({ model }, i) => partAt('p' + i, model, [(i % 5) * 40, Math.floor(i / 5) * 36]))
+  const parts = schematic.map((model, i) => partAt('p' + i, model, [(i % 5) * 40, Math.floor(i / 5) * 36]))
   const scene = board(...parts, partAt('point', 'junction', [-16, 0]))
   validate(scene)
   for (const part of scene.parts) {
@@ -41,7 +42,7 @@ test('all catalog symbols and rotations preserve terminal order, validate and re
       resetView: 0,
     }),
   )
-  assert.equal(svg.match(/data-id=/g)?.length, catalog.length)
+  assert.equal(svg.match(/data-id=/g)?.length, schematic.length)
   assert.doesNotMatch(svg, /NaN|Infinity|undefined/)
 })
 

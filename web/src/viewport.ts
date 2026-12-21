@@ -1,6 +1,6 @@
 import { MathUtils, Plane, Raycaster, Vector2, Vector3 } from 'three'
 import type { Renderer } from './render'
-import { invalidPlacementIndex, snap, terminals } from './board'
+import { anchorPoints, invalidPlacementIndex, momentary, snap, toggled } from './board'
 import type { Board, EditorProps, Part } from './types'
 
 export type View = 'fit' | 'top' | 'closer' | 'farther'
@@ -16,7 +16,7 @@ interface Gesture {
   start: Vector2
   prev: Vector2
   moved: boolean
-  kind: 'press' | 'slide' | 'spin' | 'move' | 'look' | 'pan' | 'place'
+  kind: 'press' | 'slide' | 'spin' | 'tilt' | 'move' | 'look' | 'pan' | 'place'
   part?: Part
   anchor?: Vector3
   last?: number
@@ -40,6 +40,37 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     frame = 0,
     last = performance.now(),
     dirty = true
+  // A meter can be watched by holding it or hovering just the scale.
+  const watch = document.createElement('output')
+  watch.className = 'surface meter-watch'
+  watch.hidden = true
+  canvas.parentElement!.append(watch)
+  const meter = (p?: Part) => p?.model === 'voltmeter' || p?.model === 'ammeter'
+  let watched: Part | undefined,
+    hasMeter = false
+  function readMeter(s: SceneProps, refresh: boolean) {
+    if (prev?.board.parts !== s.board.parts) hasMeter = s.board.parts.some(meter)
+    if (!hasMeter || !hover || s.board.mode !== '3d' || s.tool) watched = undefined
+    else if (meter(gesture?.part)) watched = gesture!.part
+    else if (refresh) {
+      const hit = r.pick(project(hover))
+      watched = hit?.channel === 'scale' ? s.board.parts.find((p) => p.id === hit.id) : undefined
+    }
+    if (!watched || !hover) {
+      if (!watch.hidden) watch.hidden = true
+      return
+    }
+    if (watch.hidden) watch.hidden = false
+    const reading = s.readings[watched.id]
+    const voltage = watched.model === 'voltmeter'
+    const value = !reading ? '—' : voltage ? reading.voltage.toFixed(3) : (reading.current * 1000).toFixed(2)
+    const text = value + (voltage ? ' V' : ' mA')
+    if (watch.textContent !== text) watch.textContent = text
+    if (refresh) {
+      watch.style.left = clamp(hover.x, 72, width - 72) + 'px'
+      watch.style.top = (hover.y > 66 ? hover.y - 56 : hover.y + 20) + 'px'
+    }
+  }
   function position() {
     const offset = new Vector3().setFromSphericalCoords(distance, Math.PI / 2 - elevation, yaw)
     camera.position.copy(target).add(offset)
@@ -119,7 +150,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       const p = g.part,
         at = plane(g.anchor!.y)
       if (!at) return
-      const [x, z] = terminals(p)
+      const [x, z] = anchorPoints(p)
       return snap(board, p.model, x + at.x - g.anchor!.x, z + at.z - g.anchor!.z, p.turn, 0, p.id)
     }
     if (!tool || (g && g.kind !== 'place')) return
@@ -132,7 +163,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     const { board, change } = props()
     change(
       { ...board, parts: board.parts.map((q) => (q.id === p.id ? { ...q, control: value } : q)) },
-      p.model === 'press' ? 'momentary' : 'control-' + p.id,
+      momentary(p.model) ? 'momentary' : 'control-' + p.id,
     )
   }
   function measure(g: Gesture, pos: Vector2) {
@@ -142,6 +173,18 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       const at = plane(g.anchor!.y)
       if (!at) return
       return Math.atan2(p.z - at.z, at.x - p.x)
+    }
+    if (g.kind === 'tilt') {
+      // Intersect the actual plane swept out by the grabbed point on the housing.
+      const angle = (p.turn * Math.PI) / 2
+      const normal = new Vector3(1, 0, 0).applyAxisAngle(up, angle)
+      if (Math.abs(ray.ray.direction.dot(normal)) < 0.001) return
+      const sweep = new Plane().setFromNormalAndCoplanarPoint(normal, g.anchor!)
+      const at = ray.ray.intersectPlane(sweep, new Vector3())
+      if (!at) return
+      const h = p.model === 'laser' ? 11.5 : 15.5
+      at.sub(new Vector3(p.x, p.y + h, p.z)).applyAxisAngle(up, -angle)
+      return Math.atan2(at.y, at.z)
     }
     // Closest point on the slider axis through the exact surface grab.
     const axis = new Vector3(1, 0, 0).applyAxisAngle(up, (p.turn * Math.PI) / 2)
@@ -181,13 +224,17 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         g.anchor = hit.point
         g.kind = hit.channel === 'ejected' ? 'look' : 'move'
         if (!e.altKey) {
-          if (p.model === 'press') {
+          if (momentary(p.model)) {
             g.kind = 'press'
             control(p, 1)
           }
-          if (hit.channel === 'slide' || (hit.channel === 'spin' && p.model === 'varres_clock')) {
+          if (
+            hit.channel === 'slide' ||
+            hit.channel === 'tilt' ||
+            (hit.channel === 'spin' && p.model === 'varres_clock')
+          ) {
             g.kind = hit.channel
-            g.control = p.control ?? 0
+            g.control = p.control ?? (hit.channel === 'tilt' ? 25 / 65 : 0)
             g.last = measure(g, start)
           }
         }
@@ -235,11 +282,15 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     const { x, y } = pos.clone().sub(g.prev)
     if (g.kind === 'look') look(x, y, false)
     else if (g.kind === 'pan') pan(x, y)
-    else if (g.kind === 'slide' || g.kind === 'spin') {
+    else if (g.kind === 'slide' || g.kind === 'spin' || g.kind === 'tilt') {
       const value = measure(g, pos)
       if (value !== undefined && g.last !== undefined) {
         const delta = value - g.last
-        const v = g.kind === 'spin' ? (Math.atan2(Math.sin(delta), Math.cos(delta)) * 2) / Math.PI : delta / 4
+        const sweep = Math.atan2(Math.sin(delta), Math.cos(delta))
+        const v =
+          g.kind === 'slide'
+            ? delta / (g.part!.model === 'varres_tee' ? 10 : 4)
+            : sweep / MathUtils.degToRad(g.kind === 'spin' ? 90 : 65)
         g.control = clamp(g.control! + v, 0, 1)
         control(g.part!, g.control)
       }
@@ -271,8 +322,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         }
       }
     } else if (p) {
-      if (p.model === 'switch')
-        control(p, g.moved ? Number(g.control! > 0.5) : Number((p.control ?? 0) <= 0.5))
+      if (toggled(p.model)) control(p, g.moved ? Number(g.control! > 0.5) : Number((p.control ?? 0) <= 0.5))
       if (g.kind === 'press') control(p, 0)
       select(p.id)
     } else if (!g.moved) {
@@ -362,9 +412,10 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         prev?.terminal !== s.terminal
       )
         preview = previewAt(hover)
-      dirty = false
       r.draw(s.board, s.readings, preview?.part ?? null, preview?.valid ?? false, s.selected, dt, s.running)
     }
+    readMeter(s, dirty || prev?.board !== s.board || prev?.tool !== s.tool)
+    dirty = false
     prev = s
     frame = requestAnimationFrame(tick)
   }
@@ -372,6 +423,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
   return {
     view,
     dispose() {
+      watch.remove()
       events.abort()
       cancelAnimationFrame(frame)
       r.dispose()

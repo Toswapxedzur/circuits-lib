@@ -1,6 +1,7 @@
 import * as T from 'three'
 import type { Part } from '../types'
 import { animate, bind, type Models } from './models'
+import { appearance } from './optics'
 import { vertex, preview } from './shader'
 
 const axis = new T.Vector3(0, 1, 0)
@@ -56,7 +57,8 @@ export class Previews {
           scene.add(mesh)
         }
     }
-    add(part.model, origin)
+    // Retain the selected mid-scale meter art on the inventory cards.
+    add(scene === this.cards ? part.model : (appearance(part) ?? part.model), origin)
     for (const binding of this.models.get(part.model)!.movables) {
       add(binding.part, bind(new T.Matrix4(), origin, binding, animate(0, part, undefined, 0)))
     }

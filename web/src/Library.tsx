@@ -1,6 +1,8 @@
 import { useState, useMemo } from 'react'
 import { Box, FileDown, FileUp, Plus, Trash2, Workflow, Copy, Check } from 'lucide-react'
 import { Button, Panel } from './ui'
+import { collection } from './kit'
+import { showcase } from './showcase'
 import { demo } from './board'
 import { flatDemo } from './flat'
 import { list, load, forget, world, imported, exported, validate } from './worlds'
@@ -15,6 +17,7 @@ function download(title: string, content: string) {
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 10000)
 }
+const showcaseTitle = showcase().title
 export function Library({
   session,
   close,
@@ -192,6 +195,14 @@ export function Library({
         </>
       )}
       <h3>Examples</h3>
+      <button className="entry" onClick={() => open(showcase())}>
+        <Box />
+        {showcaseTitle}
+      </button>
+      <button className="entry" onClick={() => open(collection())}>
+        <Box />
+        Complete kit
+      </button>
       <button className="entry" onClick={() => open(demo())}>
         <Box />
         Light &amp; motion

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   catalog,
+  anchorPoints,
   demo,
   devices,
   invalidPlacementIndex,
@@ -10,6 +11,7 @@ import {
   terminals,
   validPlacement,
 } from '../src/board'
+import { collection, physical, schematic } from '../src/kit'
 import { createSolver } from '../src/sim/spice'
 import type { Board, Part } from '../src/types'
 
@@ -17,15 +19,18 @@ const board = (...parts: Part[]): Board => ({ title: '', cols: 11, rows: 9, mode
 const part = (model: string, x = 0, z = 0, y = 0, turn = 0): Part => ({ id: model, model, x, z, y, turn })
 
 test('all registered physical terminals can be pinned to a socket in every orientation', () => {
-  assert.equal(new Set(catalog.map((c) => c.model)).size, 21)
+  assert.equal(schematic.length, 21)
+  assert.equal(catalog.length, 79)
+  assert.equal(new Set(physical).size, physical.length)
+  assert.deepEqual([...physical].sort(), catalog.map((c) => c.model).sort())
   for (const { model } of catalog) {
-    const count = terminals(part(model)).length / 2
-    assert.ok(count >= 2)
+    const count = anchorPoints(part(model)).length / 2
+    assert.ok(count >= 1)
     for (let i = 0; i < count; i++) {
       for (let turn = 0; turn < 4; turn++) {
-        const result = snap(board(), model, 58, 49, turn, i)
+        const result = snap({ ...board(), cols: 15, rows: 15 }, model, 85, 83, turn, i)
         assert.ok(result.valid, model)
-        assert.deepEqual(terminals(result.part).slice(i * 2, i * 2 + 2), [60, 48])
+        assert.deepEqual(anchorPoints(result.part).slice(i * 2, i * 2 + 2), [84, 84])
       }
     }
   }
@@ -159,4 +164,50 @@ test('placed parts can rotate on the post lattice even with a half-pitch centre'
     assert.equal(rotated.parts[0].turn, 1, model)
     assert.equal(invalidPlacementIndex(rotated), -1, model)
   }
+})
+
+test('the entire kit is placeable and solves with unconnected transistors', async () => {
+  const b = collection()
+  assert.deepEqual(b.parts.map((p) => p.model).sort(), [...physical].sort())
+  const i = invalidPlacementIndex(b)
+  assert.equal(i, -1, b.parts[i]?.model)
+  const solver = await createSolver()
+  solver.configure(devices(b))
+  const readings = await solver.solve({})
+  assert.equal(readings.transistor_npn.current, 0)
+  assert.equal(readings.transistor_pnp.current, 0)
+})
+
+test('the crank and fan require overhead clearance, including on import', () => {
+  for (const p of [part('generator', 36, 42), part('fan', 36, 36)]) {
+    const tree = part('tree', 48, 24)
+    assert.equal(validPlacement(board(p), tree), false)
+    assert.equal(validPlacement(board(tree), p), false)
+    assert.notEqual(invalidPlacementIndex(board(p, tree)), -1)
+    assert.ok(validPlacement(board(p), part('wire_1', 60, 36)))
+    assert.ok(validPlacement(board(p), { ...tree, x: 84 }))
+  }
+})
+
+test('long wires mount by their ends and conduct at intermediate studs', async () => {
+  const rail = part('wire_7', 36, 24)
+  const right = part('wire_1', 72, 48)
+  const left = { ...part('wire_1', 0, 48), id: 'left' }
+  const lower = { ...part('wire_7', 36, 48, 5), id: 'lower' }
+  const b = board(rail, left, right, lower)
+  assert.ok(validPlacement(b, lower))
+  assert.equal(terminals(lower).length, 4)
+  for (let n = 3; n <= 7; n++) {
+    const wire = part('wire_' + n, (n - 1) * 6, 24)
+    assert.equal(devices(board(wire))[0].xz.length, 2 * n)
+    const mid = snap(board(wire), 'wire_1', 12, 24, 0, 0)
+    assert.ok(mid.valid)
+    assert.equal(mid.part.y, 5)
+  }
+  const solver = await createSolver()
+  // Two rails and two loads. All taps are intermediate, endpoints are unused.
+  solver.configure(
+    devices(board(rail, { ...lower, y: 0 }, part('battery', 18, 36, 5, 1), part('resistor', 48, 36, 5, 1))),
+  )
+  assert.ok(Math.abs((await solver.solve({})).resistor.current) > 0.049)
 })

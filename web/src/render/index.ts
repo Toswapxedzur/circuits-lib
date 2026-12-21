@@ -2,6 +2,7 @@ import * as T from 'three'
 import type { Board, Part, Readings } from '../types'
 import { Instances } from './instances'
 import { Lights } from './lights'
+import { Optics } from './optics'
 import { loadAssets } from './models'
 import { Previews } from './previews'
 import { vertex, fragment } from './shader'
@@ -91,6 +92,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
     glass = material(true),
     plate = material(true, 0.55)
   const instances = new Instances(models, solid, glass, plate)
+  const optics = new Optics(instances.scene, models.get('$light')!.solid!)
   const previews = new Previews(gl, models, atlas, octant)
   let lastBoard: Board | undefined
   let lastReadings: Readings | undefined
@@ -121,6 +123,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
       gl.info.reset()
       if (board !== lastBoard || readings !== lastReadings) {
         lights.update(board, readings)
+        optics.update(board, readings)
         lastBoard = board
         lastReadings = readings
       }
@@ -168,6 +171,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
     dispose() {
       canvas.removeEventListener('webglcontextrestored', restored)
       physics.dispose()
+      optics.dispose()
       instances.dispose()
       previews.dispose()
       for (const model of models.values()) {

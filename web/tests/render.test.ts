@@ -20,13 +20,15 @@ const models = decodeModels(
 const part = (model: string, x = 0): Part => ({ id: model, model, x, y: 0, z: 0, turn: 0 })
 const board = (...parts: Part[]): Board => ({ cols: 64, rows: 10, title: '', mode: '3d', parts })
 
-test('the resistor top has desktop winding, orientation and exact texels in all four skylights', () => {
+test('the resistor retains desktop winding and selected C artwork in all four skylights', () => {
   const read: (bytes: Buffer) => { data: Buffer; width: number; height: number } = createRequire(
     import.meta.url,
   )('pngjs').PNG.sync.read
   const atlas = read(readFileSync(web + 'public/generated/atlas.png'))
-  const resources = web + '../display/src/main/resources/'
-  const source = JSON.parse(readFileSync(resources + 'models/parts/resistor.json', 'utf8'))
+  const source = JSON.parse(readFileSync(web + 'art/models.json', 'utf8')).resistor
+  const rows: string[] = JSON.parse(readFileSync(web + 'art/sprites.json', 'utf8'))[
+    source.elements[1].faces.up
+  ]
   const g = models.get('resistor')!.solid!
   const position = g.getAttribute('position'),
     uv = g.getAttribute('uv')
@@ -40,10 +42,8 @@ test('the resistor top has desktop winding, orientation and exact texels in all 
   assert.ok(first < position.count)
   assert.deepEqual(corner(first + 1).toArray(), [16.5, 4, 4.5])
   assert.deepEqual(corner(first + 3).toArray(), [-16.5, 4, -4.5])
-  for (const [row, suffix] of ['', '_nw', '_se', '_sw'].entries()) {
-    const face = read(
-      readFileSync(resources + 'textures/parts/' + source.elements[1].faces.up + suffix + '.png'),
-    )
+  for (let row = 0; row < 4; row++) {
+    const face = { width: 33, height: 9, data: Buffer.from(rows.join(''), 'hex') }
     const x = uv.getX(first) * atlas.width
     const y = ((uv.getY(first) + row) * atlas.height) / 4
     assert.equal((uv.getX(first + 1) - uv.getX(first)) * atlas.width, face.width)
@@ -62,8 +62,12 @@ test('each committed part keeps its visual bounds, channels and indexed faces', 
   const folder = web + '../display/src/main/resources/models/parts/'
   for (const file of readdirSync(folder).filter((f) => f.endsWith('.json'))) {
     const source = JSON.parse(readFileSync(folder + file, 'utf8'))
-    const model = models.get(source.id)!
-    assert.deepEqual(model.movables, source.movables)
+    const model = models.get(source.id === 'fan' ? 'motor_rotor' : source.id)!
+    const bindings = model.movables.map((b) => ({
+      ...b,
+      part: b.part === 'motor_rotor' ? 'fan' : b.part.replace(/^(selection_)?[A-D]_/, ''),
+    }))
+    assert.deepEqual(bindings, source.movables)
     const box = new T.Box3()
     for (const g of [model.solid, model.glass]) {
       if (!g) continue
@@ -80,7 +84,7 @@ test('each committed part keeps its visual bounds, channels and indexed faces', 
     assert.deepEqual(box.min.toArray(), source.visual.from, file)
     assert.deepEqual(box.max.toArray(), source.visual.to, file)
   }
-  assert.ok(models.get('led')!.glass && models.get('fan')!.glass)
+  assert.ok(models.get('led')!.glass && models.get('motor_rotor')!.glass)
   assert.equal(models.get('resistor')!.glass, undefined)
 })
 
@@ -232,5 +236,107 @@ test('point light threshold, falloff and spatial bins keep far apart emitters pa
   assert.ok(data.slice(last, last + local * 8).includes(lamps[39].x))
   lights.update(board(...lamps.slice(0, 20)), readings)
   assert.equal(data[last + 3], 0)
+  lights.grid.value.dispose()
+})
+
+test('the lever and its two gears stay in phase, and both new motor assemblies stop when paused', () => {
+  const generator = { ...part('generator'), control: 1 }
+  const crank = models.get('generator')!.movables
+  assert.deepEqual(
+    crank.map((b) => b.degPerUnit),
+    [360, -540, 360],
+  )
+  const phase = animate(0.9, generator, undefined, 0.1)
+  assert.equal(phase, 1.1)
+  assert.ok(Math.abs(animate(1.9, generator, undefined, 0.1) - 0.1) < 1e-8)
+  for (const binding of crank) {
+    const a = bind(new T.Matrix4(), new T.Matrix4(), binding, phase)
+    const b = bind(new T.Matrix4(), new T.Matrix4(), binding, phase + 2)
+    assert.ok(a.elements.every((n, i) => Math.abs(n - b.elements[i]) < 1e-8))
+  }
+  const scene = new Instances(
+    models,
+    new T.MeshBasicMaterial(),
+    new T.MeshBasicMaterial(),
+    new T.MeshBasicMaterial(),
+  )
+  for (const p of [part('fan'), part('slowmotor'), generator]) {
+    const b = board(p)
+    const readings = { [p.id]: { current: -0.05, voltage: 5 } }
+    scene.update(b, readings, null, 0, false)
+    assert.equal(scene.update(b, readings, null, 0.01, false), false)
+    assert.equal(scene.update(b, readings, null, 0.01, true), true)
+  }
+  scene.dispose()
+})
+
+test('actual current selects lit skins, meter artwork and the scale hit area without editing the board', () => {
+  const scene = new Instances(
+    models,
+    new T.MeshBasicMaterial(),
+    new T.MeshBasicMaterial(),
+    new T.MeshBasicMaterial(),
+  )
+  const circuit = board(
+    { ...part('ammeter'), turn: 1 },
+    part('voltmeter', 36),
+    part('led_green', 72),
+    part('lamp_6v', 108),
+    { ...part('digit', 144), control: 1 / 3 },
+  )
+  const visible = (name: string) =>
+    scene.scene.children.some((m) => m instanceof T.InstancedMesh && m.geometry === models.get(name)!.solid)
+  scene.update(circuit, {}, null, 0)
+  for (const id of ['strip0_A', 'strip0_V', 'led_green', 'lamp_6v', 'digit_3']) assert.ok(visible(id))
+  const on = { current: -0.05, voltage: 9 }
+  const readings = { ammeter: on, voltmeter: on, led_green: on, lamp_6v: on }
+  assert.ok(scene.update(circuit, readings, null, 0))
+  for (const id of ['strip4_A', 'strip8_V', 'lit_led_green', 'lit_lamp_6v']) assert.ok(visible(id))
+  assert.equal(scene.update(circuit, { ...readings }, null, 0), false)
+  const pick = (x: number, z: number) =>
+    scene.pick(new T.Raycaster(new T.Vector3(x, 100, z), new T.Vector3(0, -1, 0)))
+  assert.equal(pick(0, -3)?.channel, 'scale')
+  assert.equal(pick(-1, -6)?.channel, 'scale')
+  assert.equal(pick(0, 5)?.channel, undefined)
+  assert.equal(pick(0, 12)?.channel, undefined)
+  assert.equal(pick(39, 1)?.channel, 'scale')
+  assert.ok(scene.update(circuit, {}, null, 0))
+  assert.equal(visible('lit_lamp_6v'), false)
+  scene.dispose()
+})
+
+test('swiveling heads and their light sources share the same aperture at every stop', async () => {
+  const { Optics } = await import('../src/render/optics')
+  const scene = new T.Scene()
+  const optics = new Optics(scene, models.get('$light')!.solid!)
+  const lights = new Lights()
+  for (const [name, h, z] of [
+    ['laser', 11.5, 3.5],
+    ['spotlight', 15.5, 6.5],
+  ] as const) {
+    for (const control of [0, 25 / 65, 1]) {
+      const p = { ...part(name, 12), control, turn: 1, y: 5 }
+      const readings = { [p.id]: { current: 0.01, voltage: 4 } }
+      lights.update(board(p), readings)
+      const root = new T.Matrix4().makeRotationY(Math.PI / 2).setPosition(12, 5, 0)
+      const binding = models.get(name)!.movables[0]
+      const pose = bind(new T.Matrix4(), root, binding, animate(0, p, readings[p.id], 0.1))
+      const aperture = new T.Vector3(0, h, z).applyMatrix4(pose)
+      const source = new T.Vector3().fromArray(lights.posRange.value)
+      assert.ok(aperture.distanceTo(source) < 1e-5)
+      optics.update(board(p), readings)
+      const active = scene.children.filter((mesh) => mesh.visible)
+      assert.equal(active.length, name === 'laser' ? 2 : 1)
+      for (const mesh of active) {
+        assert.ok(mesh instanceof T.InstancedMesh)
+        const m = new T.Matrix4()
+        mesh.getMatrixAt(0, m)
+        assert.ok(aperture.distanceTo(new T.Vector3().setFromMatrixPosition(m)) < 1e-5)
+      }
+    }
+  }
+  optics.update(board(), {})
+  assert.ok(scene.children.every((m) => !m.visible))
+  optics.dispose()
   lights.grid.value.dispose()
 })

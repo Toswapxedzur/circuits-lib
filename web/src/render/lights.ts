@@ -1,14 +1,23 @@
 import * as T from 'three'
 import type { Board, Readings } from '../types'
+import { emission, powered, sourcePose } from './optics'
 
 const heat = [1, 0.55, 0.2]
-const glow = new Map<string, number[]>([
-  ['led', [1, 0.15, 0.1]],
-  ['lamp', [1, 0.92, 0.7]],
-  ['solar_panel', [0.72, 0.88, 1]],
-])
+const glow = new Map<string, number[]>([['solar_panel', [0.72, 0.88, 1]]])
 for (const name of [
   'motor',
+  'slowmotor',
+  'fan',
+  'generator',
+  'battery_3v',
+  'resistor_1k',
+  'resistor_5k1',
+  'resistor_10k',
+  'resistor_100k',
+  'varres_tee',
+  'capacitor_small_10',
+  'capacitor_medium_100',
+  'capacitor_big_470',
   'resistor',
   'varres_bar',
   'varres_clock',
@@ -40,6 +49,7 @@ export class Lights {
   private sources = new Float32Array(0)
   private weights = new Float32Array(0)
   private sizes = new Uint8Array(0)
+  private pose = new T.Matrix4()
   private cols = 0
   private rows = 0
 
@@ -51,16 +61,17 @@ export class Lights {
     if (this.sources.length < board.parts.length * 8) this.sources = new Float32Array(board.parts.length * 8)
     let n = 0
     for (const p of board.parts) {
-      const c = glow.get(p.model)
-      const amps = Math.abs(readings[p.id]?.current ?? 0)
-      if (!c || !(amps > 1e-4)) continue
+      const c = glow.get(p.model) ?? emission(p)
+      if (!c || !powered(readings[p.id])) continue
+      const amps = Math.abs(readings[p.id].current)
       const gain = Math.min(1, c === heat ? 0.5 + 8 * amps : 0.9 + 4 * amps)
       const radius = c === heat ? Math.min(90, 30 + 600 * amps) : Math.min(110, 60 + 800 * amps)
       const i = n * 8
       const s = this.sources
-      s[i] = p.x
-      s[i + 1] = p.y
-      s[i + 2] = p.z
+      const pos = sourcePose(p, this.pose).elements
+      s[i] = pos[12]
+      s[i + 1] = pos[13]
+      s[i + 2] = pos[14]
       s[i + 3] = radius
       s[i + 4] = gain * c[0]
       s[i + 5] = gain * c[1]

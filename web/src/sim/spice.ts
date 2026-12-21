@@ -28,7 +28,17 @@ class Nets {
   }
 }
 
-export function compile(devices: Device[]) {
+export function compile(input: Device[]) {
+  // The three-post potentiometer has one 1,010 Ω track and a centre wiper.
+  // Meter the left leg. The other leg completes the divider even if shorted at one end.
+  const devices = input.flatMap((d) =>
+    d.kind === 'RESISTOR' && d.xz.length === 6
+      ? [
+          { ...d, xz: [...d.xz.slice(0, 2), ...d.xz.slice(4)] },
+          { ...d, id: '', xz: d.xz.slice(2), params: [1010 - d.params[0]] },
+        ]
+      : [d],
+  )
   const wires = new Nets(),
     islands = new Nets()
   const pins = devices.map((d) => {
@@ -101,6 +111,9 @@ export function compile(devices: Device[]) {
         break
       case 'TRANSISTOR':
         // Desktop BJT has a 1-ohm emitter leg and an ideal base ammeter.
+        // Give even a disconnected current source a DC path. The WASM
+        // engine can still report a singular matrix with rshunt alone.
+        lines.push(`rleak${i} ${k} ${m} 1e12`)
         lines.push(`vb${i} ${k} ${base} dc 0`, `re${i} ${k} ${b} 1`, `f${i} ${k} ${m} vb${i} 100`)
         b = a
         a = k
@@ -130,6 +143,7 @@ export function compile(devices: Device[]) {
       const v = (n: string) => (n === '0' ? 0 : get('v(' + n + ')'))
       const readings: Readings = Object.create(null)
       for (const { a, b, i, k, device } of outputs) {
+        if (!device.id) continue // Internal wiper branch
         const row = (readings[device.id] = { current: get('i(vm' + i + ')'), voltage: v(a) - v(b) })
         if (device.kind === 'CAPACITOR') {
           const charge = device.params[0] * (v(a) - v(k))

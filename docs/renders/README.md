@@ -24,7 +24,9 @@ These PNGs preserve Chrome captures from the [production web editor](../../web/R
 
 | File | State |
 | --- | --- |
-| [web-board.png](web-board.png) | Open Light & motion with the default camera. |
+| [power-lab.png](power-lab.png) | Open [Power lab](http://127.0.0.1:4876/#demo) at 1540 × 980, 1×. Hover the ammeter scale at (851,269). [Board source](../../web/src/showcase.ts) |
+| [complete-kit.png](complete-kit.png) | Open [Complete kit](http://127.0.0.1:4876/#kit) at 1540 × 980, 1×. [Layout source](../../web/src/kit.ts) |
+| [web-board.png](web-board.png) | Open Light & motion with the default camera. This and the following screenshots show the original web artwork at c4f1a1c. |
 | [web-parts.png](web-parts.png) | Open Parts and select Battery. |
 | [web-hand.png](web-hand.png) and [web-phone.png](web-phone.png) | Add Battery on the right, Wire on the left, Switch on the left and Resistor on the right. |
 | [web-battery.png](web-battery.png) | Pause, select the holder, choose Eject cell and capture during flight. |

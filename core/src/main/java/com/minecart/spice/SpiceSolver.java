@@ -161,6 +161,9 @@ public final class SpiceSolver {
                 String sense = net.ammeters.get(bjt.getEdgeBase());
                 if (sense == null) throw new SpiceContext.Unsupported("transistor without a connected base edge");
                 String mid = "m_" + vm, id = vm.substring(2);
+                // Match the browser model. A floating collector needs an explicit DC path
+                // even on ngspice builds where the global rshunt option is ineffective.
+                body.add("rleak" + id + " " + s + " " + mid + " 1e12");
                 body.add("f" + id + " " + s + " " + mid + " " + sense + " " + num(bjt.getInfo().getBeta()));
                 body.add(vm + " " + mid + " " + t + " dc 0");
             } else {
