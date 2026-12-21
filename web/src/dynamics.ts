@@ -15,12 +15,22 @@ export interface RotorState {
   torque: number
 }
 export interface PhysicalState {
+  instruments?: Record<string, Record<string, number>>
   bodies: Record<string, BodyState>
   rotors: Record<string, RotorState>
   tripped?: Record<string, true>
   reeds: Record<string, boolean>
 }
 export interface PhysicalPart {
+  pan?: number
+  tilt?: number
+  empty?: boolean
+  reset?: boolean
+  color?: string
+  reflectivity?: number
+  opacity?: number
+  power?: number
+  fibre?: { target: string; width: 1 | 2 | 3 | 4; links: number }
   loose?: boolean
   tripCurrent?: number
   mass?: number
@@ -54,6 +64,11 @@ export interface PhysicalBoard {
 }
 
 export const limits = {
+  pan: [-90, 90],
+  tilt: [-60, 60],
+  reflectivity: [0, 1],
+  opacity: [0, 1],
+  power: [-3, 3],
   tripCurrent: [0.000001, 1000],
   mass: [0.05, 50],
   friction: [0, 2],

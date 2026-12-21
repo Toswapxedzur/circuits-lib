@@ -1,3 +1,4 @@
+import { finishSample } from '../expansion'
 import { devices } from '../board'
 import { reconcile } from '../worldModel'
 import type { Board, Charges, Device, PhysicalState, Readings } from '../types'
@@ -48,7 +49,15 @@ export class Live {
       const runtime = await this.world.advance(this.board!, this.runtime, readings)
       // Measure the final optical paths, reed contacts, overloads and back
       // EMF from the original capacitor state. Only one 50 ms interval elapses.
-      if (this.update(runtime)) readings = await this.engine.solve(charges, lights)
+      const corrected = this.update(runtime)
+      if (corrected) readings = await this.engine.solve(charges, lights)
+      if (
+        runtime.instruments &&
+        this.board!.parts.some(
+          ({ model }) => model === 'inductor' || (corrected && (model === 'signal' || model === 'scope')),
+        )
+      )
+        this.update(finishSample(this.board!, runtime, readings))
     }
     this.readings = readings
     return { readings, runtime: this.runtime }

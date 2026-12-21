@@ -2,6 +2,8 @@ import * as T from 'three'
 import type { Board, Part } from './types'
 import { animate, bind, type Binding } from './render/models'
 import { cellPose, poseOf, spinOf } from './worldModel'
+import { modelOf, angleOf } from './partState'
+import { bindStand, standBinding } from './stands'
 import geometry from './geometry/optical.json'
 
 const vec = () => new T.Vector3()
@@ -139,14 +141,19 @@ export class LightGeometry {
     this.bounds = this.slab.clone()
     for (const part of board.parts) {
       const cell = cellPose(board, part)
-      const name = part.ejected ? '$openHolder' : part.model
+      const name = modelOf(board, part)
       if (!shapes[name]) continue
       const root = poseOf(board, part)
       this.add(part, name, root)
       if (cell) this.add(part, 'battery_cell', cell)
       for (const binding of shapes[name].movable) {
+        if (standBinding(binding.channel)) {
+          if (binding.channel !== 'standInsert' || !part.empty)
+            this.add(part, binding.part, bindStand(new T.Matrix4(), root, binding, part, board))
+          continue
+        }
         const turns = binding.channel === 'spin' ? spinOf(board, part) : undefined
-        const value = turns ?? animate(0, part, undefined, 0)
+        const value = angleOf(board, part) ?? turns ?? animate(0, part, undefined, 0)
         this.add(part, binding.part, bind(new T.Matrix4(), root, binding, value))
       }
     }

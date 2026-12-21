@@ -215,14 +215,24 @@ const partKeys: (keyof Part)[] = [
   'tint',
   'brightness',
   'refractiveIndex',
+  'pan',
+  'tilt',
+  'empty',
+  'reset',
+  'power',
+  'color',
+  'opacity',
+  'reflectivity',
+  'fibre',
 ]
 
 // Property order can change on a server round trip. IDs identify parts. Treat each part as one unit so pins always move with the body.
 export type Value = Board[(typeof settings)[number]] | Part
 export type Change = { key: string; before: Value; after: Value }
 
+const comparisonKeys = [...partKeys, 'target', 'width', 'links']
 function equal(a: Value, b: Value) {
-  return a === b || JSON.stringify(a, partKeys) === JSON.stringify(b, partKeys)
+  return a === b || JSON.stringify(a, comparisonKeys) === JSON.stringify(b, comparisonKeys)
 }
 
 function byId(board: Board) {
@@ -414,7 +424,9 @@ function validateDesign(board: Board) {
   if (released(board) !== board) throw Error('Unexpected held button.')
   for (const part of board.parts) fields(part, partKeys)
 }
-const capacitors = new Set(catalog.filter((c) => c.kind === 'CAPACITOR').map((c) => c.model))
+const capacitors = new Set(
+  catalog.filter((c) => c.kind === 'CAPACITOR' || ['trim', 'crystal'].includes(c.model)).map((c) => c.model),
+)
 const sensors = new Set(['photo', 'photodiode', 'solar_panel'])
 function validateWorld(w: World, id: string) {
   fields(w, ['id', 'board', 'mode', 'running', 'charges', 'tick', 'lights', 'runtime', 'saved'])

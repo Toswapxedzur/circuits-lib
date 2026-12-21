@@ -1,3 +1,5 @@
+import { isExpansion } from '../board'
+import { stepInstruments } from '../expansion'
 import { fields } from '../fields'
 import { mechanicalForces, stepRotors } from '../mechanics'
 import { BoardPhysics, loadBullet } from '../render/physics'
@@ -16,9 +18,19 @@ export class PhysicalWorld {
     const mobile = Object.keys(state.bodies).length > 0
     if (!mobile) this.dispose()
     if (!paused) {
+      if (board.parts.some((p) => isExpansion(p.model))) {
+        const instruments = stepInstruments({ ...board, runtime: state }, readings, 3 * dt, true)
+        if (Object.keys(instruments).length || state.instruments) state = { ...state, instruments }
+      }
       let tripped = state.tripped
       for (const p of board.parts) {
-        if (p.tripCurrent && !tripped?.[p.id] && Math.abs(readings[p.id]?.current ?? 0) > p.tripCurrent) {
+        if (
+          p.model !== 'fuse' &&
+          p.model !== 'breaker' &&
+          p.tripCurrent &&
+          !tripped?.[p.id] &&
+          Math.abs(readings[p.id]?.current ?? 0) > p.tripCurrent
+        ) {
           if (tripped === state.tripped) tripped = { ...tripped }
           tripped![p.id] = true
         }

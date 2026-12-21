@@ -1,4 +1,4 @@
-import { devices, released } from '../board'
+import { clientDevices, released } from '../board'
 import { reconcile, validateRuntime } from '../worldModel'
 import {
   design,
@@ -396,7 +396,7 @@ export class Session {
             ? { room: s.room }
             : {
                 board: s.board,
-                devices: devices(s.board),
+                devices: clientDevices(s.board),
                 charges: s.charges,
                 lights: s.lights,
                 runtime: s.runtime,
@@ -581,7 +581,7 @@ export class Session {
         ...cmd,
         revision: this.s.revision,
         requestId: this.sent,
-        devices: cmd.board ? devices(cmd.board) : undefined,
+        devices: cmd.board ? clientDevices(cmd.board) : undefined,
       }),
     )
   }

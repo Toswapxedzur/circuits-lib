@@ -152,8 +152,10 @@ function cell(text: string) {
 export function measurementsCSV(samples: Sample[]) {
   const rows = ['tick,time_s,part_id,model,voltage_V,current_A,power_W,charge_C,light_fraction']
   for (const { board, tick, readings } of samples) {
-    for (const { id, model } of board.parts) {
-      const r = readings[id]
+    const models = new Map(board.parts.map((p) => [p.id, p.model]))
+    for (const [id, r] of Object.entries(readings)) {
+      const model = models.get(id.split('~')[0])
+      if (!model) continue
       if (!r) continue
       rows.push(
         [

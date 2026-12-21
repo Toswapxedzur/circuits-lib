@@ -1,7 +1,10 @@
 import * as T from 'three'
 import type { Board, Device, Part, Reading } from './types'
 import { elevation } from './render/models'
-import { focalLength, splitRatio } from './opticalParts'
+import { focalLength, panelOutput, splitRatio } from './opticalParts'
+import { standSpec } from './stands'
+import { signalColor } from './partState'
+import { acceptsFibreBeam, fibreRoute, type FibreRoute } from './fibre'
 import { Grid, LightGeometry, type Aperture, type Hit } from './lightGeometry'
 import { poseOf } from './worldModel'
 export type { Hit } from './lightGeometry'
@@ -18,8 +21,18 @@ const heights = new Map<string, number>([
   ['lamp_6v', 8],
   ['laser', 11.5],
   ['spotlight', 15.5],
+  ['signal', 10.5],
 ])
 
+const signals = {
+  red: { x: -6, rgb: [1, 52 / 255, 55 / 255] },
+  amber: { x: 0, rgb: [1, 173 / 255, 17 / 255] },
+  green: { x: 6, rgb: [16 / 255, 218 / 255, 120 / 255] },
+}
+export function lightSourceId(board: Board, p: Part) {
+  const lens = p.model === 'signal' && signalColor(board, p)
+  return lens && lens !== 'red' ? p.id + '~' + lens : p.id
+}
 const offset = new T.Matrix4()
 export function sourcePose(p: Part, out: T.Matrix4, board?: Board) {
   if (board) out.copy(poseOf(board, p))
@@ -28,13 +41,21 @@ export function sourcePose(p: Part, out: T.Matrix4, board?: Board) {
   if (p.model === 'laser' || p.model === 'spotlight') {
     out.multiply(offset.makeRotationX((-elevation(p) * Math.PI) / 180))
     out.multiply(offset.makeTranslation(0, 0, p.model === 'laser' ? 3.5 : 6.5))
+  } else if (p.model === 'signal') {
+    const lens = board && signalColor(board, p)
+    out.multiply(offset.makeTranslation(lens ? signals[lens].x : 0, 0, 3.5))
+    out.multiply(offset.makeRotationX(Math.PI / 2))
   }
   return out
 }
 
 const primaries = { red: [1, 0, 0], green: [0, 1, 0], blue: [0, 0, 1], white: [1, 1, 1] }
-export function emission(p: Part) {
+export function emission(p: Part, board?: Board) {
   if (!heights.has(p.model)) return
+  if (p.model === 'signal') {
+    const lens = board && signalColor(board, p)
+    return lens && signals[lens].rgb
+  }
   if (p.tint) return primaries[p.tint]
   if (p.model === 'rgb') return new T.Color().setHSL(p.control ?? 0, 1, 0.55).toArray()
   if (p.model === 'led_green') return [0.18, 1, 0.32]
@@ -100,17 +121,27 @@ function incident(light: Projector, axis: T.Vector3, d: number) {
   return kind === 'bounce' ? falloff * Math.max(0, cosine) : falloff
 }
 
-function branches(pane: Aperture, point: T.Vector3, incoming: T.Vector3) {
+type Branch = { axis: T.Vector3; efficiency: number; color?: number[] }
+function branches(pane: Aperture, point: T.Vector3, incoming: T.Vector3, color: number[]): Branch[] {
   const { part, normal, center } = pane
-  if (part.model === 'lens') {
+  const stand = standSpec(part.model)
+  if (part.model === 'lens' || stand?.tube) {
     // Paraxial lensmaker equation. The control gives focal length for glass
     // of index 1.5. Keep its curvature fixed as the optical density changes.
-    const n = part.refractiveIndex ?? 1.5
+    const n = stand ? 1.5 : (part.refractiveIndex ?? 1.5)
     const bend = (Math.abs(incoming.dot(normal)) * (n - 1)) / (0.5 * focalLength(part))
     const axis = incoming.clone().addScaledVector(point.clone().sub(center), -bend).normalize()
     return [{ axis, efficiency: 0.94 }]
   }
   const axis = incoming.clone().reflect(normal)
+  if (stand) {
+    const output = panelOutput(part, color)
+    return [
+      { axis, efficiency: output.reflect, color: output.color },
+      { axis: incoming, efficiency: output.transmit, color: output.color },
+    ]
+  }
+  if (part.model === 'collimator') return []
   if (part.model === 'mirror') return [{ axis, efficiency: 0.92 }]
   const ratio = splitRatio(part)
   return [
@@ -143,7 +174,7 @@ const epsilon = 0.003
 // Reflect a polished face or split at a glass interface. Normals always
 // point back into the incident medium. Use Snell's law for the direction
 // and Schlick's approximation for the reflected share of the incident flux.
-function interfaceRays(geometry: LightGeometry, hit: Hit, incoming: T.Vector3) {
+function interfaceRays(geometry: LightGeometry, hit: Hit, incoming: T.Vector3): Branch[] {
   const { part, normal, point } = hit
   if (!part || !normal || detector(part.model)) return []
   if (part.material === 'steel') return [{ axis: incoming.clone().reflect(normal), efficiency: 0.68 }]
@@ -172,16 +203,67 @@ function interfaceRays(geometry: LightGeometry, hit: Hit, incoming: T.Vector3) {
 
 class Paths {
   private geometry: LightGeometry
-  private sources = new Grid<{ part: Part; origin: T.Vector3 }>()
+  private sources = new Grid<{ part: Part; origin: T.Vector3; reach: number }>()
+  private fibres = new Map<Part, FibreRoute>()
+  private relays?: Grid<{ input: T.Vector3; output: T.Vector3 }>
   private cache = new Map<string, Transport>()
   private readings = new Map<string, Map<string, Route[]>>()
   private sunlight = new Map<string, number>()
   constructor(private board: Board) {
     this.geometry = new LightGeometry(board)
     for (const p of board.parts) {
-      if (p.loose || board.runtime?.tripped?.[p.id] || !heights.has(p.model) || brightness(p) <= 0) continue
-      const origin = vec().setFromMatrixPosition(sourcePose(p, new T.Matrix4(), board))
-      this.sources.insert({ part: p, origin }, origin)
+      if (p.loose || board.runtime?.tripped?.[p.id] || (!heights.has(p.model) && !p.fibre)) continue
+      const fibre = p.fibre && fibreRoute(board, p)
+      const connected = fibre?.status === 'connected'
+      if (connected) this.fibres.set(p, fibre)
+      const origin = connected
+        ? fibre.output
+          ? vec().setFromMatrixPosition(fibre.output)
+          : fibre.ends[1].at
+        : vec().setFromMatrixPosition(sourcePose(p, new T.Matrix4(), board))
+      if (connected && p.model === 'collimator') {
+        this.relays ??= new Grid()
+        this.relays.insert({ input: fibre.ends[0].at, output: origin }, origin)
+      } else if (heights.has(p.model) && brightness(p) > 0) {
+        const reach = connected || p.model === 'laser' ? beamRange + 24 : lightRange(p)
+        this.sources.insert({ part: p, origin, reach }, origin)
+      }
+    }
+  }
+
+  // Search from free-space exits, so long fibres can bridge a distance
+  // greater than the beam range. Visit each relay at most once per search.
+  private candidates(center: T.Vector3) {
+    const targets = new Set([center])
+    const sources = new Set<Part>()
+    for (const at of targets) {
+      for (const { part, origin, reach } of this.sources.around(at, beamRange + 24))
+        if (origin.distanceTo(at) <= reach) sources.add(part)
+      for (const { input, output } of this.relays?.around(at, beamRange + 24) ?? [])
+        if (output.distanceTo(at) <= beamRange + 24) targets.add(input)
+    }
+    return sources
+  }
+
+  private redirect(light: Projector, fibre: FibreRoute, beam: boolean): Projector {
+    const end = fibre.ends[1]
+    // A fitted diode is coupled at its top face. Start just outside the
+    // sensor and let the usual surface and wavelength tests take the ray.
+    const pose =
+      fibre.output ?? oriented(end.at.clone().addScaledVector(end.axis, 0.2), end.axis.clone().negate())
+    const origin = vec().setFromMatrixPosition(pose)
+    return {
+      ...light,
+      kind: beam ? 'laser' : 'spot',
+      pose,
+      axis: vec().setFromMatrixColumn(pose, 2),
+      origin,
+      power: light.power * fibre.efficiency,
+      range: beam ? 6 : fibre.output ? beamRange : 4,
+      points: [...light.points, ...fibre.points, origin],
+      depth: light.depth + 1,
+      via: fibre.target,
+      ...spread(0.06),
     }
   }
   detector(p: Part) {
@@ -208,14 +290,21 @@ class Paths {
         let hit = this.geometry.trace(sample, sun, range, p)
         let axis = sun,
           power = 1,
+          color = primaries.white,
           remaining = range
         // Trace the direct sunlight sample backwards. A parallel glass plate
         // shifts the ray sideways but still admits the attenuated solar image.
         for (let i = 0; i < 16 && hit.surface && power >= threshold; i++) {
           remaining -= hit.distance
           if (remaining <= epsilon) break
-          if (hit.aperture?.part.model === 'splitter') {
-            power *= 0.9 * (1 - splitRatio(hit.aperture.part))
+          if (hit.aperture) {
+            const through = branches(hit.aperture, hit.point, axis, color).find(
+              (b) => b.axis.dot(hit.normal!) < 0,
+            )
+            if (!through) break
+            power *= through.efficiency
+            color = through.color ?? color
+            axis = through.axis
           } else if (hit.part?.material === 'glass' && !hit.aperture) {
             const through = interfaceRays(this.geometry, hit, axis)[0]
             if (!through || through.axis.dot(hit.normal!) >= 0) break
@@ -243,7 +332,7 @@ class Paths {
     if (cached) return cached
     const result: Transport = { lights: [], segments: [] }
     this.cache.set(part.id, result)
-    const color = emission(part)
+    const color = emission(part, this.board)
     if (!color || !brightness(part) || this.board.runtime?.tripped?.[part.id]) return result
     const pose = sourcePose(part, new T.Matrix4(), this.board)
     const origin = vec().setFromMatrixPosition(pose)
@@ -256,8 +345,10 @@ class Paths {
             ? 'bulb'
             : 'led'
     const axis = vec().setFromMatrixColumn(pose, kind === 'led' ? 1 : 2)
-    const power = brightness(part) * (kind === 'spot' ? 1.65 : kind === 'led' ? 0.7 : 1)
-    const primary: Projector = {
+    const lens = part.model === 'signal' && signalColor(this.board, part)
+    const strength = lens ? (this.board.runtime?.instruments?.[part.id]?.[lens] ?? 0) : 1
+    const power = strength * brightness(part) * (kind === 'spot' ? 1.65 : kind === 'led' ? 0.7 : 1)
+    const emitter: Projector = {
       part,
       pose,
       color,
@@ -270,10 +361,12 @@ class Paths {
       points: [origin],
       ...(kind === 'spot' ? cone(part) : { outer: -1, inner: -1 }),
     }
+    const fibre = this.fibres.get(part)
+    const primary = fibre ? this.redirect(emitter, fibre, true) : emitter
     const { lights, segments } = result
     lights.push(primary)
     const patches: Projector[] = []
-    if (kind === 'laser') this.laser(primary, segments, patches)
+    if (primary.kind === 'laser') this.laser(primary, segments, patches)
     else {
       // Keep a shared distance budget and breadth-first order. This also
       // terminates cycles between facing splitters without starving a branch.
@@ -315,9 +408,15 @@ class Paths {
       segments.push({ ...hit, origin, power, color, points })
       const range = ray.range - hit.distance
       if (!hit.surface || range <= epsilon) continue
+      const fibre = hit.part && this.fibres.get(hit.part)
+      if (fibre && acceptsFibreBeam(this.board, hit.part!, hit.point, axis)) {
+        const output = this.redirect({ ...ray, points }, fibre, true)
+        if (output.power >= threshold) rays.push({ ...output, range: beamRange })
+        continue
+      }
       if (!hit.aperture && hit.part?.material !== 'glass') this.diffuse(ray, hit, axis, power, patches)
       const outputs = hit.aperture
-        ? branches(hit.aperture, hit.point, axis)
+        ? branches(hit.aperture, hit.point, axis, color)
         : interfaceRays(this.geometry, hit, axis)
       for (const branch of outputs) {
         const outgoing = power * branch.efficiency
@@ -326,6 +425,7 @@ class Paths {
             ...ray,
             origin: hit.point,
             axis: branch.axis,
+            color: branch.color ?? color,
             power: outgoing,
             range,
             depth: depth + 1,
@@ -353,13 +453,20 @@ class Paths {
       if (power < threshold) continue
       const hit = this.geometry.trace(light.origin, axis, d + 0.01, light.depth ? undefined : light.part)
       if (hit.aperture !== pane) continue
-      visible.push({ target, d, power, outputs: branches(pane, target, axis) })
+      visible.push({ target, axis, d, power, outputs: branches(pane, target, axis, light.color) })
     }
     if (!visible.length) return []
     const chief = visible[0]
+    const flux = visible.reduce((sum, s) => sum + s.power, 0) / samples.length
+    const fibre = this.fibres.get(pane.part)
+    if (fibre && acceptsFibreBeam(this.board, pane.part, chief.target, chief.axis)) {
+      const input = { ...light, points: [...light.points, chief.target], power: flux }
+      const output = this.redirect(input, fibre, false)
+      return output.power >= threshold ? [output] : []
+    }
     const result: Projector[] = []
-    for (const [i, { axis, efficiency }] of chief.outputs.entries()) {
-      const power = (visible.reduce((sum, s) => sum + s.power, 0) * efficiency) / samples.length
+    for (const [i, { axis, efficiency, color }] of chief.outputs.entries()) {
+      const power = flux * efficiency
       const range = light.range - chief.d - 0.2
       if (power < threshold || range <= 0) continue
       const angle = Math.max(...visible.map((s) => s.outputs[i].axis.angleTo(axis)))
@@ -373,6 +480,7 @@ class Paths {
         ...light,
         kind: 'spot',
         axis,
+        color: color ?? light.color,
         power,
         origin,
         range,
@@ -486,9 +594,7 @@ class Paths {
     const normal = vec().setFromMatrixColumn(pose, 1)
     const inverse = pose.clone().invert()
     const solar = part.model === 'solar_panel'
-    for (const { part: source, origin } of this.sources.around(center, beamRange + 24)) {
-      if (origin.distanceTo(center) > (source.model === 'laser' ? beamRange + 24 : lightRange(source)))
-        continue
+    for (const source of this.candidates(center)) {
       const routes: Route[] = []
       const { segments, lights } = this.transport(source)
       for (const hit of segments) {
@@ -512,7 +618,7 @@ class Paths {
           continue
         routes.push({ points: [...light.points, center], color: light.color, weight })
       }
-      if (routes.length) result.set(source.id, routes)
+      if (routes.length) result.set(lightSourceId(this.board, source), routes)
     }
     return result
   }

@@ -38,6 +38,7 @@ import type { DocumentSession } from './Workspace'
 import { History } from './BranchPanel'
 import { Environment } from './Environment'
 import { Instruments } from './Instruments'
+import { BellSound } from './BellSound'
 import { PublicationBar } from './Community'
 import { Shortcuts, readKeys } from './Shortcuts'
 import './editor.css'
@@ -137,6 +138,7 @@ export function Editor({
       ...b,
       parts: b.parts
         .filter((q) => q.id !== p.id)
+        .map((q) => (q.fibre?.target === p.id ? { ...q, fibre: undefined } : q))
         .map((q) => (q.driver === p.id ? { ...q, driver: undefined } : q)),
     }
     if (!flat && invalidPlacementIndex(next) >= 0) return notice('Remove the part above first')
@@ -489,6 +491,7 @@ export function Editor({
               <Box />
             </Button>
           )}
+          <BellSound key={s.id} board={b} runtime={s.runtime} />
         </div>
         {menu === 'history' && !item && <History project={project} apply={doc.apply} close={close} />}
         {menu === 'environment' && !item && (
@@ -633,6 +636,7 @@ export function Editor({
         )}
         {mayEdit && !menu && p && !tool && !flying && (
           <Inspector
+            tick={s.tick}
             rotateKey={keys.rotate}
             key={p.id}
             left={inspectLeft}

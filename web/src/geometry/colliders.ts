@@ -15,7 +15,10 @@ const models = geometry as unknown as Record<string, Geometry>
 // Give zero-thickness panels a contact skin on either side. Keep the original
 // apertures, socket openings, cable bends and rotor outlines in the compound.
 export const skin = 0.04
-export const bindings = (model: string) => models[model].movable
+export function bindings(model: string, empty = false) {
+  const all = models[model].movable
+  return empty ? all.filter((m) => m.channel !== 'standInsert') : all
+}
 interface Piece {
   center: T.Vector3
   half: T.Vector3
@@ -24,8 +27,10 @@ interface Piece {
   binding?: Binding
 }
 const pieces = new Map<string, Piece[]>()
-export function colliders(model: string) {
-  const cached = pieces.get(model)
+const shapeKey = (model: string, empty: boolean) => (empty ? model + ':empty' : model)
+export function colliders(model: string, empty = false) {
+  const key = shapeKey(model, empty)
+  const cached = pieces.get(key)
   if (cached) return cached
   const result: Piece[] = []
   function add(shape: Geometry, binding?: Binding) {
@@ -55,8 +60,8 @@ export function colliders(model: string) {
     }
   }
   add(models[model])
-  for (const m of models[model].movable) add(models[m.part], m)
-  pieces.set(model, result)
+  for (const m of bindings(model, empty)) add(models[m.part], m)
+  pieces.set(key, result)
   return result
 }
 
@@ -72,12 +77,13 @@ const identity = new T.Matrix4()
 // Inertia about the local axes through the center of mass at rest. Thin
 // surfaces count as shells. Keep mass constant as a moving head turns.
 // The default density matches the original 1.2-mass cell including its nub.
-export function massProp(model: string): MassProperties {
-  const cached = properties.get(model)
+export function massProp(model: string, empty = false): MassProperties {
+  const key = shapeKey(model, empty)
+  const cached = properties.get(key)
   if (cached) return cached
   const center = new T.Vector3()
   let volume = 0
-  const parts = colliders(model).map(({ center: c, half, binding, volume: v }) => {
+  const parts = colliders(model, empty).map(({ center: c, half, binding, volume: v }) => {
     const at = c.clone()
     if (binding) at.applyMatrix4(bind(new T.Matrix4(), identity, binding, 0))
     center.addScaledVector(at, v)
@@ -97,7 +103,7 @@ export function massProp(model: string): MassProperties {
     inertia[2] += v * density * (xx + yy)
   }
   const result = { center: center.toArray(), volume, mass: volume * density, inertia }
-  properties.set(model, result)
+  properties.set(key, result)
   return result
 }
 

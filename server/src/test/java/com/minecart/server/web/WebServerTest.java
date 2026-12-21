@@ -255,6 +255,70 @@ class WebServerTest {
         }
     }
 
+    @Test void nativeFibreFeedbackComesFromThePoweredEmitterAndSurvivesASeededOpen() throws Exception {
+        String input = """
+                {"type":"open","shared":true,"running":false,"lights":{"pd":0.25},
+                 "board":{"title":"Remote","mode":"3d","cols":40,"rows":40,"parts":[
+                   {"id":"b","model":"battery","x":24,"y":0,"z":30,"turn":0},
+                   {"id":"laser","model":"laser","x":24,"y":5,"z":24,"turn":0,
+                    "fibre":{"target":"pd","width":2,"links":94}},
+                   {"id":"pd","model":"photodiode","x":84,"y":0,"z":360,"turn":0,"control":0},
+                   {"id":"r","model":"resistor","x":84,"y":15,"z":360,"turn":0}]},
+                 "devices":[{"id":"b","kind":"BATTERY","xz":[12,24,36,24],"params":[5,0.01]},
+                   {"id":"laser","kind":"DIODE","xz":[12,24,36,24],"params":[220,1000000]},
+                   {"id":"pd","kind":"SOLAR","xz":[72,360,96,360],"params":[0]},
+                   {"id":"r","kind":"RESISTOR","xz":[72,360,96,360],"params":[100]}]}
+                """;
+        try (Peer peer = new Peer()) {
+            peer.send(input);
+            assertEquals(.25, peer.expect("state").getAsJsonObject("lights").get("pd").getAsDouble());
+            peer.send("{\"type\":\"step\",\"revision\":0}");
+            assertEquals(.9, peer.expect("state").getAsJsonObject("lights").get("pd").getAsDouble(), 1e-6);
+            assertEquals(.0009 / 1.101, peer.expect("frame").getAsJsonObject("readings")
+                    .getAsJsonObject("r").get("current").getAsDouble(), 1e-6);
+        }
+    }
+
+    @Test void expandedPlanSolvesOneTickAndRestoresItsChargeAndInstrumentState() throws Exception {
+        String input = """
+                {"type":"open","shared":true,"running":false,
+                 "board":{"title":"Expansion","mode":"3d","cols":8,"rows":8,"parts":[
+                   {"id":"b","model":"battery","x":12,"y":0,"z":6,"turn":0,"params":[5,0]},
+                   {"id":"c","model":"trim","x":12,"y":5,"z":0,"turn":0,"control":1},
+                   {"id":"s","model":"signal","x":12,"y":10,"z":6,"turn":0},
+                   {"id":"f","model":"breaker","x":12,"y":30,"z":0,"turn":0}]},
+                 "devices":[{"id":"b","kind":"BATTERY","xz":[0,0,24,0],"params":[5,0]},
+                   {"id":"c","kind":"NONE","xz":[0,0,24,0],"params":[]},
+                   {"id":"s","kind":"NONE","xz":[0,12,24,12,0,0,24,0],"params":[]},
+                   {"id":"f","kind":"NONE","xz":[0,0,24,0],"params":[]}]}
+                """;
+        JsonObject checkpoint;
+        try (Peer peer = new Peer()) {
+            peer.send(input);
+            peer.expect("state");
+            peer.send("{\"type\":\"step\",\"revision\":0}");
+            checkpoint = peer.expect("state");
+            var instruments = checkpoint.getAsJsonObject("runtime").getAsJsonObject("instruments");
+            assertEquals(1, instruments.getAsJsonObject("f").get("tripped").getAsInt());
+            assertEquals(.005, checkpoint.getAsJsonObject("charges").get("c").getAsDouble(), 1e-6);
+            var readings = peer.expect("frame").getAsJsonObject("readings");
+            assertFalse(readings.has("f"));
+            assertEquals(5.0 / 220, readings.getAsJsonObject("s~green").get("current").getAsDouble(), 1e-6);
+        }
+        // Simulate opening a local checkpoint in a fresh room with no worker cache.
+        try (Peer peer = new Peer()) {
+            JsonObject replay = JsonParser.parseString(input).getAsJsonObject();
+            for (String field : new String[]{"runtime", "charges", "tick"}) replay.add(field, checkpoint.get(field));
+            peer.send(replay.toString());
+            var restored = peer.expect("state");
+            assertEquals(checkpoint.get("charges"), restored.get("charges"));
+            assertEquals(checkpoint.get("runtime"), restored.get("runtime"));
+            peer.send("{\"type\":\"step\",\"revision\":0}");
+            assertEquals(2, peer.expect("state").get("tick").getAsInt());
+            assertFalse(peer.expect("frame").getAsJsonObject("readings").has("f"));
+        }
+    }
+
     @Test void sharedStepConflictEditRejoinAndExpiryOnRestart() throws Exception {
         String id;
         double charge;
@@ -622,6 +686,27 @@ class WebServerTest {
                     .get(2).getAsJsonObject().get("control").getAsInt());
         } finally {
             peer.finishAndReleaseAll();
+        }
+    }
+
+    @Test void disconnectReleasesHeldExpansionLimitSwitch() throws Exception {
+        try (Peer observer = new Peer()) {
+            try (Peer owner = new Peer()) {
+                owner.send(PRESSED.replace("\"press\"", "\"limit\"").replaceFirst("CONDUCTOR", "NONE"));
+                observer.send(join(owner.expect("state").get("room").getAsString(), true));
+                observer.expect("state");
+                observer.send("{\"type\":\"step\",\"revision\":0}");
+                observer.expect("state");
+                assertEquals(-5 / 100.01, observer.expect("frame").getAsJsonObject("readings")
+                        .getAsJsonObject("r").get("current").getAsDouble(), 1e-6);
+            }
+            var state = observer.expect("state");
+            assertEquals(0, state.getAsJsonObject("board").getAsJsonArray("parts")
+                    .get(2).getAsJsonObject().get("control").getAsInt());
+            observer.send("{\"type\":\"step\",\"revision\":2}");
+            observer.expect("state");
+            assertEquals(0, observer.expect("frame").getAsJsonObject("readings")
+                    .getAsJsonObject("r").get("current").getAsDouble(), 1e-6);
         }
     }
 

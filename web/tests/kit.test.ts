@@ -1,6 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { anchorPoints, devices, released, snap, terminals, validPlacement } from '../src/board'
+import expansion from '../art/expansion-labels.json'
+import square from '../art/square-labels.json'
+import fibre from '../art/fibre-labels.json'
+import { anchorPoints, catalog, devices, released, snap, terminals, validPlacement } from '../src/board'
+import { collection, families, fibreEnds, physical } from '../src/kit'
+import { collectionModels } from '../src/modules'
 import { createSolver } from '../src/sim/spice'
 import { exported, imported, validate, world } from '../src/worlds'
 import type { Board, Part } from '../src/types'
@@ -16,6 +21,30 @@ const part = (model: string, control?: number): Part => ({
 })
 const board = (...parts: Part[]): Board => ({ title: 'Kit', cols: 10, rows: 8, mode: '3d', parts })
 const plan = (model: string, control?: number) => devices(board(part(model, control)))[0]
+
+test('all 60 new designs are named 3D parts and survive saved hands and board exports', () => {
+  const designs = { ...expansion, ...square, ...fibre }
+  const ids = Object.keys(designs)
+  assert.equal(ids.length, 60)
+  assert.deepEqual(collectionModels('3d', ids), ids)
+  assert.deepEqual(collectionModels('2d', ids), [])
+  const labels = new Map(catalog.map((c) => [c.model, c.label]))
+  for (const [id, name] of Object.entries(designs)) assert.equal(labels.get(id), name)
+  const saved = imported(JSON.parse(exported(world(collection()))))
+  assert.deepEqual(saved.board.parts.map((p) => p.model).sort(), [...physical].sort())
+})
+
+test('panels group three axes per size and clear fibre lists only connectable ends', () => {
+  for (const width of [6, 8, 10, 12, 16, 20, 24]) {
+    assert.ok(families.Panels.includes(`panel_h_${width} panel_v_${width} panel_dual_${width}`))
+    assert.ok(fibreEnds.includes('tube_' + width))
+  }
+  for (const id of ['laser', 'led', 'lamp_3v', 'collimator', 'photodiode']) assert.ok(fibreEnds.includes(id))
+  for (const id of ['fiber', 'adapters', 'tree', 'panel_h_6']) {
+    assert.ok(physical.includes(id))
+    assert.ok(!fibreEnds.includes(id))
+  }
+})
 
 test('loose accessories have movable anchors and no electrical or structural posts', () => {
   const tree = snap(board(), 'tree', 36, 36, 0, 0)

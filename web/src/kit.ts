@@ -1,21 +1,31 @@
 import type { Board } from './types'
 import { catalog, terminals } from './board'
+import { isFibreSource, isFibreTarget } from './fibre'
+import { standWidths } from './stands'
+
+const standRow = (model: string) => standWidths.map((width) => model + '_' + width).join(' ')
 
 // Keep matching ratings and accessories together in the drawer.
 export const families = {
-  Power: 'battery battery_3v battery_cell generator solar_panel motor slowmotor fan',
-  Light: 'lamp lamp_3v lamp_6v led led_green rgb laser spotlight mirror splitter lens',
-  Instruments: 'voltmeter ammeter digit',
-  Controls: 'switch press touch tilt vibration reed photo photodiode ir varres_bar varres_clock varres_tee',
+  Power: 'battery battery_3v battery_cell coin jack generator solar_panel transformer fuse breaker',
+  Light: 'laser spotlight led led_green rgb lamp lamp_3v lamp_6v signal',
+  Optics: 'collimator photodiode mirror splitter lens ' + standRow('tube'),
+  Panels: standWidths.map((w) => `panel_h_${w} panel_v_${w} panel_dual_${w}`).join(' '),
+  Motion: 'motor slowmotor fan servo_b servo_f solenoid electromagnet gate pump winch',
+  Instruments: 'voltmeter ammeter digit scope wave counter compass',
+  Controls: 'switch press touch knife rocker limit selector relay varres_bar varres_clock varres_tee',
+  Sensors: 'tilt vibration reed photo ir fork motion range wet',
   Wires: 'wire_1 wire_2 wire_3 wire_4 wire_5 wire_6 wire_7 tee_blue',
   Electronics:
-    'diode transistor_npn transistor_pnp ic resistor resistor_1k resistor_5k1 resistor_10k resistor_100k capacitor_small capacitor_medium capacitor_big capacitor_small_10 capacitor_medium_100 capacitor_big_470 film20 film100',
-  Sound: 'speaker mic piezo radio recording music alarm space amp',
+    'diode bridge transistor_npn transistor_pnp ic inductor crystal resistor resistor_1k resistor_5k1 resistor_10k resistor_100k trim capacitor_small capacitor_medium capacitor_big capacitor_small_10 capacitor_medium_100 capacitor_big_470 film20 film100',
+  Sound: 'speaker mic piezo bell radio recording music alarm space amp',
   Accessories:
-    'tree holder guide fiber adapters rotor probe jumper audio wire hooks magnet cover base_yellow',
+    'tree holder guide rotor probe jumper audio wire hooks magnet cover base_yellow fiber adapters',
 }
 export const physical = Object.values(families).join(' ').split(' ')
 export const schematic = catalog.filter((c) => !c.web).map((c) => c.model)
+// These are endpoints. The inspector fits the cable and both adapters together.
+export const fibreEnds = physical.filter((m) => isFibreSource(m) || isFibreTarget(m))
 
 // Explicit shelf order keeps large pieces at the back, and leaves space
 // for the optical tree, the crank sweep and the longer snap wires.
@@ -29,19 +39,29 @@ const shelves = [
   'diode resistor resistor_1k resistor_5k1 resistor_10k resistor_100k film20 film100 capacitor_small capacitor_small_10',
   'capacitor_medium capacitor_medium_100 capacitor_big capacitor_big_470 wire_1 wire_2 wire_3 wire_4',
   'wire_5 wire_6 wire_7 mirror splitter lens',
+  'relay electromagnet solenoid transformer fuse breaker signal gate',
+  'bell knife limit rocker selector coin jack inductor',
+  'trim bridge crystal fork motion range wet collimator',
+  'servo_b servo_f pump winch scope wave counter compass',
+  standRow('panel_h'),
+  standRow('panel_v'),
+  standRow('panel_dual'),
+  standRow('tube'),
 ]
 
 export function collection(): Board {
   const parts = shelves.flatMap((line, row) => {
     const ids = line.split(' ')
+    // The largest lens tube overhangs its base by more than one pitch.
+    const depth = 2 + row * 3 + Number(row > 0) + Number(row === shelves.length - 1)
     return ids.map((model, i) => {
       const p = { id: model, model, x: 0, y: 0, z: 0, turn: 0 }
       const [x = 0, z = 0] = terminals(p)
       // Half-pitch parts sit between posts, including the two-row holders.
       p.x = Math.round(2 + (i * 36) / (ids.length - 1) + x / 12) * 12 - x
-      p.z = Math.round(2 + row * 3 + Number(row > 0) + z / 12) * 12 - z
+      p.z = Math.round(depth + z / 12) * 12 - z
       return p
     })
   })
-  return { title: 'Complete kit', mode: '3d', cols: 43, rows: 29, parts }
+  return { title: 'Complete kit', mode: '3d', cols: 43, rows: 56, parts }
 }

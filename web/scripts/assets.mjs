@@ -211,11 +211,11 @@ for (const [id, { elements, quads, movables }] of resolved) {
   manifest[id] = {
     solid: bake(
       elements.filter((e) => !e.translucent),
-      quads,
+      quads.filter((q) => !q.translucent),
     ),
     glass: bake(
       elements.filter((e) => e.translucent),
-      [],
+      quads.filter((q) => q.translucent),
     ),
     movables,
   }

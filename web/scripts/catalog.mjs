@@ -86,3 +86,18 @@ for (const [id, label, multiplier] of [
   }
   recolor(id, 18, (c) => multiplier[red.indexOf(c)] ?? c)
 }
+
+// Preserve the original ids for existing files. Expanded circuits are
+// compiled from registered sockets by the shared simulation worker.
+const expansion = []
+for (const family of ['expansion', 'square', 'fibre']) {
+  const names = read(family + '-labels')
+  for (const id of Object.keys(names)) {
+    if (labels[id]) throw Error('Duplicate part ' + id)
+    expansion.push(id)
+  }
+  Object.assign(art, read(family + '-models'))
+  Object.assign(pixels, read(family + '-sprites'))
+  Object.assign(labels, names)
+}
+roles.EXPANSION = expansion.join(' ')

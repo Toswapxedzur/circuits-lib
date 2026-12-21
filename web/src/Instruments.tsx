@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { Circle, Download, Pause, Play, Rewind, Square } from 'lucide-react'
-import { catalog } from './board'
+import { measurementChannels } from './board'
 import { Button, label, Panel } from './ui'
 import type { Session } from './sim/session'
 import type { Board, Readings } from './types'
@@ -37,9 +37,7 @@ const hints: Record<Layer, string> = {
   field: 'Local magnetic direction · ⊙ out of board · ⊗ into board.',
   light: 'Powered laser rays and direct paths to sensors.',
 }
-const measurable = new Set(
-  catalog.filter((c) => c.kind !== 'NONE' && c.kind !== 'CONDUCTOR').map((c) => c.model),
-)
+
 const format = (value: number) => String(Number(value.toPrecision(4)))
 
 function LayerView({
@@ -58,7 +56,7 @@ function LayerView({
   const canvas = useRef<HTMLCanvasElement>(null)
   const marks = useMemo(() => overlay(board, readings, layer), [board, readings, layer])
   const pins = useMemo(
-    () => probes.map((id) => board.parts.find((part) => part.id === id)),
+    () => probes.map((id) => board.parts.find((part) => part.id === id.split('~')[0])),
     [board, probes[0], probes[1]],
   )
   const scene = useRef({ marks, project, pins })
@@ -226,7 +224,10 @@ export function Instruments({ session, open, close, selected, projectPoint, noti
   const { board, runtime } = playback && sample ? sample : state
   const scene = useMemo(() => (runtime ? { ...board, runtime } : board), [board, runtime])
   const primary = useMemo(
-    () => (open ? board.parts.filter((p) => measurable.has(p.model)) : []),
+    () =>
+      open
+        ? board.parts.flatMap((p) => measurementChannels(board, p).map((id) => ({ model: p.model, id })))
+        : [],
     [board, open],
   )
   const first = primary.some((p) => p.id === probe) ? probe : primary[0]?.id
@@ -234,7 +235,7 @@ export function Instruments({ session, open, close, selected, projectPoint, noti
     const list = (second: boolean) =>
       primary.map((part, i) => (
         <option key={part.id} disabled={second && part.id === first} value={part.id}>
-          {label(part.model)} · {i + 1}
+          {label(part.model)} {part.id.split('~')[1]?.toUpperCase()} · {i + 1}
         </option>
       ))
     return [list(false), list(true)]

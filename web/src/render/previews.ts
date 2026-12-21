@@ -1,6 +1,7 @@
 import * as T from 'three'
 import type { Part } from '../types'
 import { isOptic, opticYaw } from '../opticalParts'
+import { bindStand, standBinding, standSpec } from '../stands'
 import { animate, bind, type Models } from './models'
 import { appearance } from './optics'
 import { vertex, preview } from './shader'
@@ -16,11 +17,12 @@ export class Previews {
   private target = new T.WebGLRenderTarget(size, size)
   private scene = new T.Scene()
   private cards = new T.Scene()
-  private name = ''
+  private last?: Part
   private tint = new T.Vector4()
   private material: T.ShaderMaterial
   private depth: T.ShaderMaterial
   private card: T.ShaderMaterial
+  private pane: T.ShaderMaterial
   private position = new T.Vector3()
   private rotation = new T.Quaternion()
 
@@ -43,6 +45,12 @@ export class Previews {
       },
       transparent: true,
     })
+    // The panel's neutral texture gets its transparency from the material.
+    this.pane = new T.ShaderMaterial({
+      ...spec,
+      uniforms: { ...this.card.uniforms, tint: { value: new T.Vector4(1, 1, 1, 0.32) } },
+      transparent: true,
+    })
   }
 
   private populate(scene: T.Scene, part: Part, material: T.Material) {
@@ -51,7 +59,8 @@ export class Previews {
       const model = this.models.get(name)!
       for (const g of [model.solid, model.glass])
         if (g) {
-          const mesh = new T.Mesh(g, material)
+          const pane = scene === this.cards && name.startsWith('panel_insert_')
+          const mesh = new T.Mesh(g, pane ? this.pane : material)
           mesh.matrixAutoUpdate = false
           mesh.matrix.copy(pose)
           mesh.renderOrder = g === model.glass ? 1 : 0
@@ -61,20 +70,37 @@ export class Previews {
     // Retain the selected mid-scale meter art on the inventory cards.
     add(scene === this.cards ? part.model : (appearance(part) ?? part.model), origin)
     for (const binding of this.models.get(part.model)!.movables) {
+      if (standBinding(binding.channel)) {
+        const insert = binding.channel === 'standInsert'
+        if (insert && part.empty) continue
+        const asset =
+          insert && part.power !== undefined && standSpec(part.model)?.tube
+            ? binding.part.replace(/_2$/, '_' + part.power)
+            : binding.part
+        add(asset, bindStand(new T.Matrix4(), origin, binding, part))
+        continue
+      }
       add(binding.part, bind(new T.Matrix4(), origin, binding, animate(0, part, undefined, 0)))
     }
   }
 
   ghost(camera: T.Camera, p: Part | null, valid: boolean, dt: number) {
     if (!p || !this.models.has(p.model)) {
-      this.name = ''
+      this.last = undefined
       return
     }
-    const k = p.model === this.name ? Math.min(1, dt * 12) : 1
-    if (p.model !== this.name || p.control !== this.scene.userData.control) {
+    const last = this.last
+    const k = p.model === last?.model ? Math.min(1, dt * 12) : 1
+    if (
+      p.model !== last?.model ||
+      p.control !== last.control ||
+      p.empty !== last.empty ||
+      p.power !== last.power ||
+      p.pan !== last.pan ||
+      p.tilt !== last.tilt
+    ) {
       this.populate(this.scene, p, this.material)
-      this.name = p.model
-      this.scene.userData.control = p.control
+      this.last = p
     }
     this.scene.position.lerp(this.position.set(p.x, p.y, p.z), k)
     this.scene.quaternion.slerp(this.rotation.setFromAxisAngle(axis, (p.turn * Math.PI) / 2), k)
@@ -98,6 +124,9 @@ export class Previews {
     if (isOptic(model)) {
       // Upright panes are nearly edge-on in the overhead strip view.
       cam.position.set(0.4, 0.45, 1).applyAxisAngle(axis, T.MathUtils.degToRad(opticYaw(part)))
+    } else if (standSpec(model) || model === 'collimator') {
+      if (vertical) cam.up.set(1, 0, 0)
+      cam.position.set(0.4, 0.45, 1)
     } else if (vertical) {
       cam.up.set(1, 0, 0)
       cam.position.set(0.268, 1, 0)
@@ -146,6 +175,7 @@ export class Previews {
     this.cache.clear()
     this.material.dispose()
     this.card.dispose()
+    this.pane.dispose()
     this.depth.dispose()
     this.target.dispose()
   }

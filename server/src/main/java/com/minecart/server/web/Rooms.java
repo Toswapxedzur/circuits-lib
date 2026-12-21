@@ -150,7 +150,7 @@ final class Rooms implements AutoCloseable {
             Set<String> down = new HashSet<>();
             for (var item : snapshot.board.getAsJsonArray("parts")) {
                 JsonObject part = item.getAsJsonObject();
-                if (Set.of("press", "touch", "vibration").contains(string(part, "model")) && part.has("control")
+                if (Set.of("press", "touch", "vibration", "limit").contains(string(part, "model")) && part.has("control")
                         && part.get("control").getAsDouble() > 0) {
                     down.add(string(part, "id"));
                 }
@@ -398,7 +398,14 @@ final class Rooms implements AutoCloseable {
             Setup next = motion(room, readings, false);
             // Correct at the final pose from the same starting charge. Only the
             // corrected solve is committed, and the physical world advances once.
-            if (next.circuit != room.circuit) readings = next.circuit.step(s.charges, previous);
+            boolean corrected = next.circuit != room.circuit;
+            if (corrected) readings = next.circuit.step(s.charges, previous);
+            if (needsSample(s.board, next.runtime, corrected)) {
+                var sample = worker.compute(room.id, s.board, next.runtime, null, readings, false, true);
+                WebCircuit plan = sample.devices().equals(next.circuit.devices) ? next.circuit
+                        : WebCircuit.computed(s.board, sample.devices(), next.circuit.charges(), maxParts);
+                next = new Setup(plan, sample.runtime());
+            }
             double ms = (System.nanoTime() - started) / 1e6;
             Snapshot updated = new Snapshot(s.shared, s.revision + (single ? 1 : 0), s.tick + 1, s.running,
                     s.board, next.runtime, next.circuit.devices, next.circuit.charges(), readings, ms);
@@ -413,6 +420,18 @@ final class Rooms implements AutoCloseable {
             room.circuit = WebCircuit.computed(s.board, s.devices, s.charges, maxParts);
             throw failure;
         }
+    }
+
+    // Keep the companion model at its starting current until the corrected
+    // voltage is known. Re-sample displays without advancing the clock.
+    private static boolean needsSample(JsonObject board, JsonObject runtime, boolean corrected) {
+        if (runtime == null || !runtime.has("instruments")) return false;
+        for (var entry : board.getAsJsonArray("parts")) {
+            String model = entry.getAsJsonObject().get("model").getAsString();
+            if (model.equals("inductor") || corrected && (model.equals("scope") || model.equals("signal")))
+                return true;
+        }
+        return false;
     }
 
     // Reuse the native circuit when its netlist and sensor links remain unchanged.

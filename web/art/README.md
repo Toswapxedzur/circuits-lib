@@ -17,3 +17,13 @@ sh web/scripts/import-series.sh
 ```
 
 The importer extracts the pinned drawing sources into a disposable build directory. It reads the original desktop resources, runs the selection generators without opening a window and uses [series.py](../scripts/series.py) to package only the selected models and their dependencies. Changes to desktop geometry or sprites require reviewing the source comparison first.
+
+## Selected expansion
+
+[Design revision d06bea4](https://github.com/Toswapxedzur/circuits-lib/tree/d06bea420d7d257702303bc865c77a694d56fd9d/docs/renders) supplies the next 60 catalogue entries. Each family has committed labels, models and sprites. From the repository root, fetch the design branch as above, run `sh web/scripts/import-expansion.sh`, then run the assets and tests command above. Ordinary builds require no access to the design checkout.
+
+- [Expansion importer](../scripts/expansion.py) reads 31 selected entries from magnetics, power, crossing and expansion studies. It registers actual connector positions, alternate poses, moving assemblies, the combination knife switch and both servos.
+- [Square importer](../scripts/square.py) preserves the F panel highlights and H tube rims across 28 stand and size combinations. The glass material supplies runtime tint and alpha. The seven lens powers use the selected red, gray and blue markings.
+- [Fibre importer](../scripts/fibre.py) bakes the collimator, clear C jacket links, ribbed grips and device-specific adapters. The renderer positions the fittings and spans each adjacent pair of joint rings. The original fixed coil and adapters remain available for older designs.
+
+The 9 V battery and conveyor remain deferred. The USB input, prism, aperture and projection screen have no selected artwork in this handoff.

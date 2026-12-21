@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { sampleFields } from '../fields'
 import { initialBody } from '../geometry/colliders'
+import { driveAxis } from '../mechanics'
 import type { Board, Part, Readings, V3 } from '../types'
 import { cellPose, poseOf } from '../worldModel'
 
@@ -11,13 +12,16 @@ const water = new T.Color(0.31, 0.76, 1)
 const flux = new T.Color(0.86, 0.66, 1)
 const drive = new T.Color(1, 0.77, 0.36)
 const style = { arrow: 0, shaft: 1, hinge: 1, gear: 2, spring: 3, surface: 4 }
-// Points on the four baked spin axes, above their housings. Springs
+// Points on the baked spin axes. Springs
 // attach to model origins, independent of the shaft on the part.
 const shafts = new Map<string, V3>([
   ['motor', [0, 10.5, 0]],
   ['slowmotor', [0, 18, 0]],
   ['fan', [0, 18.5, 0]],
   ['generator', [4, 19, -4.5]],
+  ['winch', [0, 13, -0.5]],
+  ['servo_b', [2, 18, -3]],
+  ['servo_f', [2, 17, -3]],
 ])
 type Glyph = { origin: T.Vector3; span: T.Vector3; color: T.Color; kind: keyof typeof style }
 
@@ -61,11 +65,11 @@ export function fieldGlyphs(board: Board, readings: Readings) {
 
   // Sample each source in its actual moving frame. Bound the overlay work
   // on very dense boards without changing any sources in the simulation.
-  for (const { at, direction } of fans.slice(0, 32)) {
+  for (const { at, direction, radius } of fans.slice(0, 32)) {
     const axis = new T.Vector3(...direction)
     const radial = new T.Vector3(1, 0, 0)
     if (Math.abs(axis.x) > 0.9) radial.set(0, 0, 1)
-    radial.cross(axis).setLength(9)
+    radial.cross(axis).setLength(radius ?? 9)
     const submerged = waterLevel !== undefined && at[1] < waterLevel
     for (const height of [9, 24])
       for (let i = 0; i < 3; i++) {
@@ -102,8 +106,12 @@ export function fieldGlyphs(board: Board, readings: Readings) {
       return at.applyMatrix4(poseOf(board, part))
     }
     if (!driver && !spring) {
-      const axis = shafts.has(p.model) ? 1 : p.axis === 'x' ? 0 : p.axis === 'z' ? 2 : 1
-      const span = new T.Vector3().setFromMatrixColumn(poseOf(board, p), axis).setLength(24)
+      const axis = p.axis === 'x' ? 0 : p.axis === 'z' ? 2 : 1
+      const pose = poseOf(board, p)
+      const span = shafts.has(p.model)
+        ? new T.Vector3(...driveAxis(p)).transformDirection(pose)
+        : new T.Vector3().setFromMatrixColumn(pose, axis)
+      span.setLength(24)
       out.push({ kind: p.joint, origin: anchor(p).addScaledVector(span, -0.5), span, color: drive })
       continue
     }

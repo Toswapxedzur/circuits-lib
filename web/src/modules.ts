@@ -148,6 +148,7 @@ export function insertModule(board: Board, item: Extract<SavedItem, { kind: 'mod
   for (const p of parts) {
     p.id = ids.get(p.id)!
     if (p.driver) p.driver = ids.get(p.driver)
+    if (p.fibre) p.fibre.target = ids.get(p.fibre.target)!
   }
   function at(x: number, z: number) {
     const next = { ...board, parts: [...board.parts, ...translate(parts, x, z)] }

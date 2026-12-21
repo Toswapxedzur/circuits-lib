@@ -25,6 +25,18 @@ The [library](../../web/src/Home.tsx), [history panel](../../web/src/BranchPanel
 - [library-grid.png](library-grid.png) and [library-list.png](library-list.png) show the grid and compact view with the same projects.
 - [branch-history.png](branch-history.png) shows Beam routing with playback running and **B** open. [lab-instruments.png](lab-instruments.png) shows **I** on that board. Generated IDs, dates, ordering, playback position and relative times vary.
 
+## Selected expansion
+
+These are Chrome captures of the integrated editor at 1×. The [wired board](../../web/tests/expansionFixture.ts) and [capture setup](../../web/tests/expansionRender.ts) are test inputs. Use only an empty Vite origin for the setup. Open the saved board, run locally and zoom in once from the fitted view.
+
+| Capture | What to check |
+| --- | --- |
+| [Fibre and lens](expansion-fibre.png) | At 1360 × 850, select the 12 px lens tube. The 20-link cable carries laser light to the tube. A tinted panel sends one ray across the board and passes another. |
+| [Scope](expansion-scope.png) | Select the scope for at least four simulated seconds. B reads the generator while A stays at zero. |
+| [Motion parts](expansion-parts.png) | Open Parts and filter by Motion to see both servos, the winch, pump and barrier. |
+| [Clear fibre on mobile](expansion-mobile.png) | At 390 × 844, filter by Clear fibre to find compatible endpoints, including the removable collimator. |
+| [All 142 entries](expansion-kit.png) | At 1920 × 1620, use [the test layout](../../web/src/kit.ts) in top view. The four front rows contain the seven sizes of each optical stand. |
+
 ## Earlier web editor
 
 The old example links below apply to revision `c6b3c49`. Current releases open Home without built-in projects.

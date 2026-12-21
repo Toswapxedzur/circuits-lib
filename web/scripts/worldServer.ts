@@ -2,6 +2,7 @@
 // scripts are evaluated. Java validates designs and owns room checkpoints.
 import { readFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
+import { finishSample } from '../src/expansion'
 import { devices } from '../src/board'
 import { loadBullet } from '../src/render/physics'
 import { PhysicalWorld } from '../src/sim/physicalWorld'
@@ -14,6 +15,7 @@ interface Request {
   runtime?: PhysicalState
   previous?: Board
   readings?: Readings
+  sample?: boolean
   physics?: boolean
   dispose?: boolean
 }
@@ -36,7 +38,8 @@ async function compute(request: Request) {
   let runtime = reconcile(board, request.runtime, previous)
   let world = rooms.get(room)
   if (!world) rooms.set(room, (world = new PhysicalWorld(bullet)))
-  if (readings || physics) runtime = await world.advance(board, runtime, readings ?? {}, physics)
+  if (request.sample && readings) runtime = finishSample(board, runtime, readings)
+  else if (readings || physics) runtime = await world.advance(board, runtime, readings ?? {}, physics)
   validateRuntime(board, runtime)
   return { runtime, devices: devices({ ...board, runtime }) }
 }

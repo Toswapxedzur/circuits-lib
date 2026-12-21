@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { Lock, LockOpen, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
-import { catalog, invalidPlacementIndex, isHolder, momentary, toggled } from './board'
+import { measurable, catalog, invalidPlacementIndex, isHolder, momentary, toggled } from './board'
 import { Button, label, Panel, replace } from './ui'
 import type { EditorProps, Part } from './types'
 import { validate } from './worlds'
@@ -8,10 +8,14 @@ import { measure } from './flat/symbol'
 import { neighbors } from './modules'
 import { focalLength, isOptic, opticYaw, splitRatio } from './opticalParts'
 import { PhysicsInspector } from './PhysicsInspector'
+import { DeviceControls, PinMap, deviceAdjustment, toggleLabel } from './DeviceInspector'
+import { StandControls, FibreControls } from './OpticsInspector'
+import { pinLabels } from './expansion'
 import { Numeric } from './PhysicsInputs'
 import { motorResistance } from './mechanics'
 import './physicsInputs.css'
 import './inspector.css'
+import './deviceInspector.css'
 import { paths, powered, beamWidth } from './lightPaths'
 
 const fields: Record<string, string[]> = {
@@ -23,7 +27,7 @@ const fields: Record<string, string[]> = {
 }
 // A manual stimulus represents the environment. Never request browser sensor
 // permissions or suggest that these idealized devices sample the room.
-function adjustment(p: Part, params: number[]) {
+function adjustment(p: Part, params: number[]): { text: string; value: number; max?: number } | undefined {
   const v = p.control ?? 0
   if (isOptic(p.model))
     return { text: `Yaw · ${Math.round(opticYaw(p))}°`, value: opticYaw(p) + 90, max: 180 }
@@ -34,6 +38,7 @@ function adjustment(p: Part, params: number[]) {
   }
   switch (p.model) {
     case 'laser':
+    case 'electromagnet':
     case 'spotlight': {
       const value = p.control ?? 25 / 65
       return { text: `Elevation · ${Math.round(value * 65 - 25)}°`, value }
@@ -53,10 +58,13 @@ function adjustment(p: Part, params: number[]) {
       const value = Math.round((p.control ?? 8 / 9) * 9)
       return { text: `Display · ${value}`, value, max: 9 }
     }
+    default:
+      return deviceAdjustment(p)
   }
 }
 
 const description: Record<string, string> = {
+  collimator: 'Place on a single snap to raise the beam. Aim the open end to collect or project light.',
   mirror: 'Drag the mirror to steer a beam.',
   splitter: 'The remaining light passes straight through.',
   lens: 'One post spacing equals 12 units.',
@@ -79,6 +87,7 @@ export function Inspector({
   rotate,
   rotateKey = 'r',
   remove,
+  tick,
 }: {
   left: boolean
   part: Part
@@ -86,11 +95,13 @@ export function Inspector({
   rotate: () => void
   rotateKey?: string
   remove: () => void
+  tick?: number
 }) {
   const { board, select, change, readings, notice, runtime } = editor
   const tripped = runtime?.tripped?.[p.id]
   const reading = p.loose || p.ejected || tripped ? undefined : readings[p.id]
   const spec = catalog.find((c) => c.model === p.model)
+  const pins = pinLabels(p.model)
   const params = spec?.params.map((v, i) => p.params?.[i] ?? v) ?? []
   const panel = board.mode === '3d' && p.model === 'solar_panel'
   const slider = panel
@@ -108,9 +119,12 @@ export function Inspector({
   const beam = p.model === 'laser' && powered(reading) ? paths(scene).beam(p) : undefined
   const on = (p.control ?? 0) > 0.5
   function update(properties: Partial<Part>, group?: string) {
-    const next = replace(board, { ...p, ...properties })
+    return edit({ ...p, ...properties }, group)
+  }
+  function edit(part: Part, group?: string) {
+    const next = replace(board, part)
     try {
-      if (properties.loose && invalidPlacementIndex(next) >= 0) {
+      if (part.loose && invalidPlacementIndex(next) >= 0) {
         notice('Remove the part above first')
         return false
       }
@@ -134,29 +148,39 @@ export function Inspector({
   return (
     <Panel title={name} side={left ? 'left inspector' : 'right inspector'} close={() => select(null)}>
       {tripped && <p role="status">Tripped · Reset time to restore</p>}
-      {reading && spec?.kind !== 'CONDUCTOR' && (
-        <div className="meters">
-          <div>
-            <small>Voltage</small>
-            <strong>{measure(reading.voltage, 'V')}</strong>
-          </div>
-          <div>
-            <small>Current</small>
-            <strong>{measure(reading.current, 'A')}</strong>
-          </div>
-          {spec?.kind !== 'TRANSISTOR' && p.model !== 'varres_tee' && (
+      {reading &&
+        spec?.kind !== 'CONDUCTOR' &&
+        !['scope', 'signal', 'knife', 'limit', 'rocker', 'selector', 'compass'].includes(p.model) && (
+          <div className="meters">
             <div>
-              <small>Power</small>
-              <strong>{measure(reading.current * reading.voltage, 'W')}</strong>
+              <small>
+                {p.model === 'transformer' ? 'Primary' : p.model === 'bridge' ? 'AC1 → +' : 'Voltage'}
+              </small>
+              <strong>{measure(reading.voltage, 'V')}</strong>
             </div>
-          )}
-          {reading.charge != null && (
             <div>
-              <small>Charge</small>
-              <strong>{measure(reading.charge, 'C')}</strong>
+              <small>Current</small>
+              <strong>{measure(reading.current, 'A')}</strong>
             </div>
-          )}
-        </div>
+            {spec?.kind !== 'TRANSISTOR' && p.model !== 'varres_tee' && (
+              <div>
+                <small>Power</small>
+                <strong>{measure(reading.current * reading.voltage, 'W')}</strong>
+              </div>
+            )}
+            {reading.charge != null && (
+              <div>
+                <small>Charge</small>
+                <strong>{measure(reading.charge, 'C')}</strong>
+              </div>
+            )}
+          </div>
+        )}
+      {board.mode === '3d' && (
+        <>
+          {pins && <DeviceControls scene={scene} p={p} update={update} notice={notice} tick={tick} />}
+          <StandControls scene={scene} p={p} edit={edit} notice={notice} />
+        </>
       )}
       {slider ? (
         <label>
@@ -291,13 +315,7 @@ export function Inspector({
       ) : (
         toggled(p.model) && (
           <button aria-pressed={on} onClick={() => update({ control: Number(!on) })}>
-            {p.model === 'tilt'
-              ? on
-                ? 'Stem to pin 2'
-                : 'Stem to pin 1'
-              : on
-                ? 'Closed · on'
-                : 'Open · off'}
+            {toggleLabel(p.model, on)}
           </button>
         )
       )}
@@ -305,7 +323,7 @@ export function Inspector({
       {description[p.model] ? (
         <p>{description[p.model]}</p>
       ) : (
-        spec?.kind === 'NONE' && <p>This part has no electrical model.</p>
+        spec?.kind === 'NONE' && !pins && <p>This part has no electrical model.</p>
       )}
       {p.model === 'transistor_pnp' && <p>Uses the desktop NPN approximation.</p>}
       {p.model === 'wire_2' && board.mode === '2d' && (
@@ -315,7 +333,9 @@ export function Inspector({
       )}
       {board.mode === '3d' && spec && (
         <>
-          {spec.kind !== 'NONE' && spec.kind !== 'CONDUCTOR' && (
+          <FibreControls scene={scene} p={p} edit={edit} notice={notice} />
+          {pins && <PinMap p={p} labels={pins} />}
+          {measurable.has(p.model) && !['fuse', 'breaker'].includes(p.model) && (
             <label className="trip-current">
               Trip current (A)
               <Numeric

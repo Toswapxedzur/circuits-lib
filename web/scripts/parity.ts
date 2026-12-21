@@ -4,8 +4,9 @@ import { on, once } from 'node:events'
 import { collection } from '../src/kit'
 import { opticsLab } from '../src/opticsLab'
 import { showcase } from '../src/showcase'
-import { demo, devices } from '../src/board'
+import { demo, clientDevices } from '../src/board'
 import { flatDemo } from '../src/flat/circuit'
+import { bench, transitions } from '../tests/expansionFixture'
 import { sweep } from '../tests/motionFixture'
 import { Live } from '../src/sim/live'
 import { createSolver } from '../src/sim/spice'
@@ -36,6 +37,8 @@ const stopped = sweep()
 stopped.title = 'Overload disconnect'
 stopped.parts.find((p) => p.model === 'slowmotor')!.tripCurrent = 0.08
 const cases: [Board, number][] = [
+  [bench(), 24],
+  [transitions(), 24],
   [sweep(), 22],
   [stopped, 3],
   [opticsLab(), 3],
@@ -90,7 +93,7 @@ try {
   await once(socket, 'open', { signal })
   let revision = -1
   for (const [board, count] of cases) {
-    const plan = devices(board)
+    const plan = clientDevices(board)
     const live = new Live(wasm)
     live.configure(board)
     const charges: Charges = {}
@@ -130,6 +133,12 @@ try {
       if (runtime) {
         assert.deepEqual({ ...runtime.reeds }, frame.runtime.reeds)
         assert.deepEqual(runtime.tripped, frame.runtime.tripped)
+        for (const [id, state] of Object.entries(runtime.instruments ?? {}))
+          for (const [key, v] of Object.entries(state))
+            assert.ok(
+              Math.abs(frame.runtime.instruments[id][key] - v) < 1e-5,
+              board.title + ' ' + tick + ' ' + id + ' ' + key,
+            )
         for (const [id, rotor] of Object.entries(runtime.rotors)) {
           for (const k of ['speed', 'torque', 'angle'] as const)
             assert.ok(

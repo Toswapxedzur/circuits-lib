@@ -1,0 +1,51 @@
+.inspector button.device-action {
+  height: 32px;
+  background: var(--soft);
+  font-size: 13px;
+}
+.inspector button.device-action:disabled {
+  opacity: 0.5;
+}
+.inspector .stand-size {
+  grid-template-columns: minmax(0, 1fr) 114px;
+}
+.inspector .physics-choice input[type='color'] {
+  margin: 0;
+  height: 32px;
+  padding: 3px;
+  cursor: pointer;
+}
+.inspector input[type='color']::-webkit-color-swatch {
+  border: none;
+  border-radius: 8px;
+}
+.inspector .device-pins {
+  display: grid;
+  gap: 4px 8px;
+  margin: 6px 0;
+  justify-items: center;
+  text-align: center;
+  font-size: 13px;
+}
+.inspector .device-pins small {
+  font-size: 12px;
+}
+.inspector .device-lamps {
+  display: flex;
+  justify-content: space-around;
+  text-align: center;
+  text-transform: capitalize;
+  margin-bottom: 10px;
+}
+.inspector .scope-values small::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: #7fe5ff;
+}
+.inspector .scope-values div + div small::before {
+  background: #ffc67d;
+}

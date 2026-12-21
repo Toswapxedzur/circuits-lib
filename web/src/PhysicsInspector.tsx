@@ -2,7 +2,8 @@ import { useMemo } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { emission, brightness } from './lightPaths'
 import { inertia } from './mechanics'
-import { frictionOf, massOf, restitutionOf } from './worldModel'
+import { coilTurns } from './fields'
+import { builtIn, frictionOf, massOf, restitutionOf } from './worldModel'
 import { label } from './ui'
 import { measure } from './flat/symbol'
 import { Numeric, VectorInput } from './PhysicsInputs'
@@ -90,9 +91,10 @@ const rotary = (p: Part) => !!p.joint && p.joint !== 'spring'
 
 export function PhysicsInspector({ p, editor, update }: Props) {
   const { board, notice, runtime } = editor
-  const builtin = ['motor', 'slowmotor', 'fan', 'generator'].includes(p.model)
+  const builtin = builtIn(p)
+  const fixedDrive = ['winch', 'servo_b', 'servo_f'].includes(p.model)
   const linked = rotary(p) || board.parts.some((q) => q.driver === p.id && rotary(q))
-  const rotating = linked || (builtin && p.motor)
+  const rotating = linked || fixedDrive || (builtin && p.motor)
   const rotor = runtime?.rotors[p.id]
   const body = runtime?.bodies[p.id]
   const spring = p.joint === 'spring'
@@ -150,7 +152,7 @@ export function PhysicsInspector({ p, editor, update }: Props) {
         />
       )}
       {p.model === 'lens' && number('refractiveIndex', 'Refractive index', 1.5)}
-      {builtin && (
+      {builtin && !fixedDrive && (
         <label
           className="motor-enable"
           title={linked ? 'The mechanical link enables motor physics' : undefined}
@@ -272,7 +274,7 @@ export function PhysicsInspector({ p, editor, update }: Props) {
       <details className="physics-group">
         <summary>Magnetism &amp; flow</summary>
         {number('magnetic', 'Magnet (±X)', p.model === 'magnet' ? 1 : 0)}
-        {number('coil', 'Coil turns', 0)}
+        {number('coil', 'Coil turns', coilTurns(p))}
         {number('area', 'Area ×', 1)}
         {number('lift', 'Lift coefficient', 0)}
       </details>

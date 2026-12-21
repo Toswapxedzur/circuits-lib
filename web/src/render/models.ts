@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { opticYaw } from '../opticalParts'
+import { elevation } from '../partState'
 import type { Part, Reading } from '../types'
 
 interface Segment {
@@ -79,8 +80,7 @@ const turn =
   (speed: number): Behaviour =>
   (v, _p, r, dt) =>
     (v + Math.abs(r?.current ?? 0) * speed * dt) % 1
-// Keep the laser level on first placement. Sign convention is positive up.
-export const elevation = (p: Part) => (p.control ?? 25 / 65) * 65 - 25
+export { elevation }
 const behaviour = new Map<string, Behaviour>([
   ['switch', (_v, p) => (p.control ?? 0) * 4 - 2],
   ['press', (_v, p) => p.control ?? 0],
@@ -98,6 +98,7 @@ const behaviour = new Map<string, Behaviour>([
   ['lens', (_v, p) => opticYaw(p)],
   ['laser', (_v, p) => elevation(p)],
   ['spotlight', (_v, p) => elevation(p)],
+  ['electromagnet', (_v, p) => elevation(p)],
   ['capacitor_small_10', swell],
   ['capacitor_medium_100', swell],
   ['capacitor_big_470', swell],

@@ -1,7 +1,7 @@
 import { reconcile } from './worldModel'
 import { MathUtils, Plane, Raycaster, Vector2, Vector3 } from 'three'
 import type { Renderer } from './render'
-import { anchorPoints, invalidPlacementIndex, momentary, snap, toggled } from './board'
+import { isExpansion, anchorPoints, invalidPlacementIndex, momentary, snap, toggled } from './board'
 import { isOptic, opticYaw } from './opticalParts'
 import type { Board, EditorProps, Part } from './types'
 import { loadGraphics, type CameraPosition, type Graphics } from './viewSettings'
@@ -215,7 +215,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       const sweep = new Plane().setFromNormalAndCoplanarPoint(normal, g.anchor!)
       const at = ray.ray.intersectPlane(sweep, new Vector3())
       if (!at) return
-      const h = p.model === 'laser' ? 11.5 : 15.5
+      const h = p.model === 'laser' ? 11.5 : p.model === 'electromagnet' ? 12.5 : 15.5
       at.sub(new Vector3(p.x, p.y + h, p.z)).applyAxisAngle(up, -angle)
       return Math.atan2(at.y, at.z)
     }
@@ -458,7 +458,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         dynamic =
           Object.keys(runtime.bodies).length > 0 ||
           Object.keys(runtime.rotors).length > 0 ||
-          s.board.parts.some((p) => p.model === 'reed' || p.tripCurrent !== undefined)
+          s.board.parts.some((p) => isExpansion(p.model) || p.model === 'reed' || p.tripCurrent !== undefined)
       }
       r.draw(scene, s.readings, preview?.part ?? null, preview?.valid ?? false, s.selected, dt, s.running)
     }

@@ -222,7 +222,10 @@ export function imported(raw: unknown): World {
     throw Error('Unsupported or overlapping parts')
   const charges: Charges = Object.create(null)
   for (const p of input.board.parts)
-    if (catalog.find((c) => c.model === p.model)?.kind === 'CAPACITOR') {
+    if (
+      ['trim', 'crystal'].includes(p.model) ||
+      catalog.find((c) => c.model === p.model)?.kind === 'CAPACITOR'
+    ) {
       const q = input.charges?.[p.id] ?? 0
       if (!Number.isFinite(q) || Math.abs(q) > 1e12) throw Error('Invalid stored charge')
       charges[p.id] = q

@@ -1,5 +1,6 @@
 import type { Vector3 } from 'three'
 import { catalog, devices, terminals } from '../board'
+import { expanded } from '../expansion'
 import { wireCurrents } from '../flat/circuit'
 import { paths, powered } from '../lightPaths'
 import type { Board, Part, Reading, Readings } from '../types'
@@ -66,9 +67,10 @@ function rays(board: Board, readings: Readings) {
       mark(origin, point, power, color)
     }
   }
-  for (const [index, { optical: sensor }] of devices(board).entries()) {
+  const parts = new Map(board.parts.map((p) => [p.id, p]))
+  for (const { id: receiver, optical: sensor } of devices(board)) {
     if (!sensor) continue
-    const p = board.parts[index]
+    const p = parts.get(receiver)!
     // Draw each actual leg through apertures and off reflecting surfaces.
     for (const { id } of sensor.links) {
       if (!powered(readings[id])) continue
@@ -100,34 +102,37 @@ export function overlay(board: Board, readings: Readings, layer: Layer) {
       const watts = r && loss(p, r)
       if (watts && watts > 1e-9) marks.push({ kind: layer, at, value: watts })
     } else {
-      const current = r?.current ?? wires?.get(p.id)
-      if (!current || Math.abs(current) < 1e-9 || specs.get(p.model)?.kind === 'TRANSISTOR') continue
-      const pins = terminals(p)
-      if (pins.length < 4) continue
-      const i = p.model === 'varres_tee' ? 4 : 2
-      const a: Point = [pins[0], y, pins[1]],
-        b: Point = [pins[i], y, pins[i + 1]]
-      if (layer === 'current') {
-        marks.push({
-          kind: 'arrow',
-          at: current > 0 ? a : b,
-          to: current > 0 ? b : a,
-          value: Math.abs(current),
-        })
-      } else {
-        // Local right-hand-rule markers on either side of a straight branch.
-        // Sign is +Y out of the board. No material or coil model is assumed.
-        const dx = b[0] - a[0],
-          dz = b[2] - a[2],
-          length = Math.hypot(dx, dz)
-        if (!length) continue
-        for (const side of [-1, 1]) {
-          const offset = (side * Math.min(5, length / 3)) / length
+      const coords = terminals(p)
+      const branches = expanded(board, p, coords) ?? [{ id: p.id, xz: coords }]
+      for (const { id, xz: pins } of branches) {
+        const current = readings[id]?.current ?? wires?.get(id)
+        if (!current || Math.abs(current) < 1e-9 || specs.get(p.model)?.kind === 'TRANSISTOR') continue
+        if (pins.length < 4) continue
+        const i = p.model === 'varres_tee' ? 4 : 2
+        const a: Point = [pins[0], y, pins[1]],
+          b: Point = [pins[i], y, pins[i + 1]]
+        if (layer === 'current') {
           marks.push({
-            kind: 'field',
-            value: current * side,
-            at: [(a[0] + b[0]) / 2 + dz * offset, y, (a[2] + b[2]) / 2 - dx * offset],
+            kind: 'arrow',
+            at: current > 0 ? a : b,
+            to: current > 0 ? b : a,
+            value: Math.abs(current),
           })
+        } else {
+          // Local right-hand-rule markers on either side of a straight branch.
+          // Sign is +Y out of the board. No material or coil model is assumed.
+          const dx = b[0] - a[0],
+            dz = b[2] - a[2],
+            length = Math.hypot(dx, dz)
+          if (!length) continue
+          for (const side of [-1, 1]) {
+            const offset = (side * Math.min(5, length / 3)) / length
+            marks.push({
+              kind: 'field',
+              value: current * side,
+              at: [(a[0] + b[0]) / 2 + dz * offset, y, (a[2] + b[2]) / 2 - dx * offset],
+            })
+          }
         }
       }
     }

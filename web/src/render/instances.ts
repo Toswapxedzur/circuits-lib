@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { modelOf, angleOf } from '../partState'
+import { standSpec, standBinding, bindStand } from '../stands'
 import { fanSpeed } from '../fields'
 import type { Board, Part, Readings } from '../types'
 import { cellPose, poseOf, spinOf } from '../worldModel'
@@ -29,6 +31,13 @@ class Instance {
   }
 }
 
+const alternate = new Set(['relay', 'limit', 'solenoid', 'fuse', 'breaker', 'bell', 'signal'])
+function frameOf(board: Board, part: Part, readings: Readings) {
+  const model = modelOf(board, part)
+  if (model !== part.model || alternate.has(model)) return model
+  return appearance(part, readings[part.id])
+}
+
 function channelValue(
   board: Board,
   part: Part,
@@ -37,6 +46,8 @@ function channelValue(
   readings: Readings,
   dt: number,
 ) {
+  const angle = angleOf(board, part)
+  if (angle !== undefined) return angle
   if (binding.channel === 'spin') {
     // A solver angle of zero is as authoritative as any other angle. Keep
     // rate-based animation for previews and shafts outside the solver.
@@ -88,6 +99,31 @@ export class Instances {
   private animated: Instance[] = []
   private detectors: Instance[] = []
   private ejected: Instance[] = []
+  private panels = new Map<string, T.ShaderMaterial>()
+
+  private panel(p: Part) {
+    if (!(this.glass instanceof T.ShaderMaterial)) return this.glass
+    const color = p.color ?? '#ffffff'
+    // Preserve the artist's edge highlights even on fully transmitting glass.
+    const opacity = 1 - 0.68 * (1 - (p.opacity ?? 0)) * (1 - (p.reflectivity ?? 0))
+    const key = color + ':' + opacity
+    let pane = this.panels.get(key)
+    if (!pane) {
+      pane = new T.ShaderMaterial({
+        vertexShader: this.glass.vertexShader,
+        fragmentShader: this.glass.fragmentShader,
+        uniforms: {
+          ...this.glass.uniforms,
+          opacity: { value: opacity },
+          tint: { value: new T.Color().setStyle(color, T.LinearSRGBColorSpace) },
+        },
+        transparent: true,
+        depthWrite: false,
+      })
+      this.panels.set(key, pane)
+    }
+    return pane
+  }
 
   constructor(
     private models: Models,
@@ -143,7 +179,12 @@ export class Instances {
     const box = new T.Box3()
     const register = (name: string, instance: Instance) => {
       const model = this.models.get(name)!
-      if (instance.cell || instance.part.loose || board.runtime?.rotors[instance.part.id])
+      if (
+        (instance.binding && standBinding(instance.binding.channel)) ||
+        instance.cell ||
+        instance.part.loose ||
+        board.runtime?.rotors[instance.part.id]
+      )
         this.mobile.add(instance)
       for (const g of [model.solid, model.glass]) {
         if (!g) continue
@@ -151,7 +192,14 @@ export class Instances {
         // Glass overrides only the opaque shell. Keep the original translucent
         // artwork and the separate metal cell in an opened holder intact.
         const clear = instance.part.material === 'glass' && !instance.cell
-        const material = g === model.glass ? this.glass : clear ? this.clear : this.solid
+        const material =
+          g === model.glass
+            ? name.startsWith('panel_insert_')
+              ? this.panel(instance.part)
+              : this.glass
+            : clear
+              ? this.clear
+              : this.solid
         const key = batchKey(g, material)
         if (!pending.has(key)) {
           const casts = g === model.solid || panes.has(instance.part.model)
@@ -164,13 +212,13 @@ export class Instances {
     for (const part of board.parts) {
       if (!this.models.has(part.model)) continue
       const root = poseOf(board, part)
-      const frame = appearance(part, readings[part.id])
+      const frame = frameOf(board, part, readings)
       if (frame) this.frames.set(part, frame)
       const body = new Instance(part, root)
       const pieces = [body]
       this.pieces.set(part.id, pieces)
       if (sensors.has(part.model)) this.detectors.push(body)
-      register(part.ejected ? '$openHolder' : (frame ?? part.model), body)
+      register(frame ?? part.model, body)
       if (part.ejected) {
         const pose = looseCell(board, part, entities)
         const cell = new Instance(part, pose.clone(), undefined, 0, true)
@@ -178,12 +226,19 @@ export class Instances {
         register('battery_cell', cell)
       }
       for (const binding of this.models.get(part.model)!.movables) {
+        const insert = binding.channel === 'standInsert'
+        if (insert && part.empty) continue
         const value = channelValue(board, part, binding, this.values.get(part.id) ?? 0, readings, 0)
         values.set(part.id, value)
         const item = new Instance(part, root, binding, value)
         pieces.push(item)
         this.animated.push(item)
-        register(binding.part, item)
+        if (standBinding(binding.channel)) bindStand(item.pose, root, binding, part, board)
+        const stand = standSpec(part.model)
+        register(
+          insert && stand?.tube ? 'tube_insert_' + stand.width + '_' + (part.power ?? 2) : binding.part,
+          item,
+        )
       }
     }
     this.values = values
@@ -194,6 +249,12 @@ export class Instances {
         this.groups.delete(key)
       }
     }
+    const used = new Set(Array.from(pending.values(), (g) => g.material))
+    for (const [key, m] of this.panels)
+      if (!used.has(m)) {
+        m.dispose()
+        this.panels.delete(key)
+      }
     this.pickable = []
     for (const [key, { geometry, material, casts, instances }] of pending) {
       const size = instances.length
@@ -238,9 +299,9 @@ export class Instances {
     let rebuild = resized || board.parts !== this.parts
     // Readings usually change far more often than artwork. Rebatch only on
     // crossing a lit threshold or the next position of a moving meter strip.
-    if (!rebuild && readingsChanged) {
+    if (!rebuild && (readingsChanged || snapshotChanged)) {
       for (const [part, frame] of this.frames) {
-        if (appearance(part, readings[part.id]) !== frame) {
+        if (frameOf(board, part, readings) !== frame) {
           rebuild = true
           break
         }
@@ -293,6 +354,16 @@ export class Instances {
     this.lastBoard = board
     for (const item of this.animated) {
       const binding = item.binding!
+      if (standBinding(binding.channel)) {
+        if (!rebuild && (snapshotChanged || changed.has(item))) {
+          const pose = bindStand(new T.Matrix4(), item.root, binding, item.part, board)
+          if (!pose.equals(item.pose)) {
+            item.pose.copy(pose)
+            changed.add(item)
+          }
+        }
+        continue
+      }
       const step = !running && binding.channel === 'spin' ? 0 : dt
       const value = channelValue(board, item.part, binding, item.value, readings, step)
       if (value === item.value && !changed.has(item)) continue
@@ -357,6 +428,8 @@ export class Instances {
 
   dispose() {
     for (const { mesh } of this.groups.values()) mesh.dispose()
+    for (const m of this.panels.values()) m.dispose()
+    this.panels.clear()
     this.selected.dispose()
     this.posts?.dispose()
     this.scene.clear()

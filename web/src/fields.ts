@@ -1,19 +1,23 @@
 import { Matrix4, Vector3 } from 'three'
 import { massProp } from './geometry/colliders'
 import { inertia, inertiaScale, motorResistance } from './mechanics'
+import { elevation } from './partState'
 import type { Board, Part, Readings, V3, Wrench } from './types'
-import { cellPose, massOf, poseOf } from './worldModel'
+import { builtIn, cellPose, massOf, poseOf } from './worldModel'
 
 interface Source {
   id: string
   at: V3
   direction: V3
   strength: number
+  radius?: number
+  arm?: Vector3
 }
 
 const origin: V3 = [0, 0, 0]
 const vec = (a: V3) => new Vector3(...a)
-const centerOf = (pose: Matrix4, model: string) => vec(massProp(model).center).applyMatrix4(pose)
+const centerOf = (pose: Matrix4, model: string, empty?: boolean) =>
+  vec(massProp(model, empty).center).applyMatrix4(pose)
 const axisOf = (pose: Matrix4, axis: Part['axis'] = 'y') =>
   new Vector3().setFromMatrixColumn(pose, axis === 'x' ? 0 : axis === 'y' ? 1 : 2).normalize()
 
@@ -44,9 +48,11 @@ function stream(sources: Source[], at: V3, board: Board, submerged: boolean, exc
     const [x, y, z] = jet.direction
     const depth = dx * x + dy * y + dz * z
     const radial2 = Math.max(0, dx * dx + dy * dy + dz * dz - depth * depth)
-    const radius = 17.5 + Math.max(0, depth) * 0.2
+    const aperture = jet.radius ?? 17.5
+    const radius = aperture + Math.max(0, depth) * 0.2
     if (radial2 > 6 * radius ** 2) continue
-    const speed = jet.strength * (17.5 / radius) * Math.exp(-radial2 / radius ** 2 + Math.min(0, depth) / 10)
+    const speed =
+      jet.strength * (aperture / radius) * Math.exp(-radial2 / radius ** 2 + Math.min(0, depth) / 10)
     vx += x * speed
     vy += y * speed
     vz += z * speed
@@ -62,6 +68,54 @@ export function fanSpeed(board: Board, p: Part, readings: Readings) {
   return Math.max(-120, Math.min(120, current * 90 * 2 * Math.PI))
 }
 
+export function coilTurns(p: Part) {
+  if (p.coil !== undefined) return p.coil
+  switch (p.model) {
+    case 'electromagnet':
+      return 300
+    case 'relay':
+    case 'solenoid':
+      return 100
+    case 'inductor':
+      return 25
+    default:
+      return 0
+  }
+}
+
+// Locate the winding in the selected drawing. The head pitches about -X,
+// so its positive pole faces local +Z at zero elevation.
+function dipole(board: Board, p: Part, strength: number): Source {
+  const pose = cellPose(board, p) ?? poseOf(board, p)
+  const center = centerOf(pose, p.ejected ? 'battery_cell' : p.model, p.empty)
+  const at = center.clone()
+  const direction = new Vector3(1, 0, 0)
+  switch (p.model) {
+    case 'electromagnet': {
+      at.set(0, 12.5, 0).applyMatrix4(pose)
+      const angle = (elevation(p) * Math.PI) / 180
+      direction.set(0, Math.sin(angle), Math.cos(angle))
+      break
+    }
+    case 'relay':
+    case 'solenoid':
+      if (p.model === 'relay') at.set(-3, 9, -3).applyMatrix4(pose)
+      else at.set(0, 8.5, 0).applyMatrix4(pose)
+      direction.set(0, 1, 0)
+      break
+    case 'inductor':
+      at.set(0, 10, 0).applyMatrix4(pose)
+      break
+  }
+  return {
+    id: p.id,
+    at: at.toArray(),
+    direction: direction.transformDirection(pose).multiplyScalar(Math.sign(strength)).toArray(),
+    strength: Math.abs(strength),
+    arm: at.sub(center),
+  }
+}
+
 // The overlay and the force solver must use the same transformed sources.
 // Shaft speed includes inertia, gearing and coasting after a switch opens.
 export function sampleFields(board: Board, readings: Readings) {
@@ -71,16 +125,27 @@ export function sampleFields(board: Board, readings: Readings) {
   for (const p of board.parts) {
     const id = p.id
     const permanent = p.magnetic ?? (p.model === 'magnet' ? 1 : 0)
-    const ampTurns = (p.coil ?? 0) * (readings[id]?.current ?? 0)
+    const current = readings[id]?.current ?? 0
+    const ampTurns = coilTurns(p) * current
     const strength = permanent + Math.max(-5, Math.min(5, ampTurns / 10))
-    if (strength) {
-      const pose = cellPose(board, p) ?? poseOf(board, p)
-      magnets.push({
-        id,
-        at: centerOf(pose, p.ejected ? 'battery_cell' : p.model).toArray(),
-        direction: axisOf(pose, 'x').multiplyScalar(Math.sign(strength)).toArray(),
-        strength: Math.abs(strength),
-      })
+    if (strength) magnets.push(dipole(board, p, strength))
+    if (p.model === 'pump' && waterLevel !== undefined && Math.abs(current) > 1e-8) {
+      // The barrel has a forward port and an upper port. Reversing
+      // polarity swaps them. Only model a jet inside continuous water.
+      const pose = poseOf(board, p)
+      const top = new Vector3(4, 15, 0).applyMatrix4(pose)
+      const front = new Vector3(4, 7.5, 7.5).applyMatrix4(pose)
+      if (Math.max(top.y, front.y) < waterLevel) {
+        const outlet = current > 0 ? top : front
+        fans.push({
+          id,
+          at: outlet.toArray(),
+          direction: axisOf(pose, current > 0 ? 'y' : 'z').toArray(),
+          strength: Math.min(160, Math.abs(current) * 900),
+          radius: 5,
+          arm: outlet.sub(centerOf(pose, p.model)),
+        })
+      }
     }
     const speed = p.model === 'fan' ? fanSpeed(board, p, readings) : 0
     if (speed) {
@@ -144,8 +209,12 @@ function interact(a: Source, b: Source, apply: Apply) {
     .multiplyScalar(3 * v)
     .sub(other)
     .multiplyScalar(k)
-  apply(b.id, force, other.cross(field).multiplyScalar(energy))
-  apply(a.id, force.negate(), m.cross(reverse).multiplyScalar(energy))
+  const torqueB = other.cross(field).multiplyScalar(energy)
+  const torqueA = m.cross(reverse).multiplyScalar(energy)
+  if (b.arm) torqueB.add(b.arm.clone().cross(force))
+  if (a.arm) torqueA.sub(a.arm.clone().cross(force))
+  apply(b.id, force, torqueB)
+  apply(a.id, force.negate(), torqueA)
 }
 
 // In board units. Drag is deliberately scaled for the kit's slow gravity
@@ -165,9 +234,9 @@ function fluidForces(
 ) {
   const state = board.runtime?.bodies[p.id]
   const model = p.ejected ? 'battery_cell' : p.model
-  const props = massProp(model)
+  const props = massProp(model, p.empty)
   const mass = massOf(p.ejected ? { ...p, model, mass: undefined } : p)
-  const center = centerOf(pose, model)
+  const center = centerOf(pose, model, p.empty)
   const velocity = vec(state?.velocity ?? origin)
   const axis = axisOf(pose, p.axis)
   const rotation = axis.clone().multiplyScalar(spin ?? 0)
@@ -275,15 +344,13 @@ export function fields(board: Board, readings: Readings) {
       reeds[id] = (p.control ?? 0) > 0.5 || magnitude >= threshold
     }
     const loose = p.loose || p.ejected
-    const rotor =
-      (shafts.has(id) || (p.joint && p.joint !== 'spring')) &&
-      !['fan', 'motor', 'slowmotor', 'generator'].includes(model)
+    const rotor = (shafts.has(id) || (p.joint && p.joint !== 'spring')) && !builtIn(p)
     const passive = p.ejected || p.material === 'steel' || (model === 'battery_cell' && !p.material)
     const target = samples.magnets.length && passive && !dipoles.has(id)
     if (!loose && !rotor && !target && model !== 'fan') continue
     const pose = p.ejected ? cellPose(board, p)! : poseOf(board, p)
     if (target) {
-      const at = centerOf(pose, p.ejected ? 'battery_cell' : model).toArray()
+      const at = centerOf(pose, p.ejected ? 'battery_cell' : model, p.empty).toArray()
       steel.push({ id, at, direction: origin, strength: 0 })
     }
     if (model === 'fan') loads[id] = fanForces(board, p, pose, samples, fanSpeed(board, p, readings), apply)
@@ -292,6 +359,13 @@ export function fields(board: Board, readings: Readings) {
       const spin = rotor ? (board.runtime?.rotors[id]?.speed ?? 0) : undefined
       fluidForces(board, p, pose, samples, spin, apply)
     }
+  }
+
+  // Water momentum through the pump's 3 × 3 bore reacts on its casing.
+  for (const jet of samples.fans) {
+    if (!jet.arm) continue
+    const thrust = vec(jet.direction).multiplyScalar(-water * 9 * jet.strength ** 2)
+    apply(jet.id, thrust, jet.arm.cross(thrust))
   }
 
   // Fixed magnets can pull movable steel and vice versa. Two anchored
@@ -312,7 +386,7 @@ export function fields(board: Board, readings: Readings) {
     const w = forces[p.id]
     if (!w || !moving.has(p.id) || p.loose || p.ejected) continue
     const pose = poseOf(board, p)
-    const arm = centerOf(pose, p.model).sub(new Vector3().setFromMatrixPosition(pose))
+    const arm = centerOf(pose, p.model, p.empty).sub(new Vector3().setFromMatrixPosition(pose))
     const torque = arm.cross(vec(w.force)).add(vec(w.torque))
     loads[p.id] = torque.dot(axisOf(pose, p.axis)) * inertiaScale
   }

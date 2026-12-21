@@ -4,6 +4,7 @@ import { Volume } from './volume'
 import * as T from 'three'
 import type { Board, Part, Readings } from '../types'
 import { defaults, defaultSun, pixelRatio, type Graphics } from '../viewSettings'
+import { Fibres } from './fibre'
 import { Instances } from './instances'
 import { Lights } from './lights'
 import { Optics } from './optics'
@@ -112,6 +113,7 @@ export async function createRenderer(
   plate.depthWrite = true
   const volume = new Volume(finish.depth, occlusion.texture)
   const instances = new Instances(models, solid, glass, plate, clear)
+  const fibres = new Fibres(instances.scene, models, glass)
   const optics = new Optics(instances.scene, models.get('$light')!.solid!)
   const fields = new FieldOverlay(instances.scene, models.get('$light')!.solid!)
   const previews = new Previews(gl, models, atlas, octant)
@@ -154,6 +156,7 @@ export async function createRenderer(
         board.rows !== lastBoard.rows ||
         (uniforms.shadows.value && shadowDirty)
       if (edited || board !== lastBoard || readings !== lastReadings) {
+        fibres.update(board)
         lights.update(board, readings)
         optics.update(board, readings)
         fields.update(board, readings)
@@ -206,6 +209,7 @@ export async function createRenderer(
     dispose() {
       canvas.removeEventListener('webglcontextrestored', restored)
       fields.dispose()
+      fibres.dispose()
       optics.dispose()
       volume.dispose()
       occlusion.dispose()

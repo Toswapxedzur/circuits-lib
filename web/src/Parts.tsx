@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeftToLine,
   ArrowRightToLine,
@@ -11,7 +11,8 @@ import {
   Search,
   Trash2,
 } from 'lucide-react'
-import { families, physical, schematic } from './kit'
+import { families, fibreEnds, physical, schematic } from './kit'
+import { standSpec } from './stands'
 import {
   collectionModels,
   connected,
@@ -43,8 +44,21 @@ function Thumbnail({
   flat?: boolean
 }) {
   const [url, setUrl] = useState('')
+  const image = useRef<HTMLImageElement>(null)
   useEffect(() => {
-    if (!flat && model && model !== 'junction') setUrl(renderer?.thumbnail(model, vertical) ?? '')
+    if (!renderer || !image.current || flat) return
+    if (vertical) {
+      setUrl(renderer.thumbnail(model, true))
+      return
+    }
+    // Each uncached card needs a WebGL readback. Only render visible rows.
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return
+      observer.disconnect()
+      setUrl(renderer.thumbnail(model))
+    })
+    observer.observe(image.current)
+    return () => observer.disconnect()
   }, [model, renderer, vertical, flat])
   if (!model) return <MousePointer2 fill="currentColor" />
   if (model === 'junction') return <CircleDot />
@@ -60,7 +74,7 @@ function Thumbnail({
         <SymbolView p={partAt('preview', model, [0, 0])} highlighted={false} running={false} zoom={2.5} />
       </svg>
     )
-  return url ? <img draggable="false" src={url} alt="" /> : <span>{label(model).slice(0, 2)}</span>
+  return <img ref={image} draggable="false" src={url || undefined} alt="" />
 }
 interface DeckProps {
   deck: string[]
@@ -74,7 +88,9 @@ export function Fan({ deck, index, choose, renderer }: DeckProps) {
   const span = (m: string) =>
     m === ''
       ? 0.46
-      : [
+      : standSpec(m) ||
+          [
+            'collimator',
             'solar_panel',
             'motor',
             'fan',
@@ -116,6 +132,18 @@ export function Fan({ deck, index, choose, renderer }: DeckProps) {
               'radio',
               'holder',
               'cover',
+              'relay',
+              'transformer',
+              'signal',
+              'selector',
+              'bridge',
+              'fork',
+              'motion',
+              'range',
+              'servo_b',
+              'servo_f',
+              'scope',
+              'counter',
             ].includes(m)
           ? 0.64
           : 0.42
@@ -136,7 +164,7 @@ export function Fan({ deck, index, choose, renderer }: DeckProps) {
         return (
           <Button
             key={m}
-            label={label(m)}
+            label={drawerLabel(m)}
             className={'card' + (index === i ? ' held' : '')}
             aria-pressed={index === i}
             onClick={() => choose(i)}
@@ -161,13 +189,35 @@ interface DrawerProps extends DeckProps {
   flat: boolean
   update: (deck: string[], i: number) => void
 }
-function matches(model: string, query: string) {
+const snapGroups = { ...families, 'Clear fibre': fibreEnds.join(' ') }
+// Keep the schematic motor in Power. All other motion parts are 3D-only.
+const flatGroups = { ...families, Power: families.Power + ' motor', Motion: '' }
+const fibreSearch = [
+  'fibre',
+  'clearfibre',
+  'opticalfibre',
+  'fibreoptic',
+  'fibrecable',
+  'cable',
+  'adapter',
+  'adapters',
+]
+function drawerLabel(model: string) {
+  if (model === 'fiber') return 'Fixed fibre'
+  if (model === 'adapters') return 'Fixed adapters'
+  return label(model)
+}
+function matches(model: string, query: string, flat: boolean) {
+  if (!query) return true
   const normalize = (s: string) =>
     s
       .toLowerCase()
       .replace(/[µμ]/g, 'u')
-      .replace(/[ _#·]/g, '')
-  return normalize(label(model) + ' ' + model).includes(normalize(query))
+      .replace(/[ _#·-]/g, '')
+      .replaceAll('fiber', 'fibre')
+  const term = normalize(query)
+  if (!flat && fibreEnds.includes(model) && fibreSearch.includes(term)) return true
+  return [model, label(model), drawerLabel(model)].some((s) => normalize(s).includes(term))
 }
 type Tab = 'Catalog' | 'Collections' | 'Modules'
 export function Drawer(props: DrawerProps) {
@@ -175,13 +225,14 @@ export function Drawer(props: DrawerProps) {
   const [tab, open] = useState<Tab>('Catalog')
   const [query, search] = useState('')
   const [family, filter] = useState('')
-  const group = families[family as keyof typeof families]
+  const groups = flat ? flatGroups : snapGroups
+  const group = groups[family as keyof typeof groups]
   const available = group
     ? collectionModels(flat ? '2d' : '3d', group.split(' '))
     : flat
       ? ['junction', ...schematic]
       : physical
-  const parts = available.filter((m) => matches(m, query))
+  const parts = available.filter((m) => matches(m, query, flat))
   const [focus, point] = useState(0)
   const id = parts[focus]
   function take(dir: number, model = id) {
@@ -264,7 +315,7 @@ export function Drawer(props: DrawerProps) {
               }}
             >
               <option value="">All parts</option>
-              {Object.entries(families)
+              {Object.entries(groups)
                 .filter(([, list]) => !flat || list.split(' ').some((m) => schematic.includes(m)))
                 .map(([name]) => (
                   <option key={name}>{name}</option>
@@ -276,7 +327,7 @@ export function Drawer(props: DrawerProps) {
               <button
                 key={m}
                 id={'item-' + i}
-                aria-label={label(m)}
+                aria-label={drawerLabel(m)}
                 aria-pressed={i === focus}
                 onFocus={() => point(i)}
                 onClick={() => point(i)}
@@ -284,11 +335,17 @@ export function Drawer(props: DrawerProps) {
               >
                 <Thumbnail renderer={renderer} model={m} flat={flat} />
                 {deck.includes(m) && <Check className="in-hand" aria-label="In hand" />}
-                <span>{label(m)}</span>
+                <span>{drawerLabel(m)}</span>
               </button>
             ))}
             {!parts.length && <p>No matches</p>}
           </div>
+          {!flat && (family || query) && parts.some((m) => fibreEnds.includes(m)) && (
+            <small className="fibre-help">
+              To fit clear fibre, place a light and a receiver. Choose <strong>Fibre to</strong> in the
+              light’s inspector.
+            </small>
+          )}
           <div className="row insert">
             <Button label="Add left ([)" disabled={!id} onClick={() => take(-1)}>
               <ArrowLeftToLine />
@@ -342,7 +399,7 @@ function ShelfView({
     const choices = modules
       ? board.parts.map((p) => ({ id: p.id, model: p.model, pos: location(p, flat) }))
       : (flat ? ['junction', ...schematic] : physical).map((model) => ({ id: model, model, pos: '' }))
-    return choices.filter(({ model }) => matches(model, query))
+    return choices.filter(({ model }) => matches(model, query, flat))
   }, [board.parts, modules, creating, flat, query])
   const kind = modules ? 'module' : 'collection'
   function refresh() {
@@ -471,7 +528,7 @@ function ShelfView({
               }}
             >
               <Thumbnail renderer={renderer} model={model} flat={flat} />
-              <span>{label(model)}</span>
+              <span>{drawerLabel(model)}</span>
               <small>{pos}</small>
               {ids.has(id) && <Check />}
             </button>
@@ -495,7 +552,7 @@ function ShelfView({
           const preview =
             parts
               .slice(0, 8)
-              .map((part) => label(typeof part === 'string' ? part : part.model))
+              .map((part) => drawerLabel(typeof part === 'string' ? part : part.model))
               .join(', ') + (parts.length > 8 ? '…' : '')
           return (
             <div key={item.id} className="part-saved">

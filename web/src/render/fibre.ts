@@ -1,0 +1,154 @@
+import * as T from 'three'
+import { fibreRoute } from '../fibre'
+import type { Board } from '../types'
+import type { Models } from './models'
+
+// The front and back vertices of a baked link follow two different joints.
+// Both neighbours read the very same pose at a bend, down to the last bit.
+const linkVertex = `
+attribute mat4 endRing;
+varying vec2 faceUV;
+varying vec3 worldPosition;
+varying vec3 worldNormal;
+varying vec4 detector;
+uniform float octant;
+void main() {
+  vec4 corner = vec4(position.xy, 0., 1.);
+  vec4 a = instanceMatrix * corner;
+  vec4 b = endRing * corner;
+  mat4 ring = position.z == 0. ? instanceMatrix : endRing;
+  worldPosition = position.z == 0. ? a.xyz : b.xyz;
+  vec3 edge = mat3(ring) * vec3(-normal.y, normal.x, 0.);
+  worldNormal = normalize(cross(b.xyz-a.xyz, edge));
+  faceUV = vec2(uv.x,(octant+uv.y)*.25);
+  detector = vec4(0.);
+  gl_Position = projectionMatrix * viewMatrix * vec4(worldPosition,1.);
+}
+`
+
+// links.py sections: widen only along the bend, preserving the square jacket
+// measured normal to either span. Keep the side continuous over upright clips.
+function sections(points: T.Vector3[]) {
+  const tangents = points.slice(1).map((p, i) => p.clone().sub(points[i]).normalize())
+  let previous: T.Vector3 | undefined
+  return points.map((point, i) => {
+    const a = tangents[Math.max(0, i - 1)]
+    const b = tangents[Math.min(i, tangents.length - 1)]
+    const mid = a.clone().add(b).normalize()
+    const side = new T.Vector3(mid.z, 0, -mid.x)
+    if (Math.abs(mid.y) > 0.99) {
+      side.copy(previous ?? new T.Vector3(1, 0, 0)).projectOnPlane(mid)
+    }
+    side.normalize()
+    const up = mid.clone().cross(side)
+    if (previous) {
+      // A square has four equivalent orientations. Avoid a quarter-turn jump
+      // when the horizontal projection changes direction near the vertical.
+      if (Math.abs(up.dot(previous)) > Math.abs(side.dot(previous))) {
+        side.copy(up)
+        up.crossVectors(mid, side)
+      }
+      if (side.dot(previous) < 0) {
+        side.negate()
+        up.negate()
+      }
+    }
+    previous = side.clone()
+    const bend = b.clone().sub(a).normalize()
+    const widen = (v: T.Vector3) => v.addScaledVector(bend, bend.dot(v) * (1 / mid.dot(a) - 1))
+    return new T.Matrix4().makeBasis(widen(side), widen(up), mid).setPosition(point)
+  })
+}
+
+const plug = new T.Matrix4().makeRotationY(Math.PI).setPosition(0, 0, 12)
+
+export class Fibres {
+  private parts?: Board['parts']
+  private runtime?: Board['runtime']
+  private sources: Board['parts'] = []
+  private batches = new Map<string, T.InstancedMesh>()
+  private jacket: T.ShaderMaterial
+
+  constructor(
+    private scene: T.Scene,
+    private models: Models,
+    private glass: T.ShaderMaterial,
+  ) {
+    this.jacket = new T.ShaderMaterial({
+      vertexShader: linkVertex,
+      fragmentShader: glass.fragmentShader,
+      uniforms: glass.uniforms,
+      transparent: true,
+      depthWrite: false,
+    })
+  }
+
+  private remove(mesh: T.InstancedMesh) {
+    this.scene.remove(mesh)
+    if (mesh.material === this.jacket) mesh.geometry.dispose()
+    mesh.dispose()
+  }
+
+  update(board: Board) {
+    if (this.parts !== board.parts) this.sources = board.parts.filter((p) => p.fibre)
+    else if (!this.sources.length || this.runtime === board.runtime) return
+    this.parts = board.parts
+    this.runtime = board.runtime
+    const groups = new Map<string, { starts: T.Matrix4[]; ends: T.Matrix4[] }>()
+    const add = (id: string, start: T.Matrix4, end?: T.Matrix4) => {
+      if (!groups.has(id)) groups.set(id, { starts: [], ends: [] })
+      const batch = groups.get(id)!
+      batch.starts.push(start)
+      if (end) batch.ends.push(end)
+    }
+    for (const part of this.sources) {
+      const route = fibreRoute(board, part)
+      if (route?.status !== 'connected') continue
+      for (const end of route.ends) {
+        if (end.adapter) add(end.adapter, end.pose)
+        add('$fibrePlug', end.pose.clone().multiply(plug))
+      }
+      const rings = sections(route.points)
+      for (let i = 1; i < rings.length; i++) add('$fibreLink' + route.width, rings[i - 1], rings[i])
+    }
+    for (const [id, mesh] of this.batches) {
+      const group = groups.get(id)
+      if (!group || group.starts.length > mesh.instanceMatrix.count) {
+        this.remove(mesh)
+        this.batches.delete(id)
+      }
+    }
+    for (const [id, { starts, ends }] of groups) {
+      let mesh = this.batches.get(id)
+      if (!mesh) {
+        const size = T.MathUtils.ceilPowerOfTwo(starts.length)
+        let geometry = this.models.get(id)!.glass!
+        if (ends.length) {
+          geometry = geometry.clone()
+          const attribute = new T.InstancedBufferAttribute(new Float32Array(size * 16), 16)
+          geometry.setAttribute('endRing', attribute.setUsage(T.DynamicDrawUsage))
+        }
+        mesh = new T.InstancedMesh(geometry, ends.length ? this.jacket : this.glass, size)
+        mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+        mesh.renderOrder = 2
+        this.scene.add(mesh)
+        this.batches.set(id, mesh)
+      }
+      mesh.count = starts.length
+      for (const [i, start] of starts.entries()) mesh.setMatrixAt(i, start)
+      mesh.instanceMatrix.needsUpdate = true
+      mesh.boundingSphere = null
+      if (ends.length) {
+        const attr = mesh.geometry.getAttribute('endRing')
+        for (const [i, end] of ends.entries()) end.toArray(attr.array, i * 16)
+        attr.needsUpdate = true
+      }
+    }
+  }
+
+  dispose() {
+    for (const mesh of this.batches.values()) this.remove(mesh)
+    this.batches.clear()
+    this.jacket.dispose()
+  }
+}

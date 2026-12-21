@@ -69,13 +69,21 @@ const models = new Map(Object.entries(art))
 motion(models)
 const shapes = {}
 const used = new Set(included)
+for (const id of models.keys()) if (/^\$(on_|red_|amber_|green_)/.test(id)) used.add(id)
 for (const id of included) for (const m of models.get(id).movables ?? []) used.add(m.part)
 for (const id of used) {
   const model = models.get(id)
-  const boxes = model.elements.filter((e) => !e.aperture).map(box)
+  const boxes = model.elements.filter((e) => !e.aperture && !e.visualOnly).map(box)
   const panes = model.elements
     .filter((e) => e.aperture)
-    .map(({ from, to }) => [from[0], from[1], 0, to[0], to[1], 0])
+    .map(({ from, to }) => [
+      from[0],
+      from[1],
+      id === 'collimator' ? from[2] : 0,
+      to[0],
+      to[1],
+      id === 'collimator' ? to[2] : 0,
+    ])
   const movable = model.movables ?? []
   const quads = model.quads?.map((q) => q.corners.map((point) => point.map(Math.fround)))
   shapes[id] = {

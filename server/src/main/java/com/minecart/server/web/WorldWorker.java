@@ -44,9 +44,15 @@ final class WorldWorker implements AutoCloseable {
 
     Plan compute(String room, JsonObject board, JsonObject runtime, JsonObject previous,
                  Map<String, WebCircuit.Reading> readings, boolean physics) {
+        return compute(room, board, runtime, previous, readings, physics, false);
+    }
+
+    Plan compute(String room, JsonObject board, JsonObject runtime, JsonObject previous,
+                 Map<String, WebCircuit.Reading> readings, boolean physics, boolean sample) {
         JsonObject request = new JsonObject();
         request.addProperty("room", room);
         request.add("board", board);
+        if (sample) request.addProperty("sample", true);
         if (runtime != null) request.add("runtime", runtime);
         if (previous != null) request.add("previous", previous);
         if (readings != null) request.add("readings", JSON.toJsonTree(readings));

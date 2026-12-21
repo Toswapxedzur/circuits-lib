@@ -1,4 +1,5 @@
 import { Matrix4, Quaternion, Vector3 } from 'three'
+import { isFibreSource, isFibreTarget } from './fibre'
 import { limits } from './dynamics'
 import { initialBody, massProp } from './geometry/colliders'
 import type { Board, BodyState, Part, PhysicalState } from './types'
@@ -15,12 +16,15 @@ const surface = (p: Part) => materials[p.material ?? (p.model === 'battery_cell'
 export function massOf(p: Part) {
   return (
     p.mass ??
-    (p.model === 'battery_cell' ? 1.2 : Math.min(50, Math.max(0.05, massProp(p.model).mass * surface(p)[0])))
+    (p.model === 'battery_cell'
+      ? 1.2
+      : Math.min(50, Math.max(0.05, massProp(p.model, p.empty).mass * surface(p)[0])))
   )
 }
 export const frictionOf = (p: Part) => p.friction ?? surface(p)[1]
 export const restitutionOf = (p: Part) => p.restitution ?? surface(p)[2]
-const builtIn = (p: Part) => ['motor', 'slowmotor', 'fan', 'generator'].includes(p.model)
+export const builtIn = (p: Part) =>
+  ['motor', 'slowmotor', 'fan', 'generator', 'servo_b', 'servo_f', 'winch'].includes(p.model)
 const one = new Vector3(1, 1, 1)
 export function bodyMatrix(body: BodyState) {
   return new Matrix4().compose(
@@ -62,6 +66,11 @@ export function reconcile(board: Board, runtime?: PhysicalState, previous?: Boar
     const q = old?.get(p.id)
     const same =
       !old || (q && p.model === q.model && p.x === q.x && p.y === q.y && p.z === q.z && p.turn === q.turn)
+    if (
+      runtime?.instruments?.[p.id] &&
+      (!old || (q?.model === p.model && q.pan === p.pan && q.tilt === p.tilt))
+    )
+      (next.instruments ??= {})[p.id] = runtime.instruments[p.id]
     if (p.loose || p.ejected) {
       const keep = !old || (p.ejected ? q?.ejected : same && q?.loose)
       next.bodies[p.id] = (keep && runtime?.bodies[p.id]) || initialBody(board, p)
@@ -104,9 +113,15 @@ export function validateDynamics(board: Board) {
     check(snap && bounded(board.waterLevel, limits.waterLevel), 'water level')
   if (board.showFields !== undefined) check(snap && typeof board.showFields === 'boolean', 'overlay')
   const byId = new Map(board.parts.map((p) => [p.id, p]))
+  const occupied = new Set<string>()
   const linked = new Set<string>()
   for (const p of board.parts) {
     for (const k of [
+      'pan',
+      'tilt',
+      'opacity',
+      'reflectivity',
+      'power',
       'tripCurrent',
       'mass',
       'friction',
@@ -125,8 +140,31 @@ export function validateDynamics(board: Board) {
       if (p[k] !== undefined) check(snap && bounded(p[k], limits[k]), k)
     for (const k of Object.keys(choices) as (keyof typeof choices)[])
       if (p[k] !== undefined) check(snap && choices[k].includes(p[k]!), k)
-    for (const k of ['loose', 'motor'] as const)
+    for (const k of ['loose', 'motor', 'empty', 'reset'] as const)
       if (p[k] !== undefined) check(snap && typeof p[k] === 'boolean', k)
+    if (p.power !== undefined) check(Number.isInteger(p.power), 'lens power')
+    if (p.color !== undefined)
+      check(snap && typeof p.color === 'string' && /^#[0-9a-f]{6}$/i.test(p.color), 'color')
+    if (p.fibre !== undefined) {
+      check(snap && record(p.fibre) && Object.keys(p.fibre).length === 3 && isFibreSource(p.model), 'fibre')
+      const { target, width, links } = p.fibre
+      check(
+        isFibreTarget(byId.get(target)?.model ?? '') &&
+          target !== p.id &&
+          !occupied.has(p.id) &&
+          !occupied.has(target),
+        'fibre socket. Include both ends of the link',
+      )
+      check(
+        Number.isInteger(width) &&
+          bounded(width, [1, 4]) &&
+          Number.isInteger(links) &&
+          bounded(links, [3, 128]),
+        'fibre dimensions',
+      )
+      occupied.add(target)
+      occupied.add(p.id)
+    }
     if (p.impulse !== undefined) check(snap && vector(p.impulse, limits.impulse), 'impulse')
     check(!(p.loose && p.ejected), 'release')
     if (p.driver !== undefined)
@@ -149,13 +187,25 @@ export function validateRuntime(board: Board, runtime?: PhysicalState) {
   check(
     board.mode === '3d' &&
       record(runtime) &&
-      Object.keys(runtime).length === (runtime.tripped === undefined ? 3 : 4) &&
+      Object.keys(runtime).length ===
+        3 + Number(runtime.tripped !== undefined) + Number(runtime.instruments !== undefined) &&
       record(runtime.bodies) &&
       record(runtime.rotors) &&
       record(runtime.reeds),
     'state',
   )
   const parts = new Map(board.parts.map((p) => [p.id, p]))
+  if (runtime.instruments !== undefined) {
+    check(record(runtime.instruments), 'instruments')
+    for (const [id, values] of Object.entries(runtime.instruments)) {
+      check(parts.has(id) && record(values) && Object.keys(values).length <= 32, 'instrument')
+      for (const [name, n] of Object.entries(values))
+        check(
+          /^[a-zA-Z0-9_-]{1,64}$/.test(name) && !(name in Object.prototype) && bounded(n, [-1e12, 1e12]),
+          'instrument value',
+        )
+    }
+  }
   if (runtime.tripped !== undefined) {
     check(record(runtime.tripped), 'trip state')
     for (const [id, value] of Object.entries(runtime.tripped))

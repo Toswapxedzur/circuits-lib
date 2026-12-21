@@ -7,6 +7,8 @@ import com.minecart.registry.AllElementInfos;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -65,6 +67,114 @@ class WorldValidationTest {
 
     private WebCircuit worker() {
         return WebCircuit.computed(board, request.getAsJsonArray("devices"), Map.of(), 10);
+    }
+
+    @Test void everyExpansionModelProducesAValidNativePlanBeforeAndAfterMotion() throws Exception {
+        var all = JsonParser.parseString("""
+                {"title":"Catalog","mode":"3d","cols":72,"rows":72,"parts":[]}
+                """).getAsJsonObject();
+        var parts = all.getAsJsonArray("parts");
+        try (var reader = new InputStreamReader(WebCircuit.class.getResourceAsStream("metadata.json"),
+                StandardCharsets.UTF_8)) {
+            for (var item : JsonParser.parseReader(reader).getAsJsonArray()) {
+                var spec = item.getAsJsonObject();
+                if (!spec.get("electrical").getAsString().equals("EXPANSION")) continue;
+                int i = parts.size();
+                String name = spec.get("model").getAsString();
+                parts.add(JsonParser.parseString("""
+                        {"id":"%s","model":"%s","x":%d,"y":0,"z":%d,"turn":%d}
+                        """.formatted(name, name, 48 + 96 * (i % 8), 48 + 96 * (i / 8), i % 4)));
+            }
+        }
+        try (WorldWorker node = new WorldWorker()) {
+            var plan = node.compute("all", all, null, null, null, false);
+            var readings = WebCircuit.computed(all, plan.devices(), Map.of(), 100).step(Map.of(), null);
+            assertTrue(readings.keySet().containsAll(java.util.Set.of("signal~amber", "scope~b", "tube_24~tilt")));
+            var moved = node.compute("all", all, plan.runtime(), null, readings, false);
+            WebCircuit.validateRuntime(moved.runtime(), all, 100);
+            WebCircuit.computed(all, moved.devices(), Map.of(), 100).step(Map.of(), readings);
+        }
+    }
+
+    @Test void onlyWorkerCanSelectExpansionBranchesAndDriveSensorLinks() {
+        part(3).addProperty("model", "signal");
+        device(3).add("xz", JsonParser.parseString("[0,30,24,30,0,18,24,18]"));
+        peer();
+        device(3).addProperty("kind", "DIODE");
+        device(3).add("params", JsonParser.parseString("[220,1000000]"));
+        device(3).add("xz", JsonParser.parseString("[0,30,24,30]"));
+        worker();
+        assertThrows(IllegalArgumentException.class, this::peer);
+        var branch = device(3).deepCopy();
+        request.getAsJsonArray("devices").add(branch);
+        for (String id : new String[]{"r", "r~", "r~a~b", "r~bad name", "m~other", "missing~other"}) {
+            branch.addProperty("id", id);
+            assertThrows(IllegalArgumentException.class, this::worker, id);
+        }
+        branch.addProperty("id", "r~green");
+        branch.add("xz", JsonParser.parseString("[24,18,0,30]"));
+        device(5).getAsJsonObject("optical").getAsJsonArray("links").get(0).getAsJsonObject()
+                .addProperty("id", "r~green");
+        assertTrue(worker().step(Map.of(), null).containsKey("r~green"));
+        assertThrows(IllegalArgumentException.class, this::peer);
+        branch.add("xz", JsonParser.parseString("[24,18,0,31]"));
+        assertThrows(IllegalArgumentException.class, this::worker);
+        branch.add("xz", JsonParser.parseString("[24,18,0,30]"));
+        branch.add("params", JsonParser.parseString("[-1,1]"));
+        assertThrows(IllegalArgumentException.class, this::worker);
+    }
+
+    @Test void opticalControlsRequireBoundedValuesAndDistinctCompatibleFibreEnds() {
+        part(1).addProperty("model", "tube_24");
+        part(1).addProperty("pan", -90);
+        part(1).addProperty("tilt", 60);
+        part(1).addProperty("power", -3);
+        part(1).addProperty("color", "#01afBC");
+        part(1).addProperty("reflectivity", 0);
+        part(1).addProperty("opacity", 1);
+        part(1).addProperty("empty", false);
+        part(1).addProperty("reset", true);
+        JsonObject fibre = JsonParser.parseString("""
+                {"target":"gear","width":4,"links":128}
+                """).getAsJsonObject();
+        part(6).add("fibre", fibre);
+        WebCircuit.validateBoard(board, 10);
+        Map.of("pan", "91", "tilt", "-61", "color", "\"#abc\"", "reflectivity", "-1", "opacity", "1.1",
+                "power", "1.5", "reset", "1", "empty", "1").forEach((key, value) -> {
+            var original = part(1).get(key);
+            part(1).add(key, JsonParser.parseString(value));
+            assertThrows(IllegalArgumentException.class, () -> WebCircuit.validateBoard(board, 10), key);
+            part(1).add(key, original);
+        });
+        Map.of("width", "0", "links", "3.5", "target", "\"m\"", "extra", "1").forEach((key, value) -> {
+            var copy = fibre.deepCopy();
+            copy.add(key, JsonParser.parseString(value));
+            part(6).add("fibre", copy);
+            assertThrows(IllegalArgumentException.class, () -> WebCircuit.validateBoard(board, 10), key);
+        });
+        part(6).add("fibre", fibre);
+        part(5).addProperty("model", "led");
+        part(5).add("fibre", fibre.deepCopy());
+        assertThrows(IllegalArgumentException.class, () -> WebCircuit.validateBoard(board, 10));
+    }
+
+    @Test void instrumentCheckpointsHaveBoundedFieldsAndKnownOwners() {
+        var instruments = new JsonObject();
+        runtime.add("instruments", instruments);
+        var state = new JsonObject();
+        instruments.add("gear", state);
+        for (int i = 0; i < 32; i++) state.addProperty("s" + i, i);
+        WebCircuit.validateRuntime(runtime, board, 10);
+        state.addProperty("overflow", 0);
+        assertThrows(IllegalArgumentException.class, () -> WebCircuit.validateRuntime(runtime, board, 10));
+        state.remove("overflow");
+        for (String value : new String[]{"1e999", "-1e13", "false", "\"5\"", "{}", "[]"}) {
+            state.add("s0", JsonParser.parseString(value));
+            assertThrows(IllegalArgumentException.class, () -> WebCircuit.validateRuntime(runtime, board, 10));
+        }
+        state.addProperty("s0", -1e12);
+        instruments.add("missing", state);
+        assertThrows(IllegalArgumentException.class, () -> WebCircuit.validateRuntime(runtime, board, 10));
     }
 
     @Test void onlyWorkerCanSupplyMotionAndReedFeedback() {

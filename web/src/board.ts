@@ -1,3 +1,5 @@
+import { standSpec } from './stands'
+import { expanded } from './expansion'
 import metadata from './geometry/metadata.json'
 import ratings from './geometry/ratings.json'
 import { motorResistance, motorEmf } from './mechanics'
@@ -19,6 +21,7 @@ const roles: Record<string, [Kind, ...number[]]> = {
   SOLAR: ['SOLAR', 1],
   TRANSISTOR: ['TRANSISTOR'],
   NONE: ['NONE'],
+  EXPANSION: ['NONE'],
 }
 
 const defaults: Record<string, number[]> = ratings
@@ -44,6 +47,23 @@ function rotate(x: number, z: number, turn: number): [number, number] {
     default:
       return [x, z]
   }
+}
+
+// A catalogue footprint can expand into multiple readings in a worker.
+export const measurable = new Set(catalog.filter((c) => isMetered(c.model, c.kind)).map((c) => c.model))
+function isMetered(model: string, kind: Kind) {
+  if (specs.get(model)?.electrical === 'EXPANSION')
+    return !['knife', 'limit', 'rocker', 'selector', 'compass', 'collimator'].includes(model)
+  return kind !== 'NONE' && kind !== 'CONDUCTOR'
+}
+
+// Multi-terminal instruments expose the same auxiliary branches to the
+// oscilloscope, the CSV recorder and the solver.
+export function measurementChannels(board: Board, p: Part) {
+  if (!measurable.has(p.model)) return []
+  const branches = isExpansion(p.model) ? expanded(board, p, terminals(p)) : undefined
+  if (!branches) return [p.id]
+  return branches.filter((b) => b.kind !== 'NONE' && b.kind !== 'CONDUCTOR').map((b) => b.id)
 }
 
 // Terminal index order throughout, including BJT collector, emitter, base.
@@ -76,11 +96,17 @@ export function isHolder(model: string) {
 }
 
 export function momentary(model: string) {
-  return model === 'press' || model === 'touch' || model === 'vibration'
+  return model === 'limit' || model === 'press' || model === 'touch' || model === 'vibration'
 }
 
 export function toggled(model: string) {
-  return model === 'switch' || model === 'reed' || model === 'tilt' || model === 'ir'
+  return (
+    ['knife', 'rocker', 'selector', 'motion', 'fork', 'wet'].includes(model) ||
+    model === 'switch' ||
+    model === 'reed' ||
+    model === 'tilt' ||
+    model === 'ir'
+  )
 }
 
 function bounds(p: Part, field: 'visual' | 'collision'): number[] {
@@ -113,6 +139,17 @@ function overlap(a: number[], b: number[]) {
 // The handle and blades sweep beyond their mounting plates. Reserve a
 // cylinder at the moving height, leaving low wires and nearby studs free.
 function sweep(p: Part) {
+  // The selected tubes may pitch and pan together. Their labels and rims
+  // overhang the mounting plate, up to a 26 px radius on the 24 px size.
+  const stand = standSpec(p.model)
+  if (stand) {
+    const bounds = specs.get(p.model)!.visual
+    return { x: p.x, z: p.z, low: p.y + 10, high: p.y + bounds[4], radius: bounds[5] }
+  }
+  if (p.model === 'gate' || p.model === 'electromagnet') {
+    const gate = p.model === 'gate'
+    return { x: p.x, z: p.z, low: p.y + 10, high: p.y + (gate ? 33 : 21), radius: gate ? 14 : 8 }
+  }
   if (p.model === 'generator') {
     const [x, z] = rotate(4, -4.5, p.turn)
     return { x: p.x + x, z: p.z + z, low: p.y + 22, high: p.y + 33, radius: Math.hypot(20.5, 2.5) }
@@ -138,7 +175,7 @@ function obstacle(board: Board, p: Part): string | undefined {
   if (!specs.has(p.model) || p.pins || !Number.isInteger(p.turn) || ![p.x, p.y, p.z].every(Number.isFinite))
     return 'Invalid physical part'
   const loose = !specs.get(p.model)!.pins.length
-  if (loose && p.y !== 0) return 'Place loose accessories on the board'
+  if (loose && p.model !== 'collimator' && p.y !== 0) return 'Place loose accessories on the board'
   const others = board.parts
     .filter((q) => q.id !== p.id)
     .map((q) => ({ box: bounds(q, 'collision'), supports: !q.loose && specs.get(q.model)!.pins.length > 0 }))
@@ -176,7 +213,7 @@ function obstacle(board: Board, p: Part): string | undefined {
   const box = bounds(p, 'collision')
   if (others.some((q) => overlap(box, q.box))) return 'This space is occupied'
   if (board.parts.some((q) => p.id !== q.id && (blockedBy(p, q) || blockedBy(q, p))))
-    return 'Leave room for the crank or fan to turn'
+    return 'Leave room for the moving parts to turn'
 }
 
 export function validPlacement(board: Board, p: Part): boolean {
@@ -244,7 +281,7 @@ export function snap(
   part.z = az - local[pin + 1]
   // Only a stud at the targeted socket raises the part. Never auto-climb
   // when another part obstructs the free end.
-  for (const q of specs.get(model)!.pins.length ? board.parts : []) {
+  for (const q of specs.get(model)!.pins.length || model === 'collimator' ? board.parts : []) {
     if (q.loose || q.id === ignoreId) continue
     const pins = contacts(q, true)
     for (let i = 0; i < pins.length; i += 2) {
@@ -257,11 +294,23 @@ export function snap(
   return { part, valid: !reason, reason }
 }
 
-export function devices(board: Board): Device[] {
-  return board.parts.map((p) => {
+export const isExpansion = (model: string) => specs.get(model)?.electrical === 'EXPANSION'
+// The socket sends a static footprint for validation. Only the solver workers
+// compile internal branches and the optical links that reference those IDs.
+export const clientDevices = (board: Board) => devices(board, true)
+export function devices(board: Board, client = false): Device[] {
+  const simplify = client && board.parts.some((p) => isExpansion(p.model))
+  return board.parts.flatMap((p): Device | Device[] => {
     if (p.loose) return { id: p.id, xz: [], kind: 'NONE', params: [] }
     const xz = contacts(p, true)
     if (board.runtime?.tripped?.[p.id]) return { id: p.id, xz, kind: 'NONE', params: [] }
+    if (isExpansion(p.model)) {
+      if (!client) {
+        const branches = expanded(board, p, xz)
+        if (branches) return branches
+      }
+      return { id: p.id, xz, kind: 'NONE', params: [] }
+    }
     const winding = motorResistance(board, p)
     if (winding !== undefined)
       return { id: p.id, xz, kind: 'BATTERY', params: [motorEmf(board, p)!, winding] }
@@ -287,9 +336,13 @@ export function devices(board: Board): Device[] {
       if (p.model === 'photo') params[0] = 100 + 99900 * (1 - base)
       else if (p.model === 'photodiode') params[0] = base * 0.01
       else if (light) params[0] = base
-      const sensor = light?.receiver(p, base)
+      const sensor = simplify ? undefined : light?.receiver(p, base)
       if (sensor) device.optical = sensor
-      else if (light && (p.model === 'photo' || p.model === 'photodiode' || p.model === 'solar_panel'))
+      else if (
+        !simplify &&
+        light &&
+        (p.model === 'photo' || p.model === 'photodiode' || p.model === 'solar_panel')
+      )
         device.optical = { kind: p.model, base, links: [] }
     }
     return device

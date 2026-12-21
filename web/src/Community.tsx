@@ -18,7 +18,7 @@ import {
   X,
 } from 'lucide-react'
 import { api } from './api'
-import { catalog, released } from './board'
+import { measurable, released } from './board'
 import { Button, label } from './ui'
 import { Thumbnail } from './Thumbnail'
 import { world, validate, exported } from './worlds'
@@ -347,9 +347,6 @@ function StepFields({
   board: Board
 }) {
   const parts = useMemo(() => {
-    const measurable = new Set(
-      catalog.filter((c) => c.kind !== 'NONE' && c.kind !== 'CONDUCTOR').map((c) => c.model),
-    )
     return board.parts.filter((p) => measurable.has(p.model))
   }, [board])
   return (

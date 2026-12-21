@@ -1,6 +1,6 @@
 import * as T from 'three'
 import type { Board, Part, Readings } from '../types'
-import { brightness, emission, paths, powered, type Light } from '../lightPaths'
+import { brightness, emission, lightSourceId, paths, powered, type Light } from '../lightPaths'
 
 export const shadowSlots = 8
 export const nearPlane = { package: 4, surface: 0.05 }
@@ -18,12 +18,12 @@ export function activeSources(board: Board, readings: Readings) {
   let entry = cache.get(board)
   if (!entry) {
     const emitters = board.parts.filter(
-      (p) => !p.loose && !board.runtime?.tripped?.[p.id] && brightness(p) > 0 && emission(p),
+      (p) => !p.loose && !board.runtime?.tripped?.[p.id] && brightness(p) > 0 && emission(p, board),
     )
     entry = { emitters, active: [] }
     cache.set(board, entry)
   }
-  const lit = entry.emitters.filter((p) => powered(readings[p.id]))
+  const lit = entry.emitters.filter((p) => powered(readings[lightSourceId(board, p)]))
   if (lit.length !== entry.active.length || lit.some((p, i) => entry.active[i][0].part !== p)) {
     entry.active = lit.map((p) => paths(board).lights(p))
   }
