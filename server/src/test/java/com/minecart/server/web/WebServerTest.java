@@ -87,6 +87,91 @@ class WebServerTest {
                 """.formatted(id, shared);
     }
 
+    private static final String OPTICAL = """
+            {"type":"open","shared":true,"running":false,"charges":{},
+             "board":{"title":"Light","cols":24,"rows":20,"mode":"3d","parts":[
+              {"id":"b","model":"battery","x":12,"y":0,"z":6,"turn":0,"params":[5,0]},
+              {"id":"c","model":"capacitor_small","x":12,"y":5,"z":0,"turn":0,"params":[1,1]},
+              {"id":"p","model":"photo","x":12,"y":10,"z":0,"turn":0,"control":0},
+              {"id":"d","model":"photodiode","x":12,"y":0,"z":24,"turn":0,"control":0},
+              {"id":"r","model":"resistor","x":12,"y":5,"z":24,"turn":0,"params":[10]},
+              {"id":"s","model":"solar_panel","x":12,"y":0,"z":30,"turn":0},
+              {"id":"load","model":"resistor","x":12,"y":5,"z":48,"turn":0,"params":[10]},
+              {"id":"lamp","model":"lamp","x":12,"y":15,"z":0,"turn":2},
+              {"id":"led","model":"led","x":12,"y":20,"z":0,"turn":0}]},
+             "devices":[{"id":"b","kind":"BATTERY","xz":[0,0,24,0],"params":[5,0]},
+              {"id":"c","kind":"CAPACITOR","xz":[0,0,24,0],"params":[1,1]},
+              {"id":"p","kind":"RESISTOR","xz":[0,0,24,0],"params":[100000],
+               "optical":{"kind":"photo","base":0,"links":[{"id":"lamp","weight":0.7},{"id":"led","weight":0.4}]}},
+              {"id":"d","kind":"SOLAR","xz":[0,24,24,24],"params":[0],
+               "optical":{"kind":"photodiode","base":0,"links":[{"id":"lamp","weight":0.5}]}},
+              {"id":"r","kind":"RESISTOR","xz":[0,24,24,24],"params":[10]},
+              {"id":"s","kind":"SOLAR","xz":[0,48,24,48],"params":[0.25],
+               "optical":{"kind":"solar_panel","base":0.25,"links":[{"id":"lamp","weight":0.5}]}},
+              {"id":"load","kind":"RESISTOR","xz":[0,48,24,48],"params":[10]},
+              {"id":"lamp","kind":"RESISTOR","xz":[24,0,0,0],"params":[50]},
+              {"id":"led","kind":"DIODE","xz":[0,0,24,0],"params":[220,1000000]}]}
+            """;
+
+    @Test void opticalFeedbackCorrectsOneTickAndSurvivesRoomReloadAndReset() throws Exception {
+        String id;
+        JsonObject first;
+        try (Peer peer = new Peer()) {
+            peer.send(OPTICAL);
+            id = peer.expect("state").get("room").getAsString();
+            peer.send("{\"type\":\"step\",\"revision\":0}");
+            assertEquals(1, peer.expect("state").get("tick").getAsInt());
+            first = peer.expect("frame").getAsJsonObject("readings");
+            assertEquals(-.1, first.getAsJsonObject("lamp").get("current").getAsDouble(), 1e-6);
+            assertFalse(first.getAsJsonObject("lamp").has("light"));
+            assertEquals(1, first.getAsJsonObject("p").get("light").getAsDouble());
+            assertEquals(.05, first.getAsJsonObject("p").get("current").getAsDouble(), 1e-6);
+            assertEquals(.5, first.getAsJsonObject("d").get("light").getAsDouble());
+            assertEquals(.0005 / 1.011, first.getAsJsonObject("r").get("current").getAsDouble(), 1e-6);
+            assertEquals(.75, first.getAsJsonObject("s").get("light").getAsDouble());
+            assertEquals(.075 / 1.011, first.getAsJsonObject("load").get("current").getAsDouble(), 1e-6);
+            assertEquals(5 * (1 - Math.exp(-.05)), first.getAsJsonObject("c").get("charge").getAsDouble(), 1e-4);
+        }
+        server.close();
+        start();
+        try (Peer peer = new Peer()) {
+            peer.send(join(id, true));
+            peer.expect("state");
+            assertEquals(first, peer.expect("frame").getAsJsonObject("readings"));
+            peer.send("{\"type\":\"step\",\"revision\":1}");
+            peer.expect("state");
+            JsonObject next = peer.expect("frame").getAsJsonObject("readings");
+            assertEquals(5 * (1 - Math.exp(-.1)), next.getAsJsonObject("c").get("charge").getAsDouble(), 1e-4);
+            peer.send(OPTICAL.replace("\"type\":\"open\"", "\"type\":\"edit\",\"revision\":2")
+                    .replace("[5,0]", "[0,0]"));
+            assertEquals(0, peer.expect("state").get("tick").getAsInt());
+            peer.send("{\"type\":\"step\",\"revision\":3}");
+            peer.expect("state");
+            JsonObject off = peer.expect("frame").getAsJsonObject("readings");
+            assertEquals(0, off.getAsJsonObject("p").get("light").getAsDouble());
+            assertEquals(0, off.getAsJsonObject("d").get("light").getAsDouble());
+            assertEquals(.25, off.getAsJsonObject("s").get("light").getAsDouble());
+            assertEquals(0, off.getAsJsonObject("c").get("charge").getAsDouble(), 1e-6);
+        }
+    }
+
+    @Test void rejectsInvalidOpticalLinksAndMismatchedSensors() throws Exception {
+        try (Peer peer = new Peer()) {
+            for (String bad : new String[]{
+                    OPTICAL.replace("\"kind\":\"photo\"", "\"kind\":\"photodiode\""),
+                    OPTICAL.replace("\"base\":0.25", "\"base\":0.2"),
+                    OPTICAL.replace("\"weight\":0.4", "\"weight\":1.1"),
+                    OPTICAL.replace("\"led\",\"weight\"", "\"r\",\"weight\""),
+                    OPTICAL.replace("\"led\",\"weight\"", "\"lamp\",\"weight\""),
+                    OPTICAL.replace("\"led\",\"weight\"", "\"missing\",\"weight\"")}) {
+                peer.send(bad);
+                peer.expect("error");
+            }
+            peer.send(OPTICAL);
+            peer.expect("state");
+        }
+    }
+
     @Test void sharedStepConflictEditRejoinAndRestart() throws Exception {
         String id;
         double charge;

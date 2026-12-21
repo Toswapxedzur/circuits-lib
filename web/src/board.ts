@@ -1,5 +1,6 @@
 import metadata from './geometry/metadata.json'
 import ratings from './geometry/ratings.json'
+import { paths } from './lightPaths'
 import type { Board, Device, Kind, Part } from './types'
 
 // SnapModelBridge.Electrical. Both transistor models drive the desktop BJT.
@@ -233,6 +234,7 @@ export function snap(
   const old = board.parts.find((p) => p.id === ignoreId)
   const id = ignoreId ?? crypto.getRandomValues(new Uint32Array(3)).join('-')
   const part: Part = { ...old, id, model, x: 0, y: 0, z: 0, turn: mod(Math.round(turn), 4) }
+  if (!old && (model === 'photo' || model === 'photodiode')) part.control = 0
   const local = anchorPoints(part)
   const pin = mod(terminal, local.length / 2) * 2
   const ax = Math.round(x / pitch) * pitch,
@@ -310,8 +312,16 @@ export function devices(board: Board): Device[] {
     if (p.model === 'generator' || p.model === 'mic') params[0] *= control
     if (p.model === 'photo') params[0] = 100 + 99900 * (1 - (p.control ?? 1))
     if (p.model === 'photodiode') params[0] = (p.control ?? 1) * 0.01
-    else if (kind === 'SOLAR' && board.mode === '3d') params[0] = irradiance(board, p)
-    return { id: p.id, xz, kind, params }
+    else if (kind === 'SOLAR' && board.mode === '3d') params[0] = irradiance(board, p) * (p.control ?? 1)
+    const device: Device = { id: p.id, xz, kind, params }
+    if (board.mode === '3d' && (kind === 'SOLAR' || p.model === 'photo')) {
+      const base = p.model === 'solar_panel' ? params[0] : (p.control ?? 1)
+      if (base < 1) {
+        const sensor = paths(board).receiver(p, base)
+        if (sensor) device.optical = sensor
+      }
+    }
+    return device
   })
 }
 

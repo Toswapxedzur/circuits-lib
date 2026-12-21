@@ -12,11 +12,17 @@ export interface Device {
   xz: number[]
   kind: Kind
   params: number[]
+  optical?: {
+    kind: 'photo' | 'photodiode' | 'solar_panel'
+    base: number
+    links: { id: string; weight: number }[]
+  }
 }
 export interface Reading {
   current: number
   voltage: number
   charge?: number
+  light?: number
 }
 export type Readings = Record<string, Reading>
 export interface Part {
@@ -29,6 +35,8 @@ export interface Part {
   // World units, 12 per post, +Y up. turn = right handed positive quarter turns around Y.
   // control: 0..1 for adjustable parts and switch; params overrides the default physical params.
   control?: number
+  // Full spotlight cone angle in degrees.
+  beamWidth?: number
   params?: number[]
   locked?: boolean
   rigid?: boolean

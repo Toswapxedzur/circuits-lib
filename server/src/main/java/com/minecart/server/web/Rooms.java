@@ -241,7 +241,7 @@ final class Rooms {
         Snapshot s = room.snapshot;
         try {
             long started = System.nanoTime();
-            Map<String, Reading> readings = room.circuit.step();
+            Map<String, Reading> readings = room.circuit.step(s.charges, s.readings);
             double ms = (System.nanoTime() - started) / 1e6;
             Snapshot updated = new Snapshot(s.shared, s.revision + (single ? 1 : 0), s.tick + 1, s.running,
                     s.board, s.devices, room.circuit.charges(), readings, ms);

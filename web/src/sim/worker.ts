@@ -1,10 +1,12 @@
 import { createSolver } from './spice'
 import type { Device, Charges } from '../types'
+import type { LightLevels } from '../worlds'
 
+type Step = { devices?: Device[]; charges: Charges; lights?: LightLevels; version: number }
 const ready = createSolver()
 let lastVersion = -1
 // Main thread sends at most one request at a time, even during rapid edits.
-self.onmessage = async ({ data }: { data: { devices?: Device[]; charges: Charges; version: number } }) => {
+self.onmessage = async ({ data }: { data: Step }) => {
   try {
     const engine = await ready
     const start = performance.now()
@@ -13,7 +15,7 @@ self.onmessage = async ({ data }: { data: { devices?: Device[]; charges: Charges
       engine.configure(data.devices)
       lastVersion = data.version
     }
-    const readings = await engine.solve(data.charges)
+    const readings = await engine.solve(data.charges, data.lights)
     self.postMessage({ readings, ms: performance.now() - start, version: lastVersion, info: engine.info })
   } catch (e) {
     self.postMessage({ error: e instanceof Error ? e.message : 'Solver failed', version: data.version })

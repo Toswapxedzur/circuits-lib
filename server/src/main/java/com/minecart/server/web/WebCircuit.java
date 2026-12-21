@@ -6,6 +6,9 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.reflect.TypeToken;
 import com.minecart.elements.edge.Capacitor;
+import com.minecart.elements.edge.Resistor;
+import com.minecart.elements.edge.SolarCell;
+import com.minecart.foundation.Circuit;
 import com.minecart.logic.CircuitEdge;
 import com.minecart.logic.PhysicalCircuitBuilder;
 import com.minecart.logic.PhysicalCircuitBuilder.Kind;
@@ -13,6 +16,7 @@ import com.minecart.logic.ServerCircuit;
 import com.minecart.logic.ServerLevel;
 import com.minecart.logic.ServerWorld;
 import com.minecart.spice.NgSpice;
+import com.minecart.spice.SpiceSolver;
 
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -20,7 +24,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -29,7 +35,7 @@ import java.util.regex.Pattern;
 final class WebCircuit {
     private static final Pattern ID = Pattern.compile("[a-zA-Z0-9_-]{1,64}");
     private static final Set<String> PART_KEYS = Set.of("id", "model", "x", "y", "z", "turn",
-            "control", "rigid", "locked", "oriented", "pivot", "angle", "ejected", "pins", "params");
+            "control", "beamWidth", "rigid", "locked", "oriented", "pivot", "angle", "ejected", "pins", "params");
     private static final Set<String> BOARD_KEYS = Set.of("title", "cols", "rows", "mode", "parts", "sun");
     private static final Set<String> RESERVED_IDS = Set.of("__proto__", "constructor", "toString", "valueOf",
             "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toLocaleString", "__defineGetter__",
@@ -64,6 +70,7 @@ final class WebCircuit {
     private final ServerLevel level = new ServerLevel();
     private final ServerWorld world = level.createWorld();
     private final Map<String, CircuitEdge> edges = new LinkedHashMap<>();
+    private final Map<String, Sensor> sensors = new LinkedHashMap<>();
     final JsonObject board;
     final JsonArray devices;
 
@@ -82,15 +89,23 @@ final class WebCircuit {
         JsonArray parts = board.getAsJsonArray("parts");
         require(parts.size() <= maxParts && devices.size() == parts.size());
         Map<String, JsonObject> byId = new HashMap<>();
+        Set<String> emitters = new HashSet<>();
         for (JsonElement item : parts) {
             JsonObject part = item.getAsJsonObject();
             String id = string(part, "id");
             require(PART_KEYS.containsAll(part.keySet()) && ID.matcher(id).matches()
                     && !RESERVED_IDS.contains(id));
             require(byId.put(id, part) == null);
+            Model model = CATALOG.get(string(part, "model"));
+            require(model != null);
+            if (model.electrical.equals("LED") || model.electrical.equals("LAMP")) emitters.add(id);
             for (String key : new String[]{"x", "y", "z"}) number(part.get(key), -COORD_LIMIT, COORD_LIMIT);
             integer(part, "turn", 0, 3);
             if (part.has("control")) number(part.get("control"), 0, 1);
+            if (part.has("beamWidth")) {
+                require(model.model.equals("spotlight"));
+                number(part.get("beamWidth"), 16, 64);
+            }
             if (part.has("rigid")) bool(part, "rigid");
             if (mode.equals("3d")) require(!part.has("oriented") && !part.has("pivot") && !part.has("angle"));
             boolean locked = part.has("locked") && bool(part, "locked");
@@ -108,11 +123,15 @@ final class WebCircuit {
             JsonObject device = item.getAsJsonObject();
             String id = string(device, "id");
             JsonObject part = byId.remove(id);
-            require(part != null && device.size() == 4);
+            require(part != null && device.size() == (device.has("optical") ? 5 : 4));
             Kind kind = Kind.valueOf(string(device, "kind"));
             double[] coords = numbers(device, "xz", 64, COORD_LIMIT);
             double[] params = numbers(device, "params", 2, 1e12);
             validateDevice(part, mode.equals("2d"), kind, coords, params);
+            if (device.has("optical")) {
+                require(mode.equals("3d"));
+                sensors.put(id, parseSensor(device.getAsJsonObject("optical"), part, params, emitters));
+            }
             float[] xz = new float[coords.length];
             // Quantize as doubles like the browser before narrowing to core floats. A pin
             // just below an odd coordinate could otherwise round up onto a different net.
@@ -134,6 +153,35 @@ final class WebCircuit {
             if (edge instanceof Capacitor cap) cap.setSolvedCharge(charges.getOrDefault(id, 0.0));
             edges.put(id, edge);
         });
+    }
+
+    private record Sensor(String model, double base, Map<String, Double> links) {
+        void apply(CircuitEdge edge, double light) {
+            if (edge instanceof Resistor photo) photo.get().setResistance(100 + 99900 * (1 - light));
+            else ((SolarCell) edge).get().setIrradiance(model.equals("photodiode") ? .01 * light : light);
+        }
+    }
+
+    // The browser samples visibility. Validate each link against the complete board,
+    // including emitters that occur after their sensors in the device list.
+    private static Sensor parseSensor(JsonObject input, JsonObject part, double[] params, Set<String> emitters) {
+        String model = string(input, "kind");
+        require(input.size() == 3 && model.equals(string(part, "model"))
+                && Set.of("photo", "photodiode", "solar_panel").contains(model));
+        double base = number(input.get("base"), 0, 1);
+        double initial = model.equals("solar_panel") ? params[0]
+                : part.has("control") ? part.get("control").getAsDouble() : 1;
+        require(initial == base);
+        JsonArray links = input.getAsJsonArray("links");
+        require(links.size() <= 32);
+        Map<String, Double> weights = new LinkedHashMap<>();
+        for (JsonElement item : links) {
+            JsonObject link = item.getAsJsonObject();
+            String id = string(link, "id");
+            require(link.size() == 2 && emitters.contains(id) && !weights.containsKey(id));
+            weights.put(id, number(link.get("weight"), 0, 1));
+        }
+        return new Sensor(model, base, weights);
     }
 
     /** A peer must not supply one board for rendering and another for simulation. */
@@ -219,16 +267,26 @@ final class WebCircuit {
         return result;
     }
 
-    record Reading(double current, double voltage, Double charge) {}
+    record Reading(double current, double voltage, Double charge, Double light) {}
 
     static final class SolveFailed extends RuntimeException {}
 
-    Map<String, Reading> step() {
+    Map<String, Reading> step(Map<String, Double> charges, Map<String, Reading> previous) {
+        Map<String, Double> lights = new HashMap<>();
+        sensors.forEach((id, sensor) -> {
+            CircuitEdge edge = edges.get(id);
+            if (edge == null) return; // Both terminals shorted onto one net.
+            Reading last = previous == null ? null : previous.get(id);
+            double light = last != null && last.light != null ? last.light : sensor.base;
+            sensor.apply(edge, light);
+            lights.put(id, light);
+        });
         level.tick();
         if (NgSpice.get().isFatal()) throw new SolveFailed();
         for (var circuit : world.getCircuits()) {
             if (circuit instanceof ServerCircuit sc && sc.lastSolveFailed()) throw new SolveFailed();
         }
+        if (!lights.isEmpty()) correctLight(lights, charges);
         Map<String, Reading> readings = new LinkedHashMap<>();
         edges.forEach((id, edge) -> {
             double current = edge.getCurrent().getValue();
@@ -238,9 +296,39 @@ final class WebCircuit {
                     || charge != null && (!Double.isFinite(charge) || Math.abs(charge) > 1e12)) {
                 throw new SolveFailed();
             }
-            readings.put(id, new Reading(current, voltage, charge));
+            readings.put(id, new Reading(current, voltage, charge, lights.get(id)));
         });
         return readings;
+    }
+
+    // Sample all emitters together, then correct changed circuits at most once.
+    // Replay only their electrical solve from the same charge, never a second level tick.
+    private void correctLight(Map<String, Double> lights, Map<String, Double> charges) {
+        Set<Circuit> changed = new LinkedHashSet<>();
+        lights.replaceAll((id, prior) -> {
+            Sensor sensor = sensors.get(id);
+            double light = sensor.base;
+            for (var link : sensor.links.entrySet()) {
+                CircuitEdge source = edges.get(link.getKey());
+                if (source != null && Math.abs(source.getCurrent().getValue()) > 1e-4) light += link.getValue();
+            }
+            light = Math.min(1, light);
+            if (light != prior) {
+                CircuitEdge edge = edges.get(id);
+                sensor.apply(edge, light);
+                changed.add(edge.getCircuit());
+            }
+            return light;
+        });
+        if (changed.isEmpty()) return;
+        edges.forEach((id, edge) -> {
+            if (edge instanceof Capacitor cap && changed.contains(edge.getCircuit()))
+                cap.setSolvedCharge(charges.getOrDefault(id, 0.0));
+        });
+        for (Circuit c : changed) {
+            if (SpiceSolver.solve(c.nodes(), c.edges(), c.components(), world.getTickRate()) != SpiceSolver.Result.OK
+                    || NgSpice.get().isFatal()) throw new SolveFailed();
+        }
     }
 
     static Map<String, Double> parseCharges(JsonObject input, String key, int maxParts) {

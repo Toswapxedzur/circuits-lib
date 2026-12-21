@@ -1,5 +1,5 @@
 import { devices, released } from '../board'
-import { chargesOf, initial, newerCopy, save, uid, validate, world, type Mode, type World } from '../worlds'
+import { feedbackOf, initial, newerCopy, save, uid, validate, world, type Mode, type World } from '../worlds'
 import type { Board, Charges, Frame } from '../types'
 
 type State = World & {
@@ -23,6 +23,7 @@ type Command = {
 const empty = (tick = 0): Frame => ({ tick, readings: {}, ms: 0 })
 const stateOf = (w: World): State => ({
   ...w,
+  lights: w.lights,
   frame: empty(w.tick),
   peers: 1,
   connection: 'loading',
@@ -74,14 +75,14 @@ export class Session {
   persist = () => {
     window.clearTimeout(this.saveTimer)
     this.saveTimer = undefined
-    const { board, running, mode, id, tick, charges, room, saved } = this.s
+    const { board, running, mode, id, tick, charges, lights, room, saved } = this.s
     if (this.sent) {
       this.recover()
       return
     }
     if (this.tentative || (mode !== 'local' && (!room || this.s.connection !== 'connected'))) return
     try {
-      const snapshot = { board, running, mode, id, tick, charges, room, saved }
+      const snapshot = { board, running, mode, id, tick, charges, lights, room, saved }
       if (mode === 'local' && newerCopy(snapshot)) {
         snapshot.id = uid()
         snapshot.board = { ...board, title: board.title.slice(0, 235) + ' (tab copy)' }
@@ -97,11 +98,11 @@ export class Session {
   // A disconnected or superseded edit must not replace the saved room.
   private recover() {
     if (!this.sent || !this.acknowledged || this.acknowledged.board === this.s.board) return
-    const { board, charges, tick } = this.s
+    const { board, charges, lights, tick } = this.s
     const copy = world({ ...board, title: board.title.slice(0, 234) + ' (recovered)' })
     this.recoveryKey ??= copy.id
     try {
-      save({ ...copy, id: this.recoveryKey, running: false, charges, tick }, false)
+      save({ ...copy, id: this.recoveryKey, running: false, charges, lights, tick }, false)
     } catch {
       this.set({ storageError: true })
     }
@@ -151,9 +152,9 @@ export class Session {
     }
   }
   private frame(frame: Frame) {
-    const charges = chargesOf(frame)
-    if (this.acknowledged) this.acknowledged = { ...this.acknowledged, tick: frame.tick, charges }
-    this.set({ frame, tick: frame.tick, charges })
+    const committed = { tick: frame.tick, ...feedbackOf(frame) }
+    if (this.acknowledged) this.acknowledged = { ...this.acknowledged, ...committed }
+    this.set({ frame, ...committed })
     if (frame.tick % 20 === 0 || !this.s.running) this.saveSoon()
   }
   private fail(error: string) {
@@ -181,7 +182,7 @@ export class Session {
         this.due = performance.now() + 50
         const d = this.workerVersion !== this.version ? devices(this.s.board) : undefined
         this.workerVersion = this.version
-        this.worker.postMessage({ version: this.version, devices: d, charges: this.s.charges })
+        this.worker.postMessage({ version: this.version, devices: d, charges: this.s.charges, lights: this.s.lights })
       },
       Math.max(0, this.due - performance.now()),
     )
@@ -215,11 +216,13 @@ export class Session {
     const prior = this.tentative ?? this.s
     this.stop()
     this.clearHistory()
+    const board = released(prior.board)
     const w = {
-      ...world(released(prior.board)),
+      ...world(board),
       mode,
       room,
       charges: prior.charges,
+      lights: board === prior.board ? prior.lights : undefined,
       tick: prior.tick,
       running: prior.running,
     }
@@ -313,6 +316,7 @@ export class Session {
         this.recoveryKey = undefined
         this.tentative = undefined
         const keep = own && this.pending.length > 0
+        const lights = msg.revision === this.s.revision ? this.s.lights : undefined
         this.set({
           connection: 'connected',
           room: msg.room,
@@ -321,6 +325,7 @@ export class Session {
           board: keep ? this.s.board : msg.board,
           running: keep ? this.s.running : msg.running,
           charges: msg.charges,
+          lights,
           tick: msg.tick,
           frame: msg.revision === this.s.revision ? this.s.frame : empty(msg.tick),
         })
@@ -331,6 +336,7 @@ export class Session {
           id: this.s.id,
           tick: msg.tick,
           charges: msg.charges,
+          lights,
           room: msg.room,
           saved: Date.now(),
         }
@@ -378,7 +384,7 @@ export class Session {
       if (this.s.charges[p.id] !== undefined) charges[p.id] = this.s.charges[p.id]
       else if (history?.[p.id] !== undefined) charges[p.id] = restore[p.id] = history[p.id]
     }
-    this.set({ board, charges, error: '', frame: empty(this.s.tick) })
+    this.set({ board, charges, lights: undefined, error: '', frame: empty(this.s.tick) })
     this.send({
       type: 'edit',
       board,
@@ -436,7 +442,7 @@ export class Session {
     if (this.s.connection !== 'connected') return
     this.version++
     this.stepping = false
-    this.set({ tick: 0, frame: empty(), charges: {}, error: '' })
+    this.set({ tick: 0, frame: empty(), charges: {}, lights: undefined, error: '' })
     this.send({ type: 'edit', board: this.s.board, charges: {}, running: this.s.running })
     this.saveSoon()
     this.schedule()

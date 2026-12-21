@@ -1,0 +1,96 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { devices, snap } from '../src/board'
+import { paths } from '../src/lightPaths'
+import { Lights } from '../src/render/lights'
+import { validate } from '../src/worlds'
+import type { Board, Part } from '../src/types'
+
+function part(model: string, x: number, z: number, control = 0): Part {
+  return { id: model, model, x, z, y: 0, turn: 0, control }
+}
+const board = (...parts: Part[]): Board => ({ cols: 20, rows: 20, title: 'Light paths', mode: '3d', parts })
+const link = (target: Part, ...others: Part[]) =>
+  devices(board(target, ...others))[0].optical?.links[0]?.weight ?? 0
+
+test('spotlight width, tilt, blocker and rotation control actual photodiode exposure', () => {
+  const sensor = part('photodiode', 60, 72)
+  const projector = part('spotlight', 48, 24, 25 / 65)
+  assert.ok(link(sensor, projector) > 0.5)
+  assert.equal(link(sensor, { ...projector, beamWidth: 16 }), 0)
+  assert.equal(link(sensor, { ...projector, turn: 1 }), 0)
+  assert.equal(link(sensor, { ...projector, control: 1 }), 0)
+  assert.equal(link(sensor, projector, part('speaker', 48, 48)), 0)
+  assert.ok(link(sensor, projector, part('wire_2', 48, 48)) > 0.5)
+  validate(board(sensor, projector))
+  assert.throws(() => validate(board({ ...sensor, beamWidth: 22 })))
+  assert.throws(() => validate(board({ ...projector, beamWidth: 65 })))
+  assert.equal(snap(board(), 'photo', 36, 72, 0, 0).part.control, 0)
+})
+
+test('a lamp illuminates a shaded solar panel and a photoresistor until a solid object intervenes', () => {
+  const lamp = { ...part('lamp', 48, 24), y: 20 }
+  const blocker = part('speaker', 48, 48)
+  for (const kind of ['solar_panel', 'photo']) {
+    const sensor = part(kind, 48, 84)
+    assert.ok(link(sensor, lamp) > 0)
+    assert.equal(link(sensor, lamp, blocker), 0)
+    assert.equal(link({ ...sensor, control: 1 }, lamp), 0)
+  }
+})
+
+test('laser terminates at the nearest surface, even when the receiver is behind it', () => {
+  const laser = { ...part('laser', 12, 36, 25 / 65), turn: 1 }
+  const sensor = part('photodiode', 96, 36)
+  const stopper = { ...part('speaker', 48, 36), turn: 1 }
+  assert.equal(link(sensor, laser), 1)
+  const b = board(sensor, stopper, laser)
+  assert.equal(paths(b).beam(laser)?.part, stopper)
+  assert.equal(link(sensor, laser, stopper), 0)
+  const down = { ...laser, control: 4 / 65 }
+  const floor = paths(board(down)).beam(down)!
+  assert.ok(floor.surface && !floor.part && Math.abs(floor.point.y) < 1e-5)
+  const up = { ...laser, control: 1 }
+  assert.equal(paths(board(up)).beam(up)?.surface, false)
+})
+
+test('only optical components cast local light, with a directed cone even in crowded scenes', () => {
+  const lamps = Array.from({ length: 20 }, (_, i) => ({ ...part('lamp', 12 * i, 0), id: 'lamp-' + i }))
+  const spot = { ...part('spotlight', 84, 84, 25 / 65), beamWidth: 64, turn: 1 }
+  const b = board(...lamps, spot, part('battery', 48, 48), part('resistor', 12, 36))
+  const lights = new Lights()
+  lights.update(b, Object.fromEntries(b.parts.map((p) => [p.id, { current: 0.02, voltage: 3 }])))
+  assert.equal(lights.count.value, 21)
+  assert.equal(lights.spots.length, 1)
+  assert.equal(lights.spots[0].slot, 1)
+  const data = lights.directions.value.image.data!
+  assert.ok(Math.abs(data[0] - Math.cos((32 * Math.PI) / 180)) < 1e-6)
+  assert.equal(data[3], 1)
+  lights.grid.value.dispose()
+  lights.directions.value.dispose()
+})
+
+test('double-sided artwork and raised board posts interrupt the beam', () => {
+  const laser = part('laser', 36, 0, 26.5 / 65)
+  const tree = part('tree', 36, 24)
+  const diode = part('photodiode', 36, 48)
+  assert.equal(link(diode, laser), 1)
+  const blocked = board(laser, tree, diode)
+  validate(blocked)
+  assert.equal(paths(blocked).beam(laser)?.part, tree)
+  assert.equal(link(diode, laser, tree), 0)
+  const angled = { ...laser, control: (25 - (Math.atan2(10.5, 36) * 180) / Math.PI) / 65 }
+  assert.ok(Math.abs(paths(board(angled)).beam(angled)!.point.y - 1) < 1e-5)
+})
+
+test('button release on disconnect preserves the same optical envelope', () => {
+  const laser = part('laser', 36, 0, 19.6 / 65)
+  const press = part('press', 36, 48)
+  const photo = part('photo', 36, 60)
+  assert.equal(link(photo, laser), 1)
+  for (const control of [0, 1]) {
+    const button = { ...press, control }
+    assert.equal(link(photo, laser, button), 0)
+    assert.equal(paths(board(photo, laser, button)).beam(laser)?.part, button)
+  }
+})

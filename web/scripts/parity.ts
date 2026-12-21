@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { on, once } from 'node:events'
 import { collection } from '../src/kit'
+import { opticsLab } from '../src/opticsLab'
 import { showcase } from '../src/showcase'
 import { demo, devices } from '../src/board'
 import { flatDemo } from '../src/flat/circuit'
@@ -23,7 +24,13 @@ function schematic(title: string, components: Component[]): Board {
   return { title, cols: 20, rows: 20, mode: '2d', parts }
 }
 
+const blocked = opticsLab()
+blocked.title = 'Optics lab blocked'
+blocked.parts.find((p) => p.model === 'spotlight')!.beamWidth = 56
+Object.assign(blocked.parts.find((p) => p.model === 'speaker')!, { x: 24, z: 48 })
 const cases: [Board, number][] = [
+  [opticsLab(), 3],
+  [blocked, 3],
   [demo(), 1],
   [showcase(), 1],
   [collection(), 1],
@@ -76,6 +83,7 @@ try {
     const plan = devices(board)
     wasm.configure(plan)
     const charges: Charges = {}
+    const lights: Record<string, number> = {}
     socket.send(
       JSON.stringify({
         type: revision < 0 ? 'open' : 'edit',
@@ -103,14 +111,15 @@ try {
         )
         await receive('state', ++revision, tick - 1)
       }
-      const local = await wasm.solve(charges)
+      const local = await wasm.solve(charges, lights)
       socket.send(JSON.stringify({ type: 'step', revision }))
       await receive('state', ++revision, tick)
       const remote: Readings = (await receive('frame', revision, tick)).readings
       assert.deepEqual(Object.keys(local).sort(), Object.keys(remote).sort())
       for (const [id, reading] of Object.entries(local)) {
         if (reading.charge !== undefined) charges[id] = reading.charge
-        for (const key of ['current', 'voltage', 'charge'] as const) {
+        if (reading.light !== undefined) lights[id] = reading.light
+        for (const key of ['current', 'voltage', 'charge', 'light'] as const) {
           const a = reading[key],
             b = remote[id][key]
           if (a === undefined && b === undefined) continue

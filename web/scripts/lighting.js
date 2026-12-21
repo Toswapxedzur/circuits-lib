@@ -7,7 +7,7 @@ import { fitShadow } from '../src/render'
 import { loadAssets } from '../src/render/models'
 import { Instances } from '../src/render/instances'
 import { emission, powered, Optics, sourcePose } from '../src/render/optics'
-import { vertex, fragment } from '../src/render/shader'
+import { vertex, surface } from '../src/render/shader'
 import { direct } from '../src/render/lights'
 
 const query = new URLSearchParams(location.search)
@@ -70,7 +70,7 @@ function solve(worker, board, version) {
 
 // Keep the editor's shadow filter, atlas sampling and baked directional shading.
 // Split the default shadow floor and remaining sunlight into independent gains.
-const shader = fragment.slice(0, fragment.indexOf('vec3 glow(')) + `
+const shader = surface + `
 uniform vec3 gains;
 uniform float spread;
 uniform vec3 axis[${direct}];
@@ -148,7 +148,7 @@ async function run() {
     })
   }
   const objects = new Instances(models, material(), material(true), material(true, .55))
-  const optics = new Optics(objects.scene, models.get('$light').solid)
+  const optics = new Optics(objects.scene, models.get('$light').solid, false)
   const frame = new T.WebGLRenderTarget(width, height, { type: T.HalfFloatType, samples: 4 })
   const bloom = new UnrealBloomPass(new T.Vector2(width,height), 0, .5, .85)
   const display = new T.Mesh(new T.PlaneGeometry(2,2), new T.ShaderMaterial({

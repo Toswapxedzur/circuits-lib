@@ -1,3 +1,4 @@
+import { localShadow } from './occlusion'
 import { direct, local } from './lights'
 
 // Baked skylight already shades every texel. Apply shadow and point lights in
@@ -29,7 +30,7 @@ void main() {
 }
 `
 
-export const fragment = `
+export const surface = `
 varying vec2 faceUV;
 varying vec3 worldPosition;
 varying vec3 worldNormal;
@@ -59,21 +60,63 @@ float shadowFactor(vec3 n) {
   return .45 + .55*light/9.;
 }
 
-vec3 glow(vec3 n, vec4 source, vec3 color) {
-  vec3 d = source.xyz - worldPosition;
-  float d2 = dot(d,d);
-  float atten = max(0.,1.-d2/(source.w*source.w));
-  return color * (max(dot(n,d),0.) * inversesqrt(max(1e-8,d2)) * atten*atten);
+`
+
+export const fragment =
+  surface +
+  `
+${localShadow}
+uniform vec4 axes[${direct}];
+uniform highp sampler2D directions;
+
+void illuminate(vec3 n, vec4 source, vec3 color, vec4 axis,
+                inout vec3 light, inout vec3 spill, inout vec3 core, inout float nearest) {
+  vec3 d=source.xyz-worldPosition;
+  float d2=dot(d,d);
+  float r2=source.w*source.w;
+  if (d2>=r2) return;
+  nearest=min(nearest,d2);
+  float dist=sqrt(d2);
+  vec3 dir=d/max(.001,dist);
+  float ndl=dot(n,dir);
+  float diffuse=max(0.,ndl);
+  float kind=dot(axis.xyz,axis.xyz);
+  bool spot=kind>.65;
+  float cone=1.;
+  if (spot) {
+    float outer=sqrt(kind);
+    float inner=cos(acos(clamp(outer,0.,1.))*4./7.);
+    cone=smoothstep(outer,inner,dot(-dir,axis.xyz/outer));
+  }
+  if (kind>.1 && !spot) cone=.76+.24*smoothstep(-1.,.5,-dir.y);
+  core+=(color+.12)*(.70*(1.-smoothstep(3.,14.,d2)));
+  if (cone<=0. || source.w<=6.) return;
+  float visible=shadows?transmission(-d+n*.22,axis.w):1.;
+  if (visible==0.) return;
+  float edge=1.-d2/r2;
+  vec3 incoming=color*cone*visible;
+  if (spot) {
+    light+=incoming*(.34+2.25*diffuse)*edge*edge;
+    return;
+  }
+  float base=diffuse*edge*edge/(1.+d2/210.);
+  light+=incoming*base*mix(.24,1.,smoothstep(20.,180.,d2));
+  float range=7.+max(0.,dist-7.)*.5;
+  float soft=mix(diffuse,.5+.5*ndl,.5*smoothstep(49.,400.,d2));
+  float wide=soft*edge*edge/(1.+range*range/210.);
+  spill+=incoming*max(0.,wide-base)*(opacity<1.?2.2:1.);
 }
 
 void main() {
   vec4 texel = texture2D(atlas,faceUV);
   vec3 n = normalize(worldNormal);
-  vec3 light = vec3(shadows ? shadowFactor(n) : 1.);
+  vec3 light = vec3(.55*(shadows ? shadowFactor(n) : 1.));
+  vec3 core=vec3(0.), spill=vec3(0.);
+  float nearest=1.e6;
   if (lightCount<=${direct}) {
     for (int i=0; i<${direct}; i++) {
       if (i>=lightCount) break;
-      light += glow(n,posRange[i],lightColor[i]);
+      illuminate(n,posRange[i],lightColor[i],axes[i],light,spill,core,nearest);
     }
   } else {
     ivec2 dims = textureSize(grid,0)/ivec2(${local * 2},1);
@@ -82,10 +125,17 @@ void main() {
     for (int i=0; i<${local}; i++) {
       vec4 source = texelFetch(grid,addr,0);
       if (source.w==0.) break;
-      light += glow(n,source,texelFetch(grid,addr+ivec2(1,0),0).rgb);
+      vec4 data=texelFetch(grid,addr+ivec2(1,0),0);
+      int idx=int(data.w);
+      vec4 axis=texelFetch(directions,ivec2(idx%256,idx/256),0);
+      illuminate(n,source,data.rgb,axis,light,spill,core,nearest);
       addr.x+=2;
     }
   }
-  gl_FragColor = vec4(texel.rgb*light,texel.a*opacity);
+  vec3 surface=texel.rgb*(light+spill*smoothstep(49.,169.,nearest));
+  float peak=max(surface.r,max(surface.g,surface.b));
+  if (peak>.78) surface*=(.78+.2*(1.-exp(-5.*(peak-.78))))/peak;
+  vec3 c=surface+core;
+  gl_FragColor=vec4(min(c,.8)+.2*(1.-exp(-max(c-.8,vec3(0.))*5.)),texel.a*opacity);
 }
 `

@@ -3,6 +3,7 @@ import { Box, FileDown, FileUp, Plus, Trash2, Workflow, Copy, Check } from 'luci
 import { Button, Panel } from './ui'
 import { collection } from './kit'
 import { showcase } from './showcase'
+import { opticsLab } from './opticsLab'
 import { demo } from './board'
 import { flatDemo } from './flat'
 import { list, load, forget, world, imported, exported, validate } from './worlds'
@@ -143,6 +144,7 @@ export function Library({
             session.open({
               ...world({ ...b, title: (b.title + ' copy').slice(0, 256) }),
               charges: s.charges,
+              lights: s.lights,
               tick: s.tick,
               running: s.running,
             })
@@ -195,6 +197,10 @@ export function Library({
         </>
       )}
       <h3>Examples</h3>
+      <button className="entry" onClick={() => open(opticsLab())}>
+        <Box />
+        Optics lab
+      </button>
       <button className="entry" onClick={() => open(showcase())}>
         <Box />
         {showcaseTitle}

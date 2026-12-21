@@ -1,37 +1,8 @@
 import * as T from 'three'
 import type { Board, Readings } from '../types'
-import { emission, powered, sourcePose } from './optics'
+import { cone, emission, lightRange, powered, sourcePose } from '../lightPaths'
 
-const heat = [1, 0.55, 0.2]
-const glow = new Map<string, number[]>([['solar_panel', [0.72, 0.88, 1]]])
-for (const name of [
-  'motor',
-  'slowmotor',
-  'fan',
-  'generator',
-  'battery_3v',
-  'resistor_1k',
-  'resistor_5k1',
-  'resistor_10k',
-  'resistor_100k',
-  'varres_tee',
-  'capacitor_small_10',
-  'capacitor_medium_100',
-  'capacitor_big_470',
-  'resistor',
-  'varres_bar',
-  'varres_clock',
-  'diode',
-  'battery',
-  'battery_cell',
-  'transistor_npn',
-  'transistor_pnp',
-  'capacitor_small',
-  'capacitor_medium',
-  'capacitor_big',
-])
-  glow.set(name, heat)
-
+export const shadowSlots = 4
 export const direct = 16
 export const local = 32
 const stride = local * 8
@@ -40,6 +11,11 @@ const stride = local * 8
 // scenes the CPU bins lights by their range, so distant LEDs do not compete for
 // a global budget. Each XZ cell's contiguous list contains pairs of RGBA texels.
 export class Lights {
+  readonly axes = { value: new Float32Array(direct * 4) }
+  readonly directions = { value: new T.DataTexture(new Float32Array(4), 1, 1, T.RGBAFormat, T.FloatType) }
+  readonly casters: T.Vector3[] = []
+  readonly spots: { pose: T.Matrix4; slot: number; inner: number; outer: number }[] = []
+  private attributes = new Float32Array(direct * 4)
   readonly posRange = { value: new Float32Array(direct * 4) }
   readonly color = { value: new Float32Array(direct * 3) }
   readonly count = { value: 0 }
@@ -55,35 +31,74 @@ export class Lights {
 
   constructor() {
     this.grid.value.needsUpdate = true
+    this.directions.value.needsUpdate = true
   }
 
   update(board: Board, readings: Readings) {
     if (this.sources.length < board.parts.length * 8) this.sources = new Float32Array(board.parts.length * 8)
+    if (this.attributes.length < board.parts.length * 4)
+      this.attributes = new Float32Array(board.parts.length * 4)
     let n = 0
-    for (const p of board.parts) {
-      const c = glow.get(p.model) ?? emission(p)
-      if (!c || !powered(readings[p.id])) continue
-      const amps = Math.abs(readings[p.id].current)
-      const gain = Math.min(1, c === heat ? 0.5 + 8 * amps : 0.9 + 4 * amps)
-      const radius = c === heat ? Math.min(90, 30 + 600 * amps) : Math.min(110, 60 + 800 * amps)
-      const i = n * 8
-      const s = this.sources
-      const pos = sourcePose(p, this.pose).elements
-      s[i] = pos[12]
-      s[i + 1] = pos[13]
-      s[i + 2] = pos[14]
-      s[i + 3] = radius
-      s[i + 4] = gain * c[0]
-      s[i + 5] = gain * c[1]
-      s[i + 6] = gain * c[2]
-      if (n < direct) {
-        this.posRange.value.set(s.subarray(i, i + 4), n * 4)
-        this.color.value.set(s.subarray(i + 4, i + 7), n * 3)
+    this.casters.length = this.spots.length = 0
+    // Prioritize directional projectors for the limited shadow atlas.
+    for (const spot of [true, false])
+      for (const p of board.parts) {
+        if ((p.model === 'spotlight') !== spot) continue
+        const c = emission(p)
+        if (!c || !powered(readings[p.id])) continue
+        const amps = Math.abs(readings[p.id].current)
+        const gain = Math.min(1, 0.9 + 4 * amps)
+        const laser = p.model === 'laser'
+        const radius = lightRange(p)
+        const i = n * 8
+        const s = this.sources
+        const pos = sourcePose(p, this.pose).elements
+        s[i] = pos[12]
+        s[i + 1] = pos[13]
+        s[i + 2] = pos[14]
+        s[i + 3] = radius
+        s[i + 4] = gain * c[0]
+        s[i + 5] = gain * c[1]
+        s[i + 6] = gain * c[2]
+        s[i + 7] = n
+        const slot =
+          !laser && this.casters.length < shadowSlots
+            ? this.casters.push(new T.Vector3().setFromMatrixPosition(this.pose))
+            : 0
+        const limits = spot ? cone(p) : null
+        if (limits) this.spots.push({ pose: this.pose.clone(), slot, ...limits })
+        // Pack cone cosine into the axis length. LEDs use .5 and bulbs zero.
+        this.attributes.set(
+          limits
+            ? [pos[8] * limits.outer, pos[9] * limits.outer, pos[10] * limits.outer, slot]
+            : [0, laser || p.model.startsWith('lamp') ? 0 : 0.5, 0, slot],
+          4 * n,
+        )
+        if (n < direct) {
+          this.axes.value.set(this.attributes.subarray(4 * n, 4 * n + 4), 4 * n)
+          this.posRange.value.set(s.subarray(i, i + 4), n * 4)
+          this.color.value.set(s.subarray(i + 4, i + 7), n * 3)
+        }
+        n++
       }
-      n++
-    }
     this.count.value = n
-    if (n > direct) this.bin(board)
+    if (n > direct) {
+      const rows = Math.ceil(n / 256)
+      if (this.directions.value.image.height !== rows || this.directions.value.image.width !== 256) {
+        this.directions.value.dispose()
+        this.directions.value = new T.DataTexture(
+          new Float32Array(rows * 256 * 4),
+          256,
+          rows,
+          T.RGBAFormat,
+          T.FloatType,
+        )
+      }
+      const attributes = this.directions.value.image.data as Float32Array
+      attributes.set(this.attributes.subarray(0, n * 4))
+      this.directions.value.needsUpdate = true
+      this.bin(board)
+    }
   }
 
   private bin(board: Board) {

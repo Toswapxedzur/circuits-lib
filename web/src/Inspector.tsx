@@ -1,8 +1,10 @@
+import { useMemo } from 'react'
 import { Lock, LockOpen, RotateCw, Trash2 } from 'lucide-react'
 import { catalog, devices, isHolder, momentary, toggled } from './board'
 import { Button, label, Panel, replace } from './ui'
 import type { EditorProps, Part } from './types'
 import { validate } from './worlds'
+import { paths, powered, beamWidth } from './lightPaths'
 
 const fields: Record<string, string[]> = {
   RESISTOR: ['Resistance (Ω)'],
@@ -33,7 +35,7 @@ function adjustment(p: Part, params: number[]) {
     case 'photo':
     case 'photodiode': {
       const value = p.control ?? 1
-      return { text: `Light · ${Math.round(value * 100)}%`, value }
+      return { text: `Background light · ${Math.round(value * 100)}%`, value }
     }
     case 'rgb':
       return { text: `Hue · ${Math.round(360 * v)}°`, value: v }
@@ -75,8 +77,16 @@ export function Inspector({
   const reading = readings[p.id]
   const spec = catalog.find((c) => c.model === p.model)
   const params = spec?.params.map((v, i) => p.params?.[i] ?? v) ?? []
-  const slider = adjustment(p, params)
   const panel = board.mode === '3d' && p.model === 'solar_panel'
+  const slider = panel
+    ? { text: `Sunlight · ${Math.round((p.control ?? 1) * 100)}%`, value: p.control ?? 1, max: 1 }
+    : adjustment(p, params)
+  const sensor = panel || p.model === 'photo' || p.model === 'photodiode'
+  const background = useMemo(
+    () => (panel ? devices(board).find((d) => d.id === p.id)!.params[0] : (p.control ?? 1)),
+    [panel, board, p],
+  )
+  const beam = p.model === 'laser' && powered(reading) ? paths(board).beam(p) : undefined
   const on = (p.control ?? 0) > 0.5
   function update(properties: Partial<Part>, group?: string) {
     const next = replace(board, { ...p, ...properties })
@@ -114,13 +124,11 @@ export function Inspector({
             type="range"
             min={0}
             max={slider.max ?? 1}
-            step={slider.max ? 1 : 0.001}
+            step={slider.max === 9 ? 1 : 0.001}
             value={slider.value}
             onChange={(e) => update({ control: +e.target.value / (slider.max ?? 1) }, 'control-' + p.id)}
           />
         </label>
-      ) : panel ? (
-        <p>Sunlight · {Math.round(devices(board).find((d) => d.id === p.id)!.params[0] * 100)}%</p>
       ) : (
         params.map((v, i) => (
           <label key={i}>
@@ -143,6 +151,27 @@ export function Inspector({
             />
           </label>
         ))
+      )}
+      {p.model === 'spotlight' && (
+        <label>
+          Beam width · {beamWidth(p)}°
+          <input
+            type="range"
+            min={16}
+            max={64}
+            step={1}
+            value={beamWidth(p)}
+            onChange={(e) => update({ beamWidth: e.target.valueAsNumber }, 'beam-width-' + p.id)}
+          />
+        </label>
+      )}
+      {sensor && board.mode === '3d' && (
+        <p>Received light · {Math.round(100 * (reading?.light ?? background))}%</p>
+      )}
+      {beam && (
+        <p>
+          {beam.surface ? 'Beam hits ' + (beam.part ? label(beam.part.model) : 'the board') : 'Clear beam'}
+        </p>
       )}
       {isHolder(p.model) && board.mode === '3d' && (
         <button className="primary" onClick={() => update({ ejected: !p.ejected })}>

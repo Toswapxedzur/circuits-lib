@@ -1,3 +1,6 @@
+import { Finish } from './finish'
+import { Occlusion } from './occlusion'
+import { Volume } from './volume'
 import * as T from 'three'
 import type { Board, Part, Readings } from '../types'
 import { Instances } from './instances'
@@ -56,6 +59,8 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   const ray = new T.Raycaster()
   const stats = { drawCalls: 0, triangles: 0, lights: 0, shadowPasses: 0, entities: 0 }
   const lights = new Lights()
+  const finish = new Finish(gl)
+  const occlusion = new Occlusion()
   const sun = new T.Vector3()
   const octant = { value: 0 }
   const shadowCam = new T.OrthographicCamera()
@@ -76,6 +81,9 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
     lightCount: lights.count,
     posRange: lights.posRange,
     lightColor: lights.color,
+    axes: lights.axes,
+    directions: lights.directions,
+    localDepth: occlusion.texture,
     grid: lights.grid,
     cellSize: lights.cellSize,
   }
@@ -91,6 +99,8 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   const solid = material(),
     glass = material(true),
     plate = material(true, 0.55)
+  plate.depthWrite = true
+  const volume = new Volume(finish.depth, occlusion.texture, uniforms.shadows)
   const instances = new Instances(models, solid, glass, plate)
   const optics = new Optics(instances.scene, models.get('$light')!.solid!)
   const previews = new Previews(gl, models, atlas, octant)
@@ -121,7 +131,8 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
         camera.updateProjectionMatrix()
       }
       gl.info.reset()
-      if (board !== lastBoard || readings !== lastReadings) {
+      const edited = board !== lastBoard || (uniforms.shadows.value && shadowDirty)
+      if (edited || readings !== lastReadings) {
         lights.update(board, readings)
         optics.update(board, readings)
         lastBoard = board
@@ -138,7 +149,8 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
       dt = T.MathUtils.clamp(dt, 0, 0.1)
       physics.update(board, dt)
       stats.entities = physics.poses.size
-      if (instances.update(board, readings, selected, dt, running, physics.poses)) shadowDirty = true
+      const moving = instances.update(board, readings, selected, dt, running, physics.poses)
+      if (moving) shadowDirty = true
       // Moving the eye and interacting with a preview never invalidate a
       // directional shadow. Only the light and real scene can change it.
       if (uniforms.shadows.value && shadowDirty) {
@@ -153,11 +165,9 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
         shadowDirty = false
         stats.shadowPasses++
       }
-      // WebGLBackground converts clear colors to linear RGB while rendering
-      // offscreen. Restore the display color after returning to the canvas.
-      gl.setClearColor(0x1c202a)
-      gl.clear()
-      gl.render(instances.scene, camera)
+      if (uniforms.shadows.value) occlusion.draw(gl, instances.scene, lights.casters, edited, moving)
+      finish.draw(instances.scene, camera)
+      volume.draw(gl, camera, lights.spots)
       previews.ghost(camera, ghost, valid, dt)
       stats.drawCalls = gl.info.render.calls
       stats.triangles = gl.info.render.triangles
@@ -172,13 +182,25 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
       canvas.removeEventListener('webglcontextrestored', restored)
       physics.dispose()
       optics.dispose()
+      volume.dispose()
+      occlusion.dispose()
+      finish.dispose()
       instances.dispose()
       previews.dispose()
       for (const model of models.values()) {
         model.solid?.dispose()
         model.glass?.dispose()
       }
-      for (const resource of [solid, glass, plate, depth, atlas, target, lights.grid.value])
+      for (const resource of [
+        solid,
+        glass,
+        plate,
+        depth,
+        atlas,
+        target,
+        lights.grid.value,
+        lights.directions.value,
+      ])
         resource.dispose()
       gl.dispose()
     },

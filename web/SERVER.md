@@ -29,7 +29,7 @@ This service defaults to loopback. For use beyond a trusted machine, put it behi
 
 ## Protocol
 
-Connect to `/ws` and send one JSON object per text message. The editor types are in [types.ts](src/types.ts). [devices(board)](src/board.ts) expands a board into terminal coordinates, electrical kinds and numeric parameters. The server validates the expansion against the board and committed model pins. In 3D the browser supplies the bounded solar irradiance from its shadow calculation. The protocol accepts no raw SPICE commands or netlists.
+Connect to `/ws` and send one JSON object per text message. The editor types are in [types.ts](src/types.ts). [devices(board)](src/board.ts) expands a board into terminal coordinates, electrical kinds and numeric parameters. The server validates the expansion against the board and committed model pins. In 3D the browser supplies solar shade and optional optical paths on sensor devices. The server checks the sensor model, background level, source roles, unique IDs and weights in [0, 1] for up to 32 sources per sensor. It trusts the client for geometric visibility. Native ngspice determines which emitters are powered and returns the applied light level in sensor readings. The protocol accepts no raw SPICE commands or netlists.
 
 | Client type | Fields and effect |
 | --- | --- |

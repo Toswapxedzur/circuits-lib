@@ -38,11 +38,16 @@ import './style.css'
 
 import { collection } from './kit'
 import { showcase } from './showcase'
+import { opticsLab } from './opticsLab'
 import { world } from './worlds'
 
 // A direct link always opens a fresh, editable copy. Reload resumes its edits.
 function linkedExample() {
-  const make = location.hash === '#demo' ? showcase : location.hash === '#kit' ? collection : undefined
+  const make = new Map([
+    ['#optics', opticsLab],
+    ['#demo', showcase],
+    ['#kit', collection],
+  ]).get(location.hash)
   if (!make) return
   history.replaceState(null, '', location.pathname + location.search)
   return world(make())
@@ -431,6 +436,12 @@ function App() {
           <p>
             Click a part to inspect it. Drag to move. Switches toggle on click. Hold a button to power it.
           </p>
+          {!flat && (
+            <p>
+              Drag a laser or spotlight head to aim it. Select a spotlight to adjust its width. In Optics lab,
+              drag the red speaker across the laser to turn off the green LED.
+            </p>
+          )}
           {[
             ['Parts', 'E'],
             ['Browse hand', '← →'],

@@ -61,3 +61,32 @@ writeFileSync(
   new URL('../src/geometry/metadata.json', import.meta.url),
   '[\n  ' + rows.join(',\n  ') + '\n]\n',
 )
+
+// Bake the same boxes and controlled pivots used by the visual meshes. Ray
+// queries also work before any WebGL context or texture has been loaded.
+const { motion } = await import('./motion.mjs')
+const models = new Map(Object.entries(art))
+motion(models)
+const shapes = {}
+const used = new Set(included)
+for (const id of included) for (const m of models.get(id).movables ?? []) used.add(m.part)
+for (const id of used) {
+  const model = models.get(id)
+  const boxes = model.elements.map(box)
+  const movable = model.movables ?? []
+  const quads = model.quads?.map((q) => q.corners.map((point) => point.map(Math.fround)))
+  shapes[id] = { boxes, movable, quads: quads?.length ? quads : undefined }
+}
+const battery = shapes.battery
+shapes.$openHolder = {
+  ...battery,
+  boxes: battery.boxes.filter((b) => !(b[1] >= 4 && b[2] >= 0.5 && b[5] <= 6.5 && b[5] > b[2])),
+}
+writeFileSync(
+  new URL('../src/geometry/optical.json', import.meta.url),
+  '{\n' +
+    Object.entries(shapes)
+      .map(([id, shape]) => '  ' + JSON.stringify(id) + ':' + JSON.stringify(shape))
+      .join(',\n') +
+    '\n}\n',
+)

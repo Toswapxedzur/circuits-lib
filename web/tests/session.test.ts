@@ -4,20 +4,23 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { Session } from '../src/sim/session'
 import { demo, devices } from '../src/board'
 import { world, exported, imported, load, validate } from '../src/worlds'
+import type { Readings } from '../src/types'
 
 const storage = new Map<string, string>()
 class WorkerStub {
   static last: WorkerStub
   version?: number
+  lights?: Record<string, number>
   onmessage?: (e: unknown) => void
   constructor() {
     WorkerStub.last = this
   }
-  postMessage(m: { version: number }) {
+  postMessage(m: { version: number; lights?: Record<string, number> }) {
     this.version = m.version
+    this.lights = m.lights
   }
-  done() {
-    this.onmessage?.({ data: { version: this.version, readings: {}, ms: 1 } })
+  done(readings: Readings = {}) {
+    this.onmessage?.({ data: { version: this.version, readings, ms: 1 } })
   }
   terminate() {}
 }
@@ -93,6 +96,55 @@ test('a pending paused step cannot survive reset and a stale worker cannot chang
     session.open({ ...world(demo()), running: false, tick: 55 })
     worker.done()
     assert.equal(session.get().tick, 55)
+  } finally {
+    session.stop()
+  }
+})
+
+test('only accepted light levels travel to the next worker step, saved worlds and downloads', async () => {
+  const board = demo()
+  board.parts = [{ id: 'cell', model: 'photo', x: 12, y: 0, z: 12, turn: 0, control: 0 }]
+  const session = new Session({ ...world(board), tick: 5, lights: { cell: 0.5 } })
+  const readings = (light: number) => ({ cell: { voltage: 1, current: 0.001, light } })
+  try {
+    session.start()
+    await delay(10)
+    const worker = WorkerStub.last
+    assert.deepEqual(worker.lights, { cell: 0.5 })
+    session.run() // Pause while the first request is in flight.
+    worker.done(readings(1))
+    assert.equal(session.get().tick, 5)
+    assert.deepEqual(session.get().lights, { cell: 0.5 })
+    session.step()
+    await delay(60)
+    assert.deepEqual(worker.lights, { cell: 0.5 })
+    worker.done(readings(0.8))
+    session.persist()
+    const saved = load(session.get().id)
+    assert.equal(saved.tick, 6)
+    assert.deepEqual(saved.lights, { cell: 0.8 })
+    const download = JSON.parse(exported(saved))
+    assert.deepEqual(imported(download).lights, saved.lights)
+    const press = { ...board.parts[0], id: 'button', model: 'press', control: 1, z: 60 }
+    const held = { ...saved, board: { ...board, parts: [...board.parts, press] } }
+    assert.equal(JSON.parse(exported(held)).lights, undefined)
+    assert.throws(() => imported({ ...download, lights: { cell: 1.1 } }), /stored light/)
+    assert.throws(() => imported({ ...download, lights: { other: 1 } }), /stored light/)
+    delete download.lights
+    assert.equal(imported(download).lights, undefined)
+    session.open(saved)
+    session.step()
+    await delay(60)
+    assert.deepEqual(WorkerStub.last.lights, { cell: 0.8 })
+    WorkerStub.last.done(readings(0.6))
+    session.change({ ...board, title: 'Edited' })
+    assert.equal(session.get().lights, undefined)
+    session.open(saved)
+    session.reset()
+    assert.equal(session.get().lights, undefined)
+    session.open(saved)
+    session.open(world(demo()))
+    assert.equal(session.get().lights, undefined)
   } finally {
     session.stop()
   }

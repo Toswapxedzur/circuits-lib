@@ -10,6 +10,16 @@ Open [Power lab](http://127.0.0.1:4876/#demo) on Mini2 in a browser with WebGL 2
 
 **Worlds** also contains the smaller **Light & motion** example and the **Parallel lights** schematic.
 
+## Optics lab
+
+Open [Optics lab](http://127.0.0.1:4876/#optics) or choose **Worlds → Optics lab**. Select the striped photoresistor at the end of the red laser to see received light. Drag the red speaker into the gap halfway along the beam. Its housing stops the beam and the separate green LED goes out. Undo to restore it. Select the spotlight to adjust elevation and beam width, or drag either light head to aim it.
+
+- Lasers stop at the first surface within 20 post spacings. Their impact must touch the active area of a detector to drive it. Spotlights cast a soft cone up to 10 spacings away. Bulbs emit in all directions and LEDs favor the side facing out of the lens.
+- The 3D solver tests sight lines against the board, posts and placed part geometry. It uses fixed envelopes for momentary buttons, excludes cosmetic rotation and does not track loose cells in flight. The **Shadows** switch affects rendering only.
+- New photoresistors and photodiodes start with zero background light. Older parts retain their background setting. Reduce it if the sensor is already saturated. A solar panel combines its sunlight setting, shade and nearby sources. The percentages are normalized gameplay inputs.
+- Each sensor samples up to 32 direct source paths. Each tick checks which sources draw over 0.1 mA in magnitude, then corrects changed illumination once from the same starting charge. Chains and feedback loops can take multiple ticks to settle.
+- The renderer uses dim ambient light, normal emission, wider spill, ray-marched spotlight volumes and up to four local shadow maps with spotlights first. Contact shading and reflections are screen-space effects. Reflected light does not drive sensors.
+
 ## Run from source
 
 Use Node 22.12 or newer to build. The Java server uses JDK 21. From the repository root run
@@ -51,14 +61,14 @@ The first offline cache contains about 24 MB of raw files, including the embedde
 
 The 3D drawer groups 79 entries by family, including rating variants. The 21 original IDs still work in schematics, saved worlds and desktop layout files. Use **Export** for boards containing new parts. A long wire mounts by its two ends and conducts at each top stud. The crank and fan need clearance to turn.
 
-The analog meters use 0–6 V and 0–100 mA scales. Hover the moving scale or hold the meter for the signed value. The T resistor divides a 1,010 Ω track at its center contact. The generator models voltage proportional to crank speed. The light sensor, photodiode, microphone, tilt, reed, touch, vibration and IR controls use simulated inputs. The laser beam is visual. A digit is set manually and the piezo acts as a resistive load. Audio modules, speaker, generic IC, blank plate and loose accessories are placeable models without audio or circuit behavior. The PNP uses the desktop NPN approximation.
+The analog meters use 0–6 V and 0–100 mA scales. Hover the moving scale or hold the meter for the signed value. The T resistor divides a 1,010 Ω track at its center contact. The generator models voltage proportional to crank speed. The microphone, tilt, reed, touch, vibration and IR controls use simulated inputs. A digit is set manually and the piezo acts as a resistive load. Audio modules, speaker, generic IC, blank plate and loose accessories are placeable models without audio or circuit behavior. The PNP uses the desktop NPN approximation.
 
 [Selected art and regeneration](art/README.md) documents the offline model and texture intake. The [planar solver](PHYSICS2D.md) supports continuous poses and the four lock modes. [Bullet physics](PHYSICS3D.md) runs on a separate 60 Hz clock. Each browser simulates its own loose cell. Reloading an ejected holder launches it again.
 
 ## Verification
 
 - `npm test` exercises placement, JSON and desktop import, electrical results, worker and room recovery, mesh packing, light selection, Bullet and Java planar fixtures.
-- With the Java service running, `npm run parity` compares both ngspice backends using Power lab, Complete kit, the original snap and schematic examples, transistor, solar panel and an edited RC circuit over 100 steps. It creates a private test room. A separate test server can use `CIRCUITSLIB_ROOMS` to isolate its files.
+- With the Java service running, `npm run parity` compares both ngspice backends using clear and blocked Optics lab circuits, Power lab, Complete kit, the original snap and schematic examples, transistor, solar panel and an edited RC circuit over 100 steps. It creates a private test room. A separate test server can use `CIRCUITSLIB_ROOMS` to isolate its files.
 - In development, open [the worker benchmark](http://127.0.0.1:4875/benchmark.html) and [the renderer benchmark](http://127.0.0.1:4875/benchmark.html?render). The latter times 120 animation frame intervals after 30 warmup frames. Its mixed grids use synthetic readings to exercise lights, motors and shadows separately from solving. WebGL draws are instanced. Above 16 sources, each spatial cell retains up to 32 local lights.
 - On Mini2 in Chrome the 17-part example took 7.2 ms median and 8.8 ms at the 95th percentile per warmed worker round trip. A 1920 × 1080 canvas averaged about 60 frames/s for the example and for grids of 100, 1,000 and 10,000 parts in the rendering benchmark. The 20 Hz electrical target depends on circuit topology. A native cold solve with 1,001 devices took about 665 ms.
 - [Reference captures and reproduction steps](../docs/renders/README.md) cover the drawer, fan, mobile layouts and both physics paths.

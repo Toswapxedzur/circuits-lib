@@ -2,6 +2,7 @@ import { catalog, demo, invalidPlacementIndex, isHolder, released } from './boar
 import type { Board, Charges, Frame } from './types'
 export const uid = () => crypto.getRandomValues(new Uint32Array(4)).join('-')
 export type Mode = 'local' | 'cloud' | 'shared'
+export type LightLevels = Record<string, number>
 export interface World {
   id: string
   board: Board
@@ -9,11 +10,28 @@ export interface World {
   room?: string
   running: boolean
   charges: Charges
+  lights?: LightLevels
   tick: number
   saved: number
 }
 export function world(board: Board): World {
   return { id: uid(), board, running: true, mode: 'local', tick: 0, charges: {}, saved: Date.now() }
+}
+// Releasing a held button is a board edit. Its previous feedback must not seed
+// the changed circuit when a copy or download is opened.
+function checkpoint(w: Pick<World, 'board' | 'lights'>) {
+  const board = released(w.board)
+  return { board, lights: board === w.board ? w.lights : undefined }
+}
+function validateLights({ board, lights }: World) {
+  if (lights === undefined) return
+  if (!lights || typeof lights !== 'object' || Array.isArray(lights)) throw Error('Invalid stored lighting')
+  const sensors = new Set(
+    board.parts.filter((p) => ['photo', 'photodiode', 'solar_panel'].includes(p.model)).map((p) => p.id),
+  )
+  for (const [id, level] of Object.entries(lights))
+    if (board.mode !== '3d' || !sensors.has(id) || !Number.isFinite(level) || level < 0 || level > 1)
+      throw Error('Invalid stored light level')
 }
 const prefix = 'circuitslib:world:'
 const current = 'circuitslib:recent'
@@ -32,9 +50,9 @@ export function list(): World[] {
 export function load(id: string) {
   const data: World = JSON.parse(localStorage.getItem(prefix + id) ?? 'null')
   validate(data.board)
+  validateLights(data)
   if (data.room && !/^[a-f0-9]{32}$/.test(data.room)) throw Error('Invalid saved room')
-  data.board = released(data.board)
-  return data
+  return { ...data, ...checkpoint(data) }
 }
 export function initial() {
   try {
@@ -50,17 +68,19 @@ export function save(item: World, recent = true) {
   const existing = localStorage.getItem(prefix + item.id)
   const prior: World | null = existing ? JSON.parse(existing) : null
   const saved = prior && sameContent(prior, item) ? prior.saved : Math.max(item.saved + 1, Date.now())
-  localStorage.setItem(prefix + item.id, JSON.stringify({ ...item, board: released(item.board), saved }))
+  localStorage.setItem(prefix + item.id, JSON.stringify({ ...item, ...checkpoint(item), saved }))
   if (recent) localStorage.setItem(current, item.id)
   return saved
 }
 function sameContent(a: World, b: World) {
+  const { board, lights } = checkpoint(b)
   return (
     a.tick === b.tick &&
     a.running === b.running &&
     a.mode === b.mode &&
     a.room === b.room &&
-    JSON.stringify(a.board) === JSON.stringify(released(b.board)) &&
+    JSON.stringify(a.board) === JSON.stringify(board) &&
+    JSON.stringify(a.lights) === JSON.stringify(lights) &&
     JSON.stringify(a.charges) === JSON.stringify(b.charges)
   )
 }
@@ -74,10 +94,14 @@ export function forget(id: string) {
   localStorage.removeItem(prefix + id)
   if (localStorage.getItem(current) === id) localStorage.removeItem(current)
 }
-export function chargesOf(frame: Frame): Charges {
-  return Object.fromEntries(
-    Object.entries(frame.readings).flatMap(([id, r]) => (r.charge == null ? [] : [[id, r.charge]])),
-  )
+export function feedbackOf(frame: Frame) {
+  const charges: Charges = {}
+  let lights: LightLevels | undefined
+  for (const [id, reading] of Object.entries(frame.readings)) {
+    if (reading.charge != null) charges[id] = reading.charge
+    if (reading.light != null) (lights ??= {})[id] = reading.light
+  }
+  return { charges, lights }
 }
 const legal = (n: number) => Number.isFinite(n) && Math.abs(n) <= 1e6
 export function validate(b: Board) {
@@ -110,6 +134,7 @@ export function validate(b: Board) {
       p.id in Object.prototype ||
       ids.has(p.id) ||
       (p.control !== undefined && (!legal(p.control) || p.control < 0 || p.control > 1)) ||
+      (p.beamWidth !== undefined && (p.model !== 'spotlight' || !legal(p.beamWidth) || p.beamWidth < 16 || p.beamWidth > 64)) ||
       (p.ejected !== undefined &&
         (typeof p.ejected !== 'boolean' || !isHolder(p.model) || b.mode !== '3d')) ||
       (p.angle !== undefined && (!legal(p.angle) || b.mode !== '2d')) ||
@@ -157,14 +182,15 @@ export function validate(b: Board) {
 }
 
 export function exported(w: World) {
-  const { board, charges, tick, running } = w
+  const { charges, tick, running } = w
   // Invites and room access keys never travel with a downloaded circuit.
-  return JSON.stringify({ format: 'circuitslib-1', board: released(board), charges, tick, running }, null, 2)
+  return JSON.stringify({ format: 'circuitslib-1', ...checkpoint(w), charges, tick, running }, null, 2)
 }
 export function imported(raw: unknown): World {
   const input = raw as World & { format: string }
   if (input?.format !== 'circuitslib-1') throw Error('Unrecognized circuit format')
   validate(input.board)
+  validateLights(input)
   if (input.board.mode === '3d' && invalidPlacementIndex(input.board) >= 0)
     throw Error('Unsupported or overlapping parts')
   const charges: Charges = Object.create(null)
@@ -174,8 +200,10 @@ export function imported(raw: unknown): World {
       if (!Number.isFinite(q) || Math.abs(q) > 1e12) throw Error('Invalid stored charge')
       charges[p.id] = q
     }
+  const { board, lights } = checkpoint(input)
   return {
-    ...world(released(input.board)),
+    ...world(board),
+    lights,
     charges,
     tick: Number.isSafeInteger(input.tick) && input.tick >= 0 ? input.tick : 0,
     running: !!input.running,

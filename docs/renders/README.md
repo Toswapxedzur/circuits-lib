@@ -24,6 +24,8 @@ These PNGs preserve Chrome captures from the [production web editor](../../web/R
 
 | File | State |
 | --- | --- |
+| [optics-lab.png](optics-lab.png) | Open [Optics lab](http://127.0.0.1:4876/#optics) at 1500 × 960, 1×. Select the photoresistor at (566,498). [Board](../../web/src/opticsLab.ts) · [Light paths](../../web/src/lightPaths.ts) |
+| [optics-blocked.png](optics-blocked.png) | At the same size, drag the speaker from (994,471) to (547,383), then select the photoresistor again. The reading drops to 0.05 mA. |
 | [power-lab.png](power-lab.png) | Open [Power lab](http://127.0.0.1:4876/#demo) at 1540 × 980, 1×. Hover the ammeter scale at (851,269). [Board source](../../web/src/showcase.ts) |
 | [complete-kit.png](complete-kit.png) | Open [Complete kit](http://127.0.0.1:4876/#kit) at 1540 × 980, 1×. [Layout source](../../web/src/kit.ts) |
 | [web-board.png](web-board.png) | Open Light & motion with the default camera. This and the following screenshots show the original web artwork at c4f1a1c. |
