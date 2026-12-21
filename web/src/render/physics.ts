@@ -1,8 +1,9 @@
 import type Ammo from 'ammojs3'
 import * as T from 'three'
-import { isHolder } from '../board'
-import metadata from '../geometry/metadata.json'
-import type { Board, Part } from '../types'
+import { bindings, colliders, initialBody, massProp, skin } from '../geometry/colliders'
+import { bodyMatrix, frictionOf, massOf, poseOf, restitutionOf, spinOf } from '../worldModel'
+import { animate, bind } from './models'
+import type { Board, BodyState, Part, V3, Wrench } from '../types'
 
 type Bullet = typeof Ammo
 
@@ -16,13 +17,18 @@ export async function loadBullet(wasmBinary?: Uint8Array): Promise<Bullet> {
 }
 
 interface Body {
-  shape: Ammo.btBoxShape
+  shape: Ammo.btCollisionShape
   motion: Ammo.btDefaultMotionState
   rigid: Ammo.btRigidBody
+  release: () => void
 }
 
-// Equivalent of display.entity.EntityWorld and WorldClock. The world owns all
-// native allocations. Transforms and their basis/origin views belong to Bullet.
+const origin = new T.Matrix4()
+const axes = { x: new T.Vector3(1, 0, 0), y: new T.Vector3(0, 1, 0), z: new T.Vector3(0, 0, 1) }
+const components = (v: Ammo.btVector3): V3 => [v.x(), v.y(), v.z()]
+
+// The world owns its native resources. Bullet borrows compound children for
+// the lifetime of the shape, and owns all transform and velocity views.
 export function createEntityWorld(a: Bullet) {
   const config = new a.btDefaultCollisionConfiguration()
   const dispatcher = new a.btCollisionDispatcher(config)
@@ -30,13 +36,13 @@ export function createEntityWorld(a: Bullet) {
   const solver = new a.btSequentialImpulseConstraintSolver()
   const world = new a.btDiscreteDynamicsWorld(dispatcher, broadphase, solver, config)
   const vector = new a.btVector3(0, -30, 0)
+  const zero = new a.btVector3(0, 0, 0)
   const rotation = new a.btQuaternion(0, 0, 0, 1)
   const start = new a.btTransform()
   const q = new T.Quaternion()
   const bodies = new Set<Body>()
   world.setGravity(vector)
   function setGravity(scale: number) {
-    // Bullet updates the acceleration of active bodies on setGravity.
     for (const body of bodies) if (!body.rigid.isStaticObject()) body.rigid.activate(true)
     vector.setValue(0, -30 * scale, 0)
     world.setGravity(vector)
@@ -44,39 +50,185 @@ export function createEntityWorld(a: Bullet) {
   let fraction = 0
   let disposed = false
 
-  function addBox(half: T.Vector3, pose: T.Matrix4, mass = 0, velocity?: T.Vector3): Body {
-    vector.setValue(half.x, half.y, half.z)
-    const shape = new a.btBoxShape(vector)
-    const [x, y, z] = pose.elements.slice(12, 15)
-    vector.setValue(x, y, z)
+  function transform(pose: T.Matrix4) {
+    const e = pose.elements
+    vector.setValue(e[12], e[13], e[14])
     q.setFromRotationMatrix(pose)
     rotation.setValue(q.x, q.y, q.z, q.w)
     start.setIdentity()
     start.setOrigin(vector)
     start.setRotation(rotation)
-    const motion = new a.btDefaultMotionState(start)
+    return start
+  }
+
+  function add(
+    shape: Ammo.btCollisionShape,
+    pose: T.Matrix4,
+    mass: number,
+    release: () => void,
+    inertia?: V3,
+    kinematic = false,
+  ): Body {
+    const motion = new a.btDefaultMotionState(transform(pose))
     vector.setValue(0, 0, 0)
-    if (mass > 0) shape.calculateLocalInertia(mass, vector)
+    if (inertia) vector.setValue(...inertia)
+    else if (mass > 0) shape.calculateLocalInertia(mass, vector)
     const info = new a.btRigidBodyConstructionInfo(mass, motion, shape, vector)
     const rigid = new a.btRigidBody(info)
     a.destroy(info)
     rigid.setFriction(0.9)
+    if (kinematic) {
+      rigid.setCollisionFlags(2) // CF_KINEMATIC_OBJECT
+      rigid.setActivationState(4) // DISABLE_DEACTIVATION
+    }
     world.addRigidBody(rigid)
-    const body = { shape, motion, rigid }
+    const body = { shape, motion, rigid, release }
     bodies.add(body)
+    return body
+  }
+
+  function addBox(half: T.Vector3, pose: T.Matrix4, mass = 0, velocity?: T.Vector3): Body {
+    vector.setValue(half.x, half.y, half.z)
+    const shape = new a.btBoxShape(vector)
+    const body = add(shape, pose, mass, () => a.destroy(shape))
     if (velocity) {
       vector.setValue(velocity.x, velocity.y, velocity.z)
-      rigid.activate(true)
-      rigid.setLinearVelocity(vector)
+      body.rigid.setLinearVelocity(vector)
     }
     return body
+  }
+
+  // Keep free parts in reach even at zero gravity. The collision tray is a
+  // single static body with a plate and five invisible travel limits.
+  function tray(cols: number, rows: number, height: number) {
+    const shape = new a.btCompoundShape()
+    const children: Ammo.btBoxShape[] = []
+    const w = (cols + 2) * 6,
+      d = (rows + 2) * 6,
+      h = height / 2
+    function panel(x: number, y: number, z: number, dx: number, dy: number, dz: number) {
+      vector.setValue(dx, dy, dz)
+      const box = new a.btBoxShape(vector)
+      children.push(box)
+      shape.addChildShape(transform(new T.Matrix4().makeTranslation(x, y, z)), box)
+    }
+    panel(0, -2, 0, w, 2, d)
+    panel(0, height + 2, 0, w, 2, d)
+    for (const sign of [-1, 1]) {
+      panel(sign * (w + 2), h, 0, 2, h, d)
+      panel(0, h, sign * (d + 2), w, h, 2)
+    }
+    return add(shape, new T.Matrix4().makeTranslation((cols - 1) * 6, 0, (rows - 1) * 6), 0, () => {
+      a.destroy(shape)
+      for (const box of children) a.destroy(box)
+    })
+  }
+
+  // Fixed assemblies have independently driven heads. A detached part carries
+  // its entire assembly as one rigid compound centered at its center of mass.
+  function compound(model: string, value?: number) {
+    const shape = new a.btCompoundShape()
+    const children: Ammo.btCollisionShape[] = []
+    const local = new T.Matrix4()
+    const offset = new T.Vector3()
+    const pieces = colliders(model)
+    if (value !== undefined) offset.fromArray(massProp(model).center)
+    function place({ binding, center }: (typeof pieces)[number], v: number) {
+      local.identity()
+      if (binding) bind(local, origin, binding, v)
+      const at = center.clone().applyMatrix4(local).sub(offset)
+      local.extractRotation(local).setPosition(at)
+      return transform(local)
+    }
+    for (const piece of pieces) {
+      const { half, points, binding } = piece
+      if (binding && value === undefined) continue
+      const scale = binding?.bindingType === 'scale' ? 1 + (value ?? 0) : 1
+      let child: Ammo.btCollisionShape
+      if (points) {
+        const hull = new a.btConvexHullShape()
+        hull.setMargin(skin)
+        for (const point of points) {
+          vector.setValue(point.x, point.y, point.z)
+          hull.addPoint(vector)
+        }
+        child = hull
+      } else {
+        vector.setValue(half.x, half.y, half.z)
+        child = new a.btBoxShape(vector)
+      }
+      if (scale !== 1) {
+        vector.setValue(scale, scale, scale)
+        child.setLocalScaling(vector)
+      }
+      shape.addChildShape(place(piece, value ?? 0), child)
+      children.push(child)
+    }
+    return {
+      shape,
+      articulate(v: number) {
+        // Detached compounds include all children in generated order.
+        pieces.forEach((piece, i) => {
+          if (!piece.binding) return
+          if (piece.binding.bindingType === 'scale') {
+            vector.setValue(1 + v, 1 + v, 1 + v)
+            children[i].setLocalScaling(vector)
+          }
+          shape.updateChildTransform(i, place(piece, v), i === pieces.length - 1)
+        })
+      },
+      release() {
+        a.destroy(shape)
+        for (const child of children) a.destroy(child)
+      },
+    }
+  }
+
+  // The immutable, mounted geometry is shared across copies of a model.
+  const fixed = new Map<string, ReturnType<typeof compound>>()
+  function mount(model: string, pose: T.Matrix4, moving: boolean) {
+    if (!fixed.has(model)) fixed.set(model, compound(model))
+    return add(fixed.get(model)!.shape, pose, 0, () => {}, undefined, moving)
+  }
+  function move(body: Body, pose: T.Matrix4) {
+    body.motion.setWorldTransform(transform(pose))
+    if (!body.rigid.isKinematicObject()) {
+      body.rigid.setCenterOfMassTransform(start)
+      world.updateSingleAabb(body.rigid)
+    }
+  }
+
+  function spawn(model: string, pose: T.Matrix4, mass: number, value: number, state: BodyState) {
+    const props = massProp(model)
+    const inertia = props.inertia.map((v) => (v * mass) / props.mass) as V3
+    const { shape, release, articulate } = compound(model, value)
+    const body = add(
+      shape,
+      pose.clone().multiply(new T.Matrix4().makeTranslation(...props.center)),
+      mass,
+      release,
+      inertia,
+    )
+    vector.setValue(...state.velocity)
+    body.rigid.setLinearVelocity(vector)
+    vector.setValue(...state.angular)
+    body.rigid.setAngularVelocity(vector)
+    return { body, articulate }
+  }
+  function apply({ rigid }: Body, { force, torque }: Wrench) {
+    if (Math.hypot(...force, ...torque) < 1e-7) return
+    rigid.activate(true)
+    vector.setValue(...force)
+    rigid.applyForce(vector, zero)
+    vector.setValue(...torque)
+    rigid.applyTorque(vector)
   }
   function remove(body: Body) {
     if (!bodies.delete(body)) return
     world.removeRigidBody(body.rigid)
     a.destroy(body.rigid)
     a.destroy(body.motion)
-    a.destroy(body.shape)
+    body.release()
   }
   function pose(body: Body, out: T.Matrix4) {
     const t = body.rigid.getWorldTransform()
@@ -85,22 +237,32 @@ export function createEntityWorld(a: Bullet) {
     q.set(rotation.x(), rotation.y(), rotation.z(), rotation.w()).normalize()
     return out.makeRotationFromQuaternion(q).setPosition(v.x(), v.y(), v.z())
   }
-  function step(dt: number) {
+  function step(dt: number, beforeTick?: () => void) {
     fraction += T.MathUtils.clamp(dt * 60, 0, 5)
     const ticks = Math.floor(fraction)
     fraction -= ticks
-    for (let i = 0; i < ticks; i++) world.stepSimulation(1 / 60, 5, 1 / 120)
+    for (let i = 0; i < ticks; i++) {
+      beforeTick?.()
+      world.stepSimulation(1 / 60, 5, 1 / 120)
+    }
     return ticks
   }
   function dispose() {
     if (disposed) return
     disposed = true
     for (const body of bodies) remove(body)
-    for (const resource of [start, rotation, vector, world, solver, broadphase, dispatcher, config])
+    for (const model of fixed.values()) model.release()
+    fixed.clear()
+    for (const resource of [start, rotation, vector, zero, world, solver, broadphase, dispatcher, config])
       a.destroy(resource)
   }
   return {
     addBox,
+    tray,
+    mount,
+    move,
+    spawn,
+    apply,
     setGravity,
     remove,
     pose,
@@ -112,27 +274,47 @@ export function createEntityWorld(a: Bullet) {
   }
 }
 
-const specs = new Map(metadata.map((m) => [m.model, m]))
-function boxFor(model: string) {
-  const b = specs.get(model)!.collision
-  const box = new T.Box3(new T.Vector3().fromArray(b), new T.Vector3().fromArray(b, 3))
-  return {
-    half: box.getSize(new T.Vector3()).multiplyScalar(0.5),
-    center: new T.Matrix4().makeTranslation(box.getCenter(new T.Vector3())),
-  }
+interface Loose {
+  model: string
+  body: Body
+  value: number
+  articulate: (value: number) => void
+  bearing: T.Matrix4
+  mass: number
+  state: BodyState
+  toModel: T.Matrix4
+  cell: boolean
 }
-const cell = boxFor('battery_cell')
-const openHolder = (p?: Part) => p?.ejected && isHolder(p.model)
-const toModel = cell.center.clone().invert()
-const placement = (p: Part) =>
-  new T.Matrix4().makeRotationY((p.turn * Math.PI) / 2).setPosition(p.x, p.y, p.z)
+interface Mounted {
+  model: string
+  body: Body
+  pose: T.Matrix4
+  moving: boolean
+}
+
+function surface(body: Body, part: Part) {
+  body.rigid.setFriction(frictionOf(part))
+  body.rigid.setRestitution(restitutionOf(part))
+}
+
+// A JSON round trip needn't invalidate the contact manifold or wake a stack.
+function matches(a: BodyState, b: BodyState) {
+  return (
+    a === b ||
+    (a.position.every((v, i) => v === b.position[i]) &&
+      a.rotation.every((v, i) => v === b.rotation[i]) &&
+      a.velocity.every((v, i) => v === b.velocity[i]) &&
+      a.angular.every((v, i) => v === b.angular[i]))
+  )
+}
 
 export class BoardPhysics {
   readonly poses = new Map<string, T.Matrix4>()
   private world: ReturnType<typeof createEntityWorld>
-  private loose = new Map<string, Body>()
-  private fixed = new Map<string, { part: Part; body: Body }>()
+  private loose = new Map<string, Loose>()
+  private fixed = new Map<string, Mounted[]>()
   private floor?: Body
+  private ceiling = 0
   private previous?: Board
 
   constructor(a: Bullet) {
@@ -143,73 +325,149 @@ export class BoardPhysics {
     return this.world.bodyCount
   }
 
-  private eject(p: Part, board: Board) {
-    // The real tray is taller than the demo slab. Start clear of the seated
-    // cells and kick along the holder, reversing near the far board edge.
-    const heading = new T.Vector3(1, 0, 0).applyMatrix4(new T.Matrix4().makeRotationY((p.turn * Math.PI) / 2))
-    const reverse = heading.x * (p.x - 6 * (board.cols - 1)) + heading.z * (p.z - 6 * (board.rows - 1)) > 0
-    const velocity = heading.multiplyScalar(reverse ? -13 : 13).setY(9)
-    const y = specs.get('battery')!.visual[4] + cell.half.y + 1
-    const pose = placement(p).multiply(new T.Matrix4().makeTranslation(reverse ? -6 : 6, y, 3.5))
-    this.poses.set(p.id, pose)
-    this.loose.set(p.id, this.world.addBox(cell.half, pose.clone().multiply(cell.center), 1.2, velocity))
-  }
-
-  private sync(board: Board) {
-    if (board.gravity !== this.previous?.gravity) this.world.setGravity(board.gravity ?? 1)
+  private prune(board: Board) {
+    let changed = false
     const next = new Map(board.parts.map((p) => [p.id, p]))
-    const resize = board.cols !== this.previous?.cols || board.rows !== this.previous?.rows
-    let changed = resize
-    for (const [id, body] of this.loose) {
+    for (const [id, entry] of this.loose) {
       const p = next.get(id)
-      if (openHolder(p)) continue
-      this.world.remove(body)
+      if (p && (entry.cell ? p.ejected : p.loose && p.model === entry.model)) continue
+      this.world.remove(entry.body)
       this.loose.delete(id)
       this.poses.delete(id)
       changed = true
     }
-    if (resize) {
-      if (this.floor) this.world.remove(this.floor)
-      this.floor = this.world.addBox(
-        new T.Vector3((board.cols + 2) * 6, 1, (board.rows + 2) * 6),
-        new T.Matrix4().makeTranslation((board.cols - 1) * 6, -1, (board.rows - 1) * 6),
-      )
-    }
-    for (const [id, { part, body }] of this.fixed) {
+    for (const [id, entries] of this.fixed) {
       const p = next.get(id)
-      if (
-        p &&
-        p.model === part.model &&
-        p.turn === part.turn &&
-        p.x === part.x &&
-        p.y === part.y &&
-        p.z === part.z
-      )
-        continue
-      this.world.remove(body)
+      if (p && !p.loose && (p.ejected ? '$openHolder' : p.model) === entries[0].model) continue
+      for (const entry of entries) this.world.remove(entry.body)
       this.fixed.delete(id)
       changed = true
     }
-    for (const p of board.parts) {
-      if (!this.fixed.has(p.id)) {
-        const { half, center } = boxFor(p.model)
-        const body = this.world.addBox(half, placement(p).multiply(center))
-        this.fixed.set(p.id, { part: p, body })
+
+    return changed
+  }
+
+  private mount(board: Board, p: Part, value: number, movingRoot: boolean) {
+    let changed = false
+    const model = p.ejected ? '$openHolder' : p.model
+    const root = poseOf(board, p)
+    const entries = this.fixed.get(p.id) ?? []
+    const mount = (index: number, name: string, pose: T.Matrix4, moving: boolean) => {
+      let entry = entries[index]
+      if (!entry || entry.moving !== moving) {
+        if (entry) this.world.remove(entry.body)
+        const body = this.world.mount(name, pose, moving)
+        entry = entries[index] = { body, pose, model: name, moving }
+        changed = true
+      } else if (!entry.pose.equals(pose)) {
+        this.world.move(entry.body, pose)
+        entry.pose = pose
         changed = true
       }
-      if (openHolder(p) && !this.loose.has(p.id)) this.eject(p, board)
+      surface(entry.body, p)
+    }
+    mount(0, model, root, movingRoot)
+    bindings(model).forEach((m, i) => mount(i + 1, m.part, bind(new T.Matrix4(), root, m, value), true))
+    this.fixed.set(p.id, entries)
+    return changed
+  }
+
+  private syncLoose(board: Board, p: Part, value: number, rotor?: { angle: number }) {
+    let changed = false
+    const cell = !!p.ejected
+    const name = cell ? 'battery_cell' : p.model
+    const loosePart = cell ? { ...p, model: name, mass: undefined } : p
+    const mass = massOf(loosePart)
+    const saved = board.runtime?.bodies[p.id]
+    let entry = this.loose.get(p.id)
+    // A driven shaft rotates the assembly relative to its free support.
+    // Keep that prescribed rotation separate from the Bullet snapshot.
+    const bearing = rotor ? new T.Matrix4().makeRotationAxis(axes[p.axis ?? 'y'], rotor.angle) : origin
+    if (!entry || entry.mass !== mass || (saved && !matches(saved, entry.state))) {
+      const state = saved ?? entry?.state ?? initialBody(board, p)
+      if (entry) this.world.remove(entry.body)
+      const pose = (this.poses.get(p.id) ?? new T.Matrix4()).copy(bodyMatrix(state)).multiply(bearing)
+      const { body, articulate } = this.world.spawn(name, pose, mass, value, state)
+      const toModel = new T.Matrix4().makeTranslation(...massProp(name).center).invert()
+      entry = { model: name, body, value, articulate, bearing, mass, state, toModel, cell }
+      this.loose.set(p.id, entry)
+      this.poses.set(p.id, pose)
+      changed = true
+    }
+    if (entry.value !== value) {
+      entry.articulate(value)
+      entry.value = value
+      changed = true
+    }
+    if (!entry.bearing.equals(bearing)) {
+      entry.bearing = bearing
+      const pose = this.poses.get(p.id)!.copy(bodyMatrix(entry.state)).multiply(bearing)
+      this.world.move(entry.body, pose.clone().multiply(entry.toModel.clone().invert()))
+      changed = true
+    }
+    surface(entry.body, loosePart)
+    return changed
+  }
+
+  private sync(board: Board) {
+    if (board.gravity !== this.previous?.gravity) this.world.setGravity(board.gravity ?? 1)
+    const ceiling = board.parts.reduce((h, p) => Math.max(h, p.y + 96), 144)
+    const resize =
+      board.cols !== this.previous?.cols || board.rows !== this.previous?.rows || ceiling !== this.ceiling
+    let changed = resize
+    if (resize) {
+      this.ceiling = ceiling
+      if (this.floor) this.world.remove(this.floor)
+      this.floor = this.world.tray(board.cols, board.rows, ceiling)
+      // Bullet multiplies the two restitution coefficients on contact.
+      this.floor.rigid.setRestitution(1)
+    }
+    // A simulation tick shares the immutable placement list with its
+    // predecessor. Only driven parts and loose bodies need synchronizing.
+    const edited = board.parts !== this.previous?.parts
+    if (edited && this.prune(board)) changed = true
+    for (const p of board.parts) {
+      const rotor = board.runtime?.rotors[p.id]
+      if (!edited && !p.loose && !p.ejected && !rotor && !this.previous?.runtime?.rotors[p.id]) continue
+      const spin = spinOf(board, p)
+      const value = spin ?? animate(0, p, undefined, 0)
+      const bearing = spin === undefined ? rotor : undefined
+      if (!p.loose && this.mount(board, p, value, !!bearing)) changed = true
+      if ((p.loose || p.ejected) && this.syncLoose(board, p, value, p.ejected ? undefined : bearing))
+        changed = true
     }
     // A sleeping body may have lost its support.
-    if (changed) for (const b of this.loose.values()) b.rigid.activate(true)
+    if (changed) for (const { body } of this.loose.values()) body.rigid.activate(true)
     this.previous = board
   }
 
-  update(board: Board, dt: number) {
+  advance(board: Board, dt: number, forces: Record<string, Wrench> = {}): Record<string, BodyState> {
     if (board !== this.previous) this.sync(board)
-    if (!this.loose.size || !this.world.step(dt)) return
-    for (const [id, body] of this.loose) {
-      this.world.pose(body, this.poses.get(id)!).multiply(toModel)
+    if (!this.loose.size) return {}
+    const ticks = this.world.step(dt, () => {
+      for (const [id, { body }] of this.loose)
+        if (Object.hasOwn(forces, id)) this.world.apply(body, forces[id])
+    })
+    const result: Record<string, BodyState> = Object.create(null)
+    for (const [id, entry] of this.loose) {
+      if (ticks) {
+        const { body, toModel, bearing } = entry
+        const worldPose = this.world.pose(body, this.poses.get(id)!).multiply(toModel)
+        const pose = bearing === origin ? worldPose : worldPose.clone().multiply(bearing.clone().transpose())
+        entry.state = {
+          position: new T.Vector3().setFromMatrixPosition(pose).toArray(),
+          rotation: new T.Quaternion().setFromRotationMatrix(pose).normalize().toArray(),
+          velocity: components(body.rigid.getLinearVelocity()),
+          angular: components(body.rigid.getAngularVelocity()),
+        }
+      }
+      result[id] = entry.state
     }
+    return result
+  }
+
+  update(board: Board, dt: number) {
+    this.advance(board, dt)
   }
 
   dispose() {

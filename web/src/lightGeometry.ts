@@ -1,0 +1,254 @@
+import * as T from 'three'
+import type { Board, Part } from './types'
+import { animate, bind, type Binding } from './render/models'
+import { cellPose, poseOf, spinOf } from './worldModel'
+import geometry from './geometry/optical.json'
+
+const vec = () => new T.Vector3()
+type Shape = { boxes: number[][]; panes?: number[][]; movable: Binding[]; quads?: number[][][] }
+const shapes = geometry as unknown as Record<string, Shape>
+type Solid = { boxes: T.Box3[]; panes: T.Box3[]; quads: T.Vector3[][]; bounds: T.Box3 }
+const solids = new Map<string, Solid>()
+function solid(id: string) {
+  const cached = solids.get(id)
+  if (cached) return cached
+  const boxOf = (b: number[]) => new T.Box3(vec().fromArray(b), vec().fromArray(b, 3))
+  const boxes = shapes[id].boxes.map(boxOf)
+  const panes = (shapes[id].panes ?? []).map(boxOf)
+  const quads = (shapes[id].quads ?? []).map((q) => q.map((c) => vec().fromArray(c)))
+  const bounds = new T.Box3()
+  for (const box of [...boxes, ...panes]) bounds.union(box)
+  for (const quad of quads) for (const point of quad) bounds.expandByPoint(point)
+  const shape = { boxes, panes, quads, bounds }
+  solids.set(id, shape)
+  return shape
+}
+
+export type Aperture = {
+  part: Part
+  center: T.Vector3
+  normal: T.Vector3
+  right: T.Vector3
+  up: T.Vector3
+}
+type Body = {
+  part: Part
+  bounds: T.Box3
+  pose: T.Matrix4
+  inverse: T.Matrix4
+  shape: Solid
+  aperture?: Aperture
+}
+export type Hit = {
+  part?: Part
+  distance: number
+  point: T.Vector3
+  surface: boolean
+  aperture?: Aperture
+  normal?: T.Vector3
+}
+const size = 48
+const cell = (n: number) => Math.floor(n / size)
+const key = (x: number, z: number) => x * 65536 + z
+
+export class Grid<V> {
+  private cells = new Map<number, V[]>()
+  insert(v: V, a: T.Vector3, b = a) {
+    for (let x = cell(a.x); x <= cell(b.x); x++)
+      for (let z = cell(a.z); z <= cell(b.z); z++) {
+        const k = key(x, z)
+        if (!this.cells.has(k)) this.cells.set(k, [])
+        this.cells.get(k)!.push(v)
+      }
+  }
+  around(center: T.Vector3, range: number) {
+    const result: V[] = []
+    for (let x = cell(center.x - range); x <= cell(center.x + range); x++)
+      for (let z = cell(center.z - range); z <= cell(center.z + range); z++) {
+        const bucket = this.cells.get(key(x, z))
+        if (bucket) result.push(...bucket)
+      }
+    return result
+  }
+
+  // March just the crossed cells. A grazing sun on a large board can travel
+  // hundreds of cells, while most component rays visit only one or two.
+  along(ray: T.Ray, hit: Hit, visit: (v: V) => void) {
+    let x = cell(ray.origin.x),
+      z = cell(ray.origin.z)
+    const dx = ray.direction.x,
+      dz = ray.direction.z
+    const sx = Math.sign(dx),
+      sz = Math.sign(dz)
+    let tx = dx ? ((x + (dx > 0 ? 1 : 0)) * size - ray.origin.x) / dx : Infinity
+    let tz = dz ? ((z + (dz > 0 ? 1 : 0)) * size - ray.origin.z) / dz : Infinity
+    const visited = new Set<V>()
+    const inspect = (bucket: V[]) => {
+      for (const v of bucket)
+        if (!visited.has(v)) {
+          visited.add(v)
+          visit(v)
+        }
+    }
+    // A fallen loose body can be very far outside the board. Never walk
+    // millions of empty cells just because it enlarged the world bounds.
+    if (hit.distance * (Math.abs(dx) + Math.abs(dz)) > size * Math.max(32, this.cells.size * 4)) {
+      for (const bucket of this.cells.values()) inspect(bucket)
+      return
+    }
+    while (true) {
+      const bucket = this.cells.get(key(x, z))
+      if (bucket) inspect(bucket)
+      if (Math.min(tx, tz) > hit.distance) break
+      if (tx < tz) {
+        x += sx
+        tx += size / Math.abs(dx)
+      } else {
+        z += sz
+        tz += size / Math.abs(dz)
+      }
+    }
+  }
+}
+
+function boxNormal(box: T.Box3, point: T.Vector3, direction: T.Vector3) {
+  const near = (axis: 'x' | 'y' | 'z') =>
+    Math.abs(point[axis] - box.min[axis]) < 1e-6 ? -1 : Math.abs(point[axis] - box.max[axis]) < 1e-6 ? 1 : 0
+  // At an edge, prefer the face the ray actually crosses over one
+  // parallel to its travel (e.g. sunlight tracing down a stud wall).
+  const x = near('x'),
+    y = near('y'),
+    z = near('z')
+  const dx = Math.abs(x * direction.x),
+    dy = Math.abs(y * direction.y),
+    dz = Math.abs(z * direction.z)
+  if (dx >= dy && dx >= dz) return vec().setX(x)
+  return dy >= dz ? vec().setY(y) : vec().setZ(z)
+}
+
+// A board snapshot owns the exact transformed boxes, planes and double-sided
+// quads used by every component ray, virtual light and solar sample.
+export class LightGeometry {
+  private bodies = new Grid<Body>()
+  private glass = new Map<Part, Body[]>()
+  private slab: T.Box3
+  readonly apertures = new Grid<Aperture>()
+  readonly bounds: T.Box3
+  constructor(board: Board) {
+    this.slab = new T.Box3(vec().set(-18, -2, -18), vec().set(board.cols * 12 + 6, 0, board.rows * 12 + 6))
+    this.bounds = this.slab.clone()
+    for (const part of board.parts) {
+      const cell = cellPose(board, part)
+      const name = part.ejected ? '$openHolder' : part.model
+      if (!shapes[name]) continue
+      const root = poseOf(board, part)
+      this.add(part, name, root)
+      if (cell) this.add(part, 'battery_cell', cell)
+      for (const binding of shapes[name].movable) {
+        const turns = binding.channel === 'spin' ? spinOf(board, part) : undefined
+        const value = turns ?? animate(0, part, undefined, 0)
+        this.add(part, binding.part, bind(new T.Matrix4(), root, binding, value))
+      }
+    }
+  }
+  private add(part: Part, id: string, pose: T.Matrix4) {
+    const shape = solid(id)
+    if (shape.bounds.isEmpty()) return
+    const bounds = shape.bounds.clone().applyMatrix4(pose)
+    this.bounds.union(bounds)
+    const body: Body = { part, bounds, pose, inverse: pose.clone().invert(), shape }
+    if (shape.panes.length) {
+      const glass = new T.Box3()
+      for (const pane of shape.panes) glass.union(pane)
+      const span = glass.getSize(vec())
+      const center = glass.getCenter(vec()).applyMatrix4(pose)
+      body.aperture = {
+        part,
+        center,
+        normal: vec().setFromMatrixColumn(pose, 2).normalize(),
+        right: vec()
+          .setFromMatrixColumn(pose, 0)
+          .multiplyScalar(span.x / 2),
+        up: vec()
+          .setFromMatrixColumn(pose, 1)
+          .multiplyScalar(span.y / 2),
+      }
+      this.apertures.insert(body.aperture, center)
+    }
+    this.bodies.insert(body, bounds.min, bounds.max)
+    if (part.material === 'glass') {
+      if (!this.glass.has(part)) this.glass.set(part, [])
+      this.glass.get(part)!.push(body)
+    }
+  }
+  // Test membership in the union, so shared faces between two blocks
+  // of the same glass do not create spurious air/glass interfaces.
+  inside(part: Part, point: T.Vector3) {
+    return (
+      this.glass.get(part)?.some((body) => {
+        const local = point.clone().applyMatrix4(body.inverse)
+        return body.shape.boxes.some((box) => box.containsPoint(local))
+      }) ?? false
+    )
+  }
+
+  trace(origin: T.Vector3, direction: T.Vector3, range: number, source?: Part, target?: Part): Hit {
+    const ray = new T.Ray(origin, direction)
+    const point = ray.at(range, vec())
+    const result: Hit = { distance: range, point, surface: false }
+    const hit = vec(),
+      worldHit = vec(),
+      local = new T.Ray()
+    const record = (box?: T.Box3, body?: Body, aperture?: Aperture, quad?: T.Vector3[]) => {
+      const distance = body
+        ? worldHit.copy(hit).applyMatrix4(body.pose).distanceTo(origin)
+        : hit.distanceTo(origin)
+      if (distance < result.distance && distance > 0.001) {
+        result.surface = true
+        result.part = body?.part
+        result.aperture = aperture
+        result.distance = distance
+        ray.at(distance, point)
+        const normal = quad
+          ? T.Triangle.getNormal(quad[0], quad[1], quad[2], vec())
+          : boxNormal(box!, hit, body ? local.direction : direction)
+        if (body) normal.transformDirection(body.pose)
+        result.normal = normal.dot(direction) > 0 ? normal.negate() : normal
+      }
+    }
+    if (ray.intersectBox(this.slab, hit)) record(this.slab)
+    if (Math.min(point.y, origin.y) <= 1 && Math.max(point.y, origin.y) >= 0) {
+      // Only inspect posts in the ray segment at slab height.
+      const t = direction.y ? T.MathUtils.clamp((1 - origin.y) / direction.y, 0, result.distance) : 0
+      const a = ray.at(t, vec())
+      const b = direction.y > 0 ? origin : point
+      const stud = new T.Box3()
+      const x0 = Math.max(0, Math.ceil((Math.min(a.x, b.x) - 1.5) / 12))
+      const z0 = Math.max(0, Math.ceil((Math.min(a.z, b.z) - 1.5) / 12))
+      const x1 = Math.min(this.slab.max.x - 18, Math.max(a.x, b.x) + 1.5)
+      const z1 = Math.min(this.slab.max.z - 18, Math.max(a.z, b.z) + 1.5)
+      for (let x = 12 * x0; x <= x1; x += 12)
+        for (let z = 12 * z0; z <= z1; z += 12) {
+          stud.min.set(x - 1.5, 0, z - 1.5)
+          stud.max.set(x + 1.5, 1, z + 1.5)
+          if (ray.intersectBox(stud, hit)) record(stud)
+        }
+    }
+    this.bodies.along(ray, result, (b) => {
+      if (b.part === source || b.part === target || !ray.intersectsBox(b.bounds)) return
+      local.copy(ray).applyMatrix4(b.inverse)
+      for (const box of b.shape.boxes) if (local.intersectBox(box, hit)) record(box, b)
+      if (b.aperture && Math.abs(local.direction.z) > 1e-8)
+        for (const pane of b.shape.panes) if (local.intersectBox(pane, hit)) record(pane, b, b.aperture)
+      for (const quad of b.shape.quads) {
+        const [v0, v1, v2, v3] = quad
+        if (
+          local.intersectTriangle(v0, v1, v2, false, hit) ||
+          local.intersectTriangle(v0, v2, v3, false, hit)
+        )
+          record(undefined, b, undefined, quad)
+      }
+    })
+    return result
+  }
+}

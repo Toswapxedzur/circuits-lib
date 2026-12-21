@@ -28,14 +28,15 @@ import java.util.function.LongSupplier;
 import static com.minecart.server.web.WebCircuit.*;
 
 /** One simulation executor owns all live rooms. Legacy room files are read-only. */
-final class Rooms {
+final class Rooms implements AutoCloseable {
     private static final long RECONNECT_GRACE = TimeUnit.MINUTES.toNanos(5);
     private static final int MAX_IDLE_ROOMS = 64;
     private static final Gson JSON = new GsonBuilder().setStrictness(Strictness.STRICT).create();
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String SOLVE_ERROR = "ngspice could not solve this circuit. Check the wiring and source values.";
+    private static final String WORLD_ERROR = "The server could not simulate this 3D world.";
     private static final Set<String> MESSAGE_KEYS = Set.of("type", "room", "shared", "revision", "requestId",
-            "board", "devices", "charges", "restore", "running", "tick", "speed", "lights");
+            "board", "devices", "charges", "restore", "running", "tick", "speed", "lights", "runtime");
     private static final long MAX_INTEGER = 9_007_199_254_740_991L;
     private final Path directory;
     private final int maxParts;
@@ -43,20 +44,30 @@ final class Rooms {
     private final Map<String, Room> idle = new LinkedHashMap<>();
     private final LongSupplier clock;
     private final Map<Channel, Room> sessions = new HashMap<>();
+    private final WorldWorker worker;
 
     Rooms(Path directory, int maxParts) {
         this(directory, maxParts, System::nanoTime);
     }
 
     Rooms(Path directory, int maxParts, LongSupplier clock) {
+        this(directory, maxParts, clock, new WorldWorker());
+    }
+
+    Rooms(Path directory, int maxParts, LongSupplier clock, WorldWorker worker) {
         this.clock = clock;
         this.directory = directory;
         this.maxParts = maxParts;
+        this.worker = worker;
     }
 
     private record Snapshot(boolean shared, long revision, long tick, boolean running,
-                            JsonObject board, JsonArray devices, Map<String, Double> charges,
+                            JsonObject board, JsonObject runtime, JsonArray devices, Map<String, Double> charges,
                             Map<String, Reading> readings, double ms) {}
+
+    @Override public void close() {
+        worker.close();
+    }
 
     private static final class Room {
         final String id;
@@ -68,6 +79,7 @@ final class Rooms {
         long emptySince;
         double speed = 1;
         double stepsDue;
+        boolean settled;
         Map<String, Reading> seed;
         WebCircuit circuit;
         Snapshot snapshot;
@@ -88,6 +100,7 @@ final class Rooms {
                     "shared", s.shared, "board", s.board, "revision", s.revision, "running", s.running,
                     "charges", s.charges, "tick", s.tick)).getAsJsonObject();
             state.addProperty("speed", speed);
+            if (s.runtime != null) state.add("runtime", s.runtime);
             Map<String, Reading> feedback = s.readings != null ? s.readings : seed;
             if (feedback != null) {
                 JsonObject lights = new JsonObject();
@@ -102,9 +115,11 @@ final class Rooms {
 
         String frame() {
             Snapshot s = snapshot;
-            return JSON.toJson(Map.of("type", "frame", "revision", s.revision, "tick", s.tick,
-                    "readings", s.readings, "ms", s.ms));
+            return JSON.toJson(new Frame("frame", s.revision, s.tick, s.readings, s.ms, s.runtime));
         }
+
+        private record Frame(String type, long revision, long tick, Map<String, Reading> readings,
+                             double ms, JsonObject runtime) {}
 
         void broadcast(String message) {
             for (Channel peer : peers) send(peer, message);
@@ -195,6 +210,8 @@ final class Rooms {
                 return;
             }
             require(MESSAGE_KEYS.containsAll(input.keySet()));
+            require(!input.has("runtime") || type.equals("open") && !input.has("room")
+                    || type.equals("edit") && input.has("charges"));
             require(!input.has("lights") || type.equals("open"));
             require(!input.has("speed") || type.equals("open") || type.equals("speed"));
             require(!input.has("restore") || ("edit".equals(type) && !input.has("charges")));
@@ -223,6 +240,8 @@ final class Rooms {
             }
         } catch (SolveFailed failure) {
             send(client, error(SOLVE_ERROR));
+        } catch (WorldWorker.Failed failure) {
+            send(client, error(WORLD_ERROR));
         } catch (IOException failure) {
             send(client, error("Could not read this room."));
         } catch (RuntimeException failure) {
@@ -238,25 +257,8 @@ final class Rooms {
             byte[] token = new byte[16];
             RANDOM.nextBytes(token);
             String id = HexFormat.of().formatHex(token);
-            WebCircuit circuit = new WebCircuit(input, parseCharges(input, "charges", maxParts), maxParts);
-            Snapshot initial = new Snapshot(shared, 0, initialTick(input), bool(input, "running"),
-                    circuit.board, circuit.devices, circuit.charges(), null, 0);
             require(!active.containsKey(id) && !idle.containsKey(id) && !Files.exists(file(id)));
-            room = new Room(id, circuit, initial);
-            if (input.has("speed")) room.speed = speed(input);
-            if (input.has("lights")) {
-                // Retain the accepted local optical feedback for the next native tick.
-                var lights = input.getAsJsonObject("lights");
-                room.seed = new HashMap<>();
-                for (var item : circuit.devices) {
-                    JsonObject device = item.getAsJsonObject();
-                    String key = string(device, "id");
-                    if (device.has("optical") && lights.has(key)) {
-                        room.seed.put(key, new Reading(0, 0, null, fraction(lights, key)));
-                    }
-                }
-                require(room.seed.size() == lights.size());
-            }
+            room = create(id, input, shared, 0, null, 0);
             room.recordPresses(client);
         } else {
             String id = string(input, "room").toLowerCase(Locale.ROOT);
@@ -267,8 +269,9 @@ final class Rooms {
             if (room == null && Files.isRegularFile(file(id))) {
                 JsonObject saved = parse(Files.readString(file(id)));
                 Snapshot snapshot = JSON.fromJson(saved, Snapshot.class);
-                WebCircuit circuit = new WebCircuit(saved, parseCharges(saved, "charges", maxParts), maxParts);
-                room = new Room(id, circuit, snapshot);
+                if (snapshot.shared == shared) {
+                    room = create(id, saved, shared, snapshot.revision, snapshot.readings, snapshot.ms);
+                }
             }
             if (room == null || room.snapshot.shared != shared) {
                 send(client, JSON.toJson(Map.of("type", "error", "code", "expired",
@@ -293,6 +296,57 @@ final class Rooms {
         for (String presence : room.presence.values()) send(client, presence);
     }
 
+    private Room create(String id, JsonObject input, boolean shared, long revision,
+                        Map<String, Reading> readings, double ms) {
+        boolean running = bool(input, "running");
+        long tick = initialTick(input);
+        double rate = input.has("speed") ? speed(input) : 1;
+        try {
+            Setup setup = configure(id, input, parseCharges(input, "charges", maxParts), null);
+            WebCircuit circuit = setup.circuit;
+            Snapshot initial = new Snapshot(shared, revision, tick, running, circuit.board, setup.runtime,
+                    circuit.devices, circuit.charges(), readings, ms);
+            Room room = new Room(id, circuit, initial);
+            room.speed = rate;
+            if (input.has("lights")) {
+                // Retain the accepted local optical feedback for the next native tick.
+                var lights = input.getAsJsonObject("lights");
+                room.seed = new HashMap<>();
+                // A moving blocker can remove a sensor's last path after its last reading.
+                require(lights.isEmpty() || setup.runtime != null);
+                for (var item : circuit.board.getAsJsonArray("parts")) {
+                    JsonObject part = item.getAsJsonObject();
+                    String key = string(part, "id");
+                    if (lights.has(key) && Set.of("photo", "photodiode", "solar_panel").contains(string(part, "model"))) {
+                        room.seed.put(key, new Reading(0, 0, null, fraction(lights, key)));
+                    }
+                }
+                require(room.seed.size() == lights.size());
+            }
+            return room;
+        } catch (RuntimeException failure) {
+            worker.dispose(id);
+            throw failure;
+        }
+    }
+
+    private record Setup(WebCircuit circuit, JsonObject runtime) {}
+
+    private Setup configure(String id, JsonObject input, Map<String, Double> charges, Snapshot previous) {
+        // Validate the submitted design and terminal list before passing anything to Node.
+        WebCircuit design = new WebCircuit(input, charges, maxParts);
+        if ("2d".equals(string(design.board, "mode"))) {
+            require(!input.has("runtime"));
+            return new Setup(design, null);
+        }
+        JsonObject runtime = previous == null ? input.getAsJsonObject("runtime") : previous.runtime;
+        if (input.has("runtime")) validateRuntime(runtime, design.board, maxParts);
+        var plan = worker.compute(id, design.board, runtime, previous == null ? null : previous.board, null, false);
+        WebCircuit circuit = plan.devices().equals(design.devices) ? design
+                : WebCircuit.computed(design.board, plan.devices(), charges, maxParts);
+        return new Setup(circuit, plan.runtime());
+    }
+
     private void change(Room room, String type, JsonObject input) {
         if ("step".equals(type)) {
             advance(room, true);
@@ -315,11 +369,17 @@ final class Rooms {
             }
             charges.putAll(s.charges);
         }
-        WebCircuit next = edit ? new WebCircuit(input, charges, maxParts) : room.circuit;
-        Snapshot updated = new Snapshot(s.shared, s.revision + 1, reset ? initialTick(input) : s.tick, running,
-                next.board, next.devices, next.charges(), edit ? null : s.readings, edit ? 0 : s.ms);
+        long tick = reset ? initialTick(input) : s.tick;
+        Setup setup = edit ? configure(room.id, input, charges, reset ? null : s) : new Setup(room.circuit, s.runtime);
+        WebCircuit next = setup.circuit;
+        Snapshot updated = new Snapshot(s.shared, s.revision + 1, tick, running, next.board, setup.runtime,
+                next.devices, next.charges(), edit ? null : s.readings, edit ? 0 : s.ms);
         if (rate) room.speed = speed(input);
-        if (edit) room.seed = null;
+        if (edit) {
+            if (s.runtime != null && setup.runtime == null) worker.dispose(room.id);
+            room.seed = null;
+            room.settled = false;
+        }
         if (rate || reset || running != s.running) room.stepsDue = 0;
         room.circuit = next;
         room.snapshot = updated;
@@ -333,27 +393,59 @@ final class Rooms {
         Snapshot s = room.snapshot;
         try {
             long started = System.nanoTime();
-            Map<String, Reading> readings = room.circuit.step(s.charges, s.readings != null ? s.readings : room.seed);
+            Map<String, Reading> previous = s.readings != null ? s.readings : room.seed;
+            Map<String, Reading> readings = room.circuit.step(s.charges, previous);
+            Setup next = motion(room, readings, false);
+            // Correct at the final pose from the same starting charge. Only the
+            // corrected solve is committed, and the physical world advances once.
+            if (next.circuit != room.circuit) readings = next.circuit.step(s.charges, previous);
             double ms = (System.nanoTime() - started) / 1e6;
             Snapshot updated = new Snapshot(s.shared, s.revision + (single ? 1 : 0), s.tick + 1, s.running,
-                    s.board, s.devices, room.circuit.charges(), readings, ms);
+                    s.board, next.runtime, next.circuit.devices, next.circuit.charges(), readings, ms);
             room.seed = null;
+            room.settled = false;
+            room.circuit = next.circuit;
             room.snapshot = updated;
         } catch (RuntimeException failure) {
-            // A native tick already mutated the live capacitor objects. Roll them back too.
-            JsonObject input = new JsonObject();
-            input.add("board", s.board);
-            input.add("devices", s.devices);
-            room.circuit = new WebCircuit(input, s.charges, maxParts);
+            // A failed correction can leave both the native capacitors and the
+            // cached collision world ahead of the last committed checkpoint.
+            if (s.runtime != null) worker.dispose(room.id);
+            room.circuit = WebCircuit.computed(s.board, s.devices, s.charges, maxParts);
             throw failure;
         }
+    }
+
+    // Reuse the native circuit when its netlist and sensor links remain unchanged.
+    private Setup motion(Room room, Map<String, Reading> readings, boolean paused) {
+        Snapshot s = room.snapshot;
+        if (s.runtime == null) return new Setup(room.circuit, null);
+        var plan = worker.compute(room.id, s.board, s.runtime, null, readings, paused);
+        WebCircuit next = plan.devices().equals(s.devices) ? room.circuit
+                : WebCircuit.computed(s.board, plan.devices(), s.charges, maxParts);
+        return new Setup(next, plan.runtime());
+    }
+
+    private void settle(Room room) {
+        Snapshot s = room.snapshot;
+        if (room.settled || s.runtime == null || s.runtime.getAsJsonObject("bodies").isEmpty()) return;
+        Setup next = motion(room, s.readings, true);
+        room.settled = next.runtime.get("bodies").equals(s.runtime.get("bodies"));
+        if (next.runtime.equals(s.runtime)) return;
+        room.circuit = next.circuit;
+        room.snapshot = new Snapshot(s.shared, s.revision, s.tick, false, s.board, next.runtime,
+                next.circuit.devices, s.charges, s.readings, s.ms);
+        room.broadcast(JSON.toJson(Map.of("type", "physics", "revision", s.revision,
+                "tick", s.tick, "runtime", next.runtime)));
     }
 
     void tick() {
         expireIdle();
         for (Room room : active.values()) {
-            if (!room.snapshot.running) continue;
             try {
+                if (!room.snapshot.running) {
+                    settle(room);
+                    continue;
+                }
                 // Preserve 50 ms electrical integration even when playback is faster or slower.
                 room.stepsDue += room.speed;
                 while (room.stepsDue >= 1) {
@@ -363,9 +455,11 @@ final class Rooms {
                 }
             } catch (RuntimeException failure) {
                 Snapshot s = room.snapshot;
+                room.settled = true;
                 room.snapshot = new Snapshot(s.shared, s.revision + 1, s.tick, false,
-                        s.board, s.devices, s.charges, s.readings, s.ms);
-                String reason = failure instanceof SolveFailed ? SOLVE_ERROR : "Simulation failed.";
+                        s.board, s.runtime, s.devices, s.charges, s.readings, s.ms);
+                String reason = failure instanceof SolveFailed ? SOLVE_ERROR
+                        : failure instanceof WorldWorker.Failed ? WORLD_ERROR : "Simulation failed.";
                 room.broadcast(error(reason + " Paused at the last complete tick."));
                 room.broadcast(room.state());
             }
@@ -375,24 +469,38 @@ final class Rooms {
     private void releaseButtons(Room room, Set<String> released) {
         if (released.isEmpty()) return;
         Snapshot s = room.snapshot;
-        JsonObject input = new JsonObject();
         JsonObject board = s.board.deepCopy();
-        JsonArray devices = s.devices.deepCopy();
         for (var item : board.getAsJsonArray("parts")) {
             JsonObject part = item.getAsJsonObject();
             if (released.contains(string(part, "id"))) part.addProperty("control", 0);
         }
+        Setup next = releasePlan(room.id, s, board, released);
+        room.circuit = next.circuit;
+        room.snapshot = new Snapshot(s.shared, s.revision + 1, s.tick, s.running,
+                board, next.runtime, next.circuit.devices, next.circuit.charges(), null, 0);
+        room.presses.keySet().removeAll(released);
+        room.seed = null;
+        room.settled = false;
+    }
+
+    private Setup releasePlan(String id, Snapshot s, JsonObject board, Set<String> released) {
+        if (s.runtime != null) {
+            try {
+                // A moving button can cast a different shadow after its owner leaves.
+                var plan = worker.compute(id, board, s.runtime, s.board, null, false);
+                return new Setup(WebCircuit.computed(board, plan.devices(), s.charges, maxParts), plan.runtime());
+            } catch (RuntimeException failure) {
+                // Still open the contacts if the worker fails during channel teardown.
+                // The next successful motion pass will refresh visibility.
+                worker.dispose(id);
+            }
+        }
+        JsonArray devices = s.devices.deepCopy();
         for (var item : devices) {
             JsonObject device = item.getAsJsonObject();
             if (released.contains(string(device, "id"))) device.addProperty("kind", "NONE");
         }
-        input.add("board", board);
-        input.add("devices", devices);
-        room.circuit = new WebCircuit(input, s.charges, maxParts);
-        room.snapshot = new Snapshot(s.shared, s.revision + 1, s.tick, s.running,
-                board, devices, room.circuit.charges(), null, 0);
-        room.presses.keySet().removeAll(released);
-        room.seed = null;
+        return new Setup(WebCircuit.computed(board, devices, s.charges, maxParts), s.runtime);
     }
 
     void leave(Channel client) {
@@ -412,6 +520,7 @@ final class Rooms {
             room.broadcast(room.state());
         } else {
             active.remove(room.id);
+            if (room.snapshot.runtime != null) worker.dispose(room.id);
             room.emptySince = clock.getAsLong();
             idle.put(room.id, room);
             expireIdle();

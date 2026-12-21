@@ -12,20 +12,23 @@ To merge, commit both branches, switch to the destination, then open **Merge**. 
 
 ## Workshop
 
-- **I** opens the instruments. Compare two probes, choose a visualization, record and replay readings, or export CSV or JSON. Heat estimates resistive loss and field markers show the local direction around a branch. Replay displays recorded readings over the live workbench. Pause local simulation to rewind to a recent sample. Loose-body motion is outside the electrical timeline.
+- **I** opens the instruments. Compare two probes, choose a visualization, record and replay readings, or export CSV or JSON. The Heat overlay reports estimated resistive power loss and field markers show the local direction around a branch. Replay displays recorded readings over the live workbench. Pause local simulation to rewind to a recent sample. Loose-body motion is outside the electrical timeline.
 - The rolling timeline holds up to 600 samples or 120,000 part-samples. An experiment holds up to 3,600 samples or 240,000 part-samples. Export before leaving a branch, switching projects or starting another recording.
-- **Environment** controls temperature, sunlight, ambient illumination and loose-cell gravity. Temperature ranges from −40 to 125 °C and the modeled resistances use a shared 100 ppm/°C coefficient around 27 °C. Graphics options, camera bookmarks, keyboard shortcuts, part collections and reusable modules stay in this browser.
+- **Environment** controls temperature, sunlight, ambient illumination gravity, wind, water level and flow. Temperature ranges from −40 to 125 °C and the modeled resistances use a shared 100 ppm/°C coefficient around 27 °C. Graphics options, camera bookmarks, keyboard shortcuts, part collections and reusable modules stay in this browser.
 - **P** hides the editor controls for presentation. Press Escape to return. The design menu lets you reassign shortcuts.
 - **Share or publish** creates a separate snapshot from a cloud design. Publish an unlisted link or a public design, tutorial, challenge or assignment. Select an author to browse their public work. Remix creates a device copy with attribution for public originals. Use **Community** to manage publications and review submissions. Use **Simulation → Live** for simultaneous editing.
 
+## Mechanics and environment
+
+Select a 3D part and expand **Mechanical link**, **Body** or **Magnetism & flow**. Use **Environment → World → Show fields** to see drives and sampled fields. The [physics guide](PHYSICS3D.md) covers materials, release, linked shafts, fans, current trips, magnetic switches, water and the simulation limits.
+
 ## Optics
 
-- A laser travels a total of 20 post spacings across its path. It stops at obstructions, reflects off mirrors, refracts through focusing lenses and divides at splitters. The ray model keeps 92% of power at a mirror, 94% at a lens and 90% across both outputs of a splitter. Each source traces up to 64 segments and drops paths below 0.1% power. Select an optical part to adjust it or drag the head to aim.
-- A beam must hit the active area of a detector to drive it. Spotlights cast a soft cone up to 10 spacings away. Bulbs emit in all directions and LEDs favor the side facing out of the lens.
-- The 3D solver tests sight lines against the board, posts and placed part geometry. It uses fixed envelopes for momentary buttons, excludes cosmetic rotation and does not track loose cells in flight. The **Shadows** switch affects rendering only.
-- New photoresistors and photodiodes start with zero background light. Older parts retain their background setting. Reduce it if the sensor is already saturated. A solar panel combines its sunlight setting, shade and nearby sources. The percentages are normalized gameplay inputs.
-- Each sensor samples up to 32 direct source paths. Each tick checks which sources draw over 0.1 mA in magnitude, then corrects changed illumination once from the same starting charge. Chains and feedback loops can take multiple ticks to settle.
-- The renderer uses dim ambient light, normal emission, wider spill, ray-marched spotlight volumes and up to four local shadow maps with spotlights first. Contact shading and reflections are screen-space effects. Only the simulated optical paths drive sensors. Screen-space reflections are visual.
+- A single [transport model](src/lightPaths.ts) supplies the visible rays, projectors, detector surfaces, optical path overlay and circuit inputs. It uses current part transforms including moving shutters, blades, lenses, mirrors, loose bodies and ejected cells. A laser must hit a detector's active area. **Shadows** only changes the rendering budget.
+- Set a source tint and brightness, or choose a red, green or blue receiver filter. An unfiltered sensor receives total normalized power. Each color filter admits its share of that power. New photoresistors and photodiodes start with zero background. A solar panel samples the sun at nine positions and also responds to local sources.
+- Lasers travel up to 20 post spacings across 64 segments. A mirror keeps 92% of incident power, a focusing lens 94% and a splitter divides 90% between its outputs. Glass bends laser rays with Snell's law and reflects a fraction at each interface. Steel can reflect a beam. Aim a head by dragging it or editing its angle.
+- Lamps, LEDs and spotlights also illuminate through optics. Broad beams use aperture samples, up to six secondary generations and twelve secondary lights per source, including up to three diffuse patches. Each receiver uses its strongest 32 source contributions. Illumination requires more than 0.1 mA of source current in magnitude. Optical feedback is corrected once per electrical solve, so long feedback chains can take several ticks to settle.
+- Ray-marched cones share the directional paths and local shadows. The renderer prioritizes directional projectors for eight local shadow maps and retains up to 32 paths per crowded grid cell. Detector faces use the sensor calculation even if a renderer budget is full. Screen-space reflections and contact shading are visual finishing passes.
 
 ## Run from source
 
@@ -49,9 +52,9 @@ Local simulation also works with just the production files hosted at the root of
 | Cloud | Native ngspice in Java | Temporary private session with one connected client. Storage stays independent. |
 | Live | Native ngspice in Java | Everyone with the link can edit and control playback. Open the invite and choose **Join**. |
 
-Switching simulation keeps the same design, elapsed time and capacitor charge. Joining another live session creates an independent saved design once the invite is accepted. The physical editor runs in the browser in all modes. Shared rooms exchange committed edits. Concurrent edits use server revisions. A disconnected client can work on a local copy. Look for a recovered world if an unacknowledged board edit was interrupted. Only connected rooms run. See [server configuration and access limits](SERVER.md) before using a non-loopback network. Localhost links work on the same machine only.
+Switching simulation keeps the design, elapsed time, charge and physical checkpoint. Joining another live session creates an independent saved design once the invite is accepted. The browser draws the editor in every mode. Shared rooms exchange committed edits and authoritative motion. Concurrent edits use server revisions. A disconnected client can work on a local copy. Look for a recovered world if an unacknowledged board edit was interrupted. Only connected rooms run. See [server configuration and access limits](SERVER.md) before using a non-loopback network. Localhost links work on the same machine only.
 
-The first offline cache contains about 24 MB of raw files, including the embedded ngspice worker and Bullet. Updates activate after previous tabs close. Browser data and caches may be cleared or evicted. Export worlds you want to keep. Web JSON stores board, configuration, charge, elapsed steps and run state, excluding room credentials. The 3D importer also reads desktop physical placement arrays. That format retains only models and matrices. Import infers dimensions starting at 8 by 8 and restores default settings. Desktop binary saves are separate.
+The first offline cache contains about 25 MB of raw files, including the embedded ngspice worker and Bullet. Updates activate after previous tabs close. Browser data and caches may be cleared or evicted. Export worlds you want to keep. Web JSON stores board, configuration, motion, trips, charge, elapsed steps and run state, excluding room credentials. The 3D importer also reads desktop physical placement arrays. That format retains only models and matrices. Import infers dimensions starting at 8 by 8 and restores default settings. Desktop binary saves are separate.
 
 ## Controls
 
@@ -61,16 +64,16 @@ The first offline cache contains about 24 MB of raw files, including the embedde
 | Place | Select a card or use the arrow keys. Use **R** to rotate and **[** or **]** to change the anchored terminal. Click or tap a post. **Escape** returns to the cursor. |
 | Edit | Select a part to edit values and locks. Drag to move. Use **R** to rotate and Delete to remove. Use Command or Control with **Z** for undo and add Shift for redo. Stacked parts need support. |
 | Navigate | Drag empty space to orbit or pan the schematic. Shift-drag pans in 3D. Scroll or pinch to zoom. **F** fits. The cube menu offers top view, lighting and mouse capture for WASD flight. |
-| Simulate | Space toggles playback with board focus. Pause to step by 50 ms. Reset clears time and stored charge. Drag a dial or slider, click a switch or hold a push button. Alt-drag moves a control by its body. |
+| Simulate | Space toggles playback with board focus. Pause to step by 50 ms. Reset clears time, motion, trips and stored charge. Drag a dial or slider, click a switch or hold a push button. Alt-drag moves a control by its body. |
 | Wire a schematic | Drag from a terminal or use Wire. Hold Shift for a diagonal. Use Junction for an explicit tap. Alt-drag to detach. Set Motion in the inspector or switch a wire between rigid and flexible. |
 
 ## Kit behavior
 
 The 3D drawer groups 82 entries by family, including rating variants. The 21 original IDs still work in schematics, saved worlds and desktop layout files. Use **Export** for boards containing new parts. A long wire mounts by its two ends and conducts at each top stud. The crank and fan need clearance to turn.
 
-The analog meters use 0–6 V and 0–100 mA scales. Hover the moving scale or hold the meter for the signed value. The T resistor divides a 1,010 Ω track at its center contact. The generator models voltage proportional to crank speed. The microphone, tilt, reed, touch, vibration and IR controls use simulated inputs. A digit is set manually and the piezo acts as a resistive load. Audio modules, speaker, generic IC, blank plate and loose accessories are placeable models without audio or circuit behavior. The PNP uses the desktop NPN approximation.
+The analog meters use 0–6 V and 0–100 mA scales. Hover the moving scale or hold the meter for the signed value. The T resistor divides a 1,010 Ω track at its center contact. The generator models voltage proportional to crank speed. The reed responds to magnets and manual input. The microphone, tilt, touch, vibration and IR controls use simulated inputs. A digit is set manually and the piezo acts as a resistive load. Audio modules, speaker, generic IC, blank plate and loose accessories are placeable models without audio or circuit behavior. The PNP uses the desktop NPN approximation.
 
-[Selected art and regeneration](art/README.md) documents the offline model and texture intake. The [planar solver](PHYSICS2D.md) supports continuous poses and the four lock modes. [Bullet physics](PHYSICS3D.md) runs on a separate 60 Hz clock. Each browser simulates its own loose cell. Reloading an ejected holder launches it again.
+[Selected art and regeneration](art/README.md) documents the offline model and texture intake. The [planar solver](PHYSICS2D.md) supports continuous poses and the four lock modes. [Bullet physics](PHYSICS3D.md) uses 60 Hz mechanical steps. Reloading a design restores its loose parts.
 
 ## Verification
 

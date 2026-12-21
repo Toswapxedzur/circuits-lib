@@ -1,17 +1,30 @@
-# 3D battery physics
+# The 3D workbench
 
-Select a battery holder on the snap board and choose **Eject cell**. The positive-Z bay opens and a loose battery pops out. Clicking the loose cell selects the corresponding holder. **Reinsert cell** returns the cell to the holder from anywhere on the board. Pausing the electrical simulation stops motor spin while the loose cell keeps falling.
+The same [stepping code](src/sim/physicalWorld.ts) drives local, Cloud and Live designs. Local runs Bullet and ngspice in a browser worker. In a room, Java runs native ngspice, calls the [shared world worker](scripts/worldServer.ts) and broadcasts one authoritative checkpoint to all clients. See [server setup](SERVER.md) for the Node dependency.
 
-## How it works
+## Controls
 
-[physics.ts](src/render/physics.ts) ports the desktop [EntityWorld](../display/src/main/java/com/minecart/display/entity/EntityWorld.java) and [WorldClock](../display/src/main/java/com/minecart/display/entity/WorldClock.java) to Bullet through `ammojs3`. The production build includes the JavaScript loader and WebAssembly binary in the offline cache.
+- In the Inspector, expand **Body** to set material, mass, friction, restitution and launch velocity. **Release part** disconnects the terminals and starts the part one post spacing above its mount. Its mounting space stays reserved. Remove any dependent parts first. **Return to board** restores the connection. Use **Environment → World → Return all loose parts** to retrieve everything.
+- **Eject cell** opens a battery holder and disconnects it. Selecting the cell opens the holder's Inspector. Moving the empty holder leaves the cell in flight. **Reinsert cell** restores power.
+- **Mechanical link** connects a shaft, reversing gear, torsion hinge or spring to another part. Choose a driver by model and mounting coordinates. The ratio is output speed divided by input speed in magnitude. A hinge adds restoring torque. A spring resists changes in separation from the initial offset. Release at least one end for linear motion.
+- **Motor physics** enables inertia, torque and back EMF. Adding a rotary link enables this automatically. A running motor can turn a mirror or back-drive a generator. Raising the load can stall a drive and increase its current. Unlinked motors with this option off keep their earlier electrical ratings. Their phase still drives drawing, optical obstruction and collision.
+- **Trip current** is an optional instantaneous current limit in amperes. Exceeding it opens the component until you change the limit or reset the simulation. A disconnected capacitor retains charge. There is no thermal model. The existing manual circuit temperature setting is independent.
+- **Magnetism & flow** sets signed magnet strength along local X, coil turns, drag area multiplier and lift. Steel responds to magnetic fields. A reed can close from its field or the manual switch.
+- **Environment → World** controls gravity, wind, the water surface and current. **Show fields** draws sampled air and water velocities, magnetic directions and mechanical links. It also reveals the water surface. Switching the overlay off leaves the forces active.
 
-- The world advances at 60 Hz with up to five ticks of catch-up per frame. Bullet takes two 1/120-second substeps per tick. Gravity defaults to −30 along Y, friction is 0.9 and cell mass is 1.2. **Environment → World → Gravity** scales that acceleration from 0× to 4×. Changes apply to cells in flight and preserve their velocity.
-- The ground is the board plate. Each component has one fixed box from the committed [collision metadata](src/geometry/metadata.json), yawed and translated with the part. Raised decorations and individual board studs do not add extra collision surfaces. The loose cell's box includes its terminal. The renderer corrects the half-unit difference between that box's center and the model origin.
-- The launch follows [EntityDemoApp](../display/src/main/java/com/minecart/display/render/engine/EntityDemoApp.java) at 13 units/s along the holder and 9 units/s up. The spawn point clears the real tray. The launch points toward the roomier end of the board so the cell can tip over the edge of the holder.
-- [assets.mjs](scripts/assets.mjs) bakes an extra holder mesh by omitting the five elements of one seated cell. The original holder, other bay, and loose cell all retain their committed art. The loose cell shares the opaque battery-cell instance buffer, shadow pass and ray picking. It receives its full rotation and position from Bullet.
-- Setting `Part.ejected` disconnects the holder and creates one loose body. The board stores that flag. The flight and resting pose are local to each renderer, so a fresh load of an ejected holder launches the cell again. Reinsertion or deleting the holder removes and frees its body, motion state and shape. Moving other components preserves the loose body's pose and wakes it if its support may have changed.
+## Time and persistence
 
-## Verification
+A 50 ms tick first measures currents and checks current limits. Three mechanical steps at 60 Hz each include two Bullet substeps at 120 Hz. The final pose sets the optical paths, reed contacts and motor voltages. A changed circuit is measured again from the original capacitor charges. Only the final result commits. Electrical pause holds shafts and electrical readings, while loose parts can continue to move under gravity, flow and the last measured drive currents. The paused loop stops when their states stop changing.
 
-From `web/` run `npm test`. [Bullet tests](tests/render-physics.test.ts) load the installed WebAssembly bytes directly. They check substeps, gravity, a cell settling on a 28° incline, repeated ejection and reinsertion, rotated holders, independent cells and disposal. [Renderer tests](tests/render.test.ts) cover the opened tray, moving cell ray hits, shadow invalidation and motor pause.
+Working copies, downloads, room state and recorder samples retain body positions, orientations, linear and angular velocities, rotor angles, speeds, torques, reed states and trips. New branches, historical restores and simulation resets start with fresh physical state. Recreating a deleted part through undo starts its motion anew. The rendering camera never advances physics.
+
+## Model and limits
+
+- Positions use 12 units per post, +Y up, gravity −30 at 1×. Bullet uses compound shapes built from modeled boxes and thin faces. Estimated mass and inertia sum rest-pose contributions, so overlapping pieces can overestimate volume. Panels have a 0.04-unit contact skin. The board is a flat plate with invisible travel limits at its edges and above it to keep released parts within reach.
+- A rotary tree reflects inertia by the squared speed ratio. Motor windings use one quarter of rated resistance, with a 0.1 Ω minimum. Torques use N·m with a board-scale conversion, and driven speeds are bounded at 500 rad/s. Ideal shaft constraints transmit loads without modeling individual teeth. The electrical contacts of mounted parts stay at their mounting points.
+- Magnetic dipoles have a finite core and induced steel attraction. The reed closes at 0.10 and reopens below 0.075 in normalized field units. Fluid forces sample eight points on an equivalent box to model drag, lift, partial immersion and buoyancy. Fans add a spreading wake, thrust and shaft load. Water is a level surface with an imposed flow. There is no free-surface wave or electrical leakage solver.
+- [Optics](README.md#optics) uses the same transforms as the renderer. The overlay limits detailed clusters to 32 fans and 24 magnets. All sources still contribute to sampled forces.
+
+## Checks
+
+From `web/`, run `npm test`. [Integrated checks](tests/live.test.ts) cover a motor-driven beam and detector, overload, paused coil current, independent cell motion, high-speed release and module links. [Bullet checks](tests/render-physics.test.ts) use the actual WASM binary. With the [server](SERVER.md) running, `npm run parity` compares the browser solver and server, including rotor angles and contact states.

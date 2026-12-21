@@ -1,24 +1,78 @@
 import * as T from 'three'
+import { fanSpeed } from '../fields'
 import type { Board, Part, Readings } from '../types'
-import { appearance } from './optics'
+import { cellPose, poseOf, spinOf } from '../worldModel'
+import { appearance, detectorColor, detectorMask } from './optics'
 import { animate, bind, type Binding, type Models } from './models'
 
-interface Instance {
-  part: Part
-  root: T.Matrix4
-  pose: T.Matrix4
-  binding?: Binding
-  dynamic?: boolean
-  value: number
+type Group = { mesh: T.InstancedMesh; instances: Instance[] }
+const batchKey = (g: T.BufferGeometry, m: T.Material) => g.id + ':' + m.id
+type Cells = ReadonlyMap<string, T.Matrix4>
+
+function looseCell(board: Board, part: Part, entities?: Cells) {
+  if (!board.runtime && entities?.has(part.id)) return entities.get(part.id)!
+  return cellPose(board, part)!
 }
-type Group = { mesh: T.InstancedMesh; instances: Instance[]; moving: boolean }
+
+// The opaque and glass slots of one piece share exactly one transform.
+class Instance {
+  readonly slots: { mesh: T.InstancedMesh; index: number }[] = []
+  readonly pose: T.Matrix4
+  constructor(
+    readonly part: Part,
+    readonly root: T.Matrix4,
+    readonly binding?: Binding,
+    public value = 0,
+    readonly cell = false,
+  ) {
+    this.pose = binding ? bind(new T.Matrix4(), root, binding, value) : root
+  }
+}
+
+function channelValue(
+  board: Board,
+  part: Part,
+  binding: Binding,
+  previous: number,
+  readings: Readings,
+  dt: number,
+) {
+  if (binding.channel === 'spin') {
+    // A solver angle of zero is as authoritative as any other angle. Keep
+    // rate-based animation for previews and shafts outside the solver.
+    const turns = spinOf(board, part)
+    if (turns !== undefined) return turns
+    if (part.model === 'fan') return (previous + (fanSpeed(board, part, readings) * dt) / (2 * Math.PI)) % 1
+  }
+  return animate(previous, part, readings[part.id], dt)
+}
+
+const sensors = new Set(['photo', 'photodiode', 'solar_panel'])
+const panes = new Set(['mirror', 'splitter', 'lens'])
+
+function extent(box: T.Box3, geometry: T.BufferGeometry, item: Instance) {
+  box.copy(geometry.boundingBox!)
+  // Keep the ortho fit stable as a mounted rotor turns or a capacitor swells.
+  if (item.binding && (item.part.model === 'generator' || item.part.model === 'fan')) {
+    const radius = item.part.model === 'generator' ? 26 : 18
+    box.min.x = box.min.z = -radius
+    box.max.x = box.max.z = radius
+    return box.applyMatrix4(item.root)
+  }
+  box.applyMatrix4(item.pose)
+  if (item.binding) box.expandByScalar(8)
+  if (item.cell) box.expandByScalar(3)
+  return box
+}
 
 // Each mesh has one reusable instance buffer. Placement edits remap the slots,
 // but ordinary frames only touch moving subparts, even on a large board.
 export class Instances {
   readonly scene = new T.Scene()
   readonly bounds = new T.Box3()
-  private groups = new Map<T.BufferGeometry, Group>()
+  private fixedBounds = new T.Box3()
+  private mobile = new Set<Instance>()
+  private groups = new Map<string, Group>()
   private pickable: T.InstancedMesh[] = []
   private parts?: Part[]
   private cols = 0
@@ -29,12 +83,18 @@ export class Instances {
   private values = new Map<string, number>()
   private frames = new Map<Part, string>()
   private lastReadings?: Readings
+  private lastBoard?: Board
+  private pieces = new Map<string, Instance[]>()
+  private animated: Instance[] = []
+  private detectors: Instance[] = []
+  private ejected: Instance[] = []
 
   constructor(
     private models: Models,
     private solid: T.Material,
     private glass: T.Material,
     private plate: T.Material,
+    private clear: T.Material = glass,
   ) {
     const line = this.selected.material as T.LineBasicMaterial
     line.transparent = true
@@ -49,6 +109,7 @@ export class Instances {
     this.rows = rows
     if (!this.slab) {
       this.slab = new T.Mesh(this.models.get('$cell')!.solid, this.plate)
+      this.slab.layers.enable(1)
       this.scene.add(this.slab)
     }
     this.slab.scale.set(cols + 2, 1, rows + 2)
@@ -62,90 +123,100 @@ export class Instances {
     for (let i = 0; i < posts.count; i++)
       posts.setMatrixAt(i, pose.makeTranslation((i % cols) * 12, 0, Math.floor(i / cols) * 12))
     posts.renderOrder = 1
+    posts.layers.enable(1)
     this.scene.add(posts)
   }
 
-  private rebuild(board: Board, readings: Readings, entities?: ReadonlyMap<string, T.Matrix4>) {
-    const pending = new Map<T.BufferGeometry, { material: T.Material; instances: Instance[] }>()
+  private rebuild(board: Board, readings: Readings, entities?: Cells) {
+    const pending = new Map<
+      string,
+      { geometry: T.BufferGeometry; material: T.Material; casts: boolean; instances: Instance[] }
+    >()
     this.parts = board.parts
     this.frames.clear()
-    this.bounds.min.set(-18, -2, -18)
-    this.bounds.max.set(board.cols * 12 + 6, 1, board.rows * 12 + 6)
+    this.pieces.clear()
+    this.ejected.length = this.animated.length = this.detectors.length = 0
+    this.mobile.clear()
+    this.fixedBounds.min.set(-18, -2, -18)
+    this.fixedBounds.max.set(board.cols * 12 + 6, 1, board.rows * 12 + 6)
     const values = new Map<string, number>()
     const box = new T.Box3()
     const register = (name: string, instance: Instance) => {
       const model = this.models.get(name)!
+      if (instance.cell || instance.part.loose || board.runtime?.rotors[instance.part.id])
+        this.mobile.add(instance)
       for (const g of [model.solid, model.glass]) {
         if (!g) continue
-        if (!pending.has(g))
-          pending.set(g, { material: g === model.solid ? this.solid : this.glass, instances: [] })
-        pending.get(g)!.instances.push(instance)
-        // Keep the ortho fit stable as the rotor turns or a capacitor swells.
-        box.copy(g.boundingBox!).applyMatrix4(instance.pose)
-        if (instance.binding) {
-          const part = instance.part
-          if (part.model === 'generator' || part.model === 'fan') {
-            // Full swept bounds of the offset crank handle and the wide fan.
-            const radius = part.model === 'generator' ? 26 : 18
-            box.min.x = part.x - radius
-            box.min.z = part.z - radius
-            box.max.x = part.x + radius
-            box.max.z = part.z + radius
-          } else box.expandByScalar(8)
+        if (sensors.has(instance.part.model)) detectorMask(g, instance.part.model)
+        // Glass overrides only the opaque shell. Keep the original translucent
+        // artwork and the separate metal cell in an opened holder intact.
+        const clear = instance.part.material === 'glass' && !instance.cell
+        const material = g === model.glass ? this.glass : clear ? this.clear : this.solid
+        const key = batchKey(g, material)
+        if (!pending.has(key)) {
+          const casts = g === model.solid || panes.has(instance.part.model)
+          pending.set(key, { geometry: g, material, casts, instances: [] })
         }
-        if (instance.dynamic) box.expandByScalar(3)
-        this.bounds.union(box)
+        pending.get(key)!.instances.push(instance)
+        if (!this.mobile.has(instance)) this.fixedBounds.union(extent(box, g, instance))
       }
     }
     for (const part of board.parts) {
       if (!this.models.has(part.model)) continue
-      const root = new T.Matrix4()
-        .makeRotationY((part.turn * Math.PI) / 2)
-        .setPosition(part.x, part.y, part.z)
-      const cell = entities?.get(part.id)
+      const root = poseOf(board, part)
       const frame = appearance(part, readings[part.id])
       if (frame) this.frames.set(part, frame)
-      register(cell ? '$openHolder' : (frame ?? part.model), { part, root, pose: root, value: 0 })
-      if (cell) register('battery_cell', { part, root: cell, pose: cell.clone(), value: 0, dynamic: true })
+      const body = new Instance(part, root)
+      const pieces = [body]
+      this.pieces.set(part.id, pieces)
+      if (sensors.has(part.model)) this.detectors.push(body)
+      register(part.ejected ? '$openHolder' : (frame ?? part.model), body)
+      if (part.ejected) {
+        const pose = looseCell(board, part, entities)
+        const cell = new Instance(part, pose.clone(), undefined, 0, true)
+        this.ejected.push(cell)
+        register('battery_cell', cell)
+      }
       for (const binding of this.models.get(part.model)!.movables) {
-        const value = animate(this.values.get(part.id) ?? 0, part, readings[part.id], 0)
+        const value = channelValue(board, part, binding, this.values.get(part.id) ?? 0, readings, 0)
         values.set(part.id, value)
-        register(binding.part, {
-          part,
-          root,
-          pose: bind(new T.Matrix4(), root, binding, value),
-          binding,
-          value,
-        })
+        const item = new Instance(part, root, binding, value)
+        pieces.push(item)
+        this.animated.push(item)
+        register(binding.part, item)
       }
     }
     this.values = values
-    for (const [g, { mesh }] of this.groups) {
-      if (!pending.has(g) || pending.get(g)!.instances.length > mesh.instanceMatrix.count) {
+    for (const [key, { mesh }] of this.groups) {
+      if (!pending.has(key) || pending.get(key)!.instances.length > mesh.instanceMatrix.count) {
         this.scene.remove(mesh)
         mesh.dispose()
-        this.groups.delete(g)
+        this.groups.delete(key)
       }
     }
     this.pickable = []
-    for (const [g, { material, instances }] of pending) {
+    for (const [key, { geometry, material, casts, instances }] of pending) {
       const size = instances.length
-      let group = this.groups.get(g)
+      let group = this.groups.get(key)
       if (!group) {
-        const mesh = new T.InstancedMesh(g, material, T.MathUtils.ceilPowerOfTwo(size))
-        if (material === this.solid)
-          mesh.layers.enable(1) // shadow casters
-        else mesh.renderOrder = 2
+        const mesh = new T.InstancedMesh(geometry, material, T.MathUtils.ceilPowerOfTwo(size))
+        if (material !== this.solid) mesh.renderOrder = 2
+        if (casts) mesh.layers.enable(1)
         mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
-        group = { mesh, instances, moving: false }
-        this.groups.set(g, group)
+        mesh.instanceMatrix.onUpload(() => mesh.instanceMatrix.clearUpdateRanges())
+        group = { mesh, instances }
+        this.groups.set(key, group)
         this.scene.add(mesh)
       }
       group.instances = instances
-      group.moving = instances.some((item) => item.binding || item.dynamic)
       const mesh = group.mesh
       mesh.count = size
-      instances.forEach((item, i) => mesh.setMatrixAt(i, item.pose))
+      mesh.instanceMatrix.clearUpdateRanges()
+      mesh.instanceMatrix.addUpdateRange(0, size * 16)
+      instances.forEach((item, index) => {
+        item.slots.push({ mesh, index })
+        mesh.setMatrixAt(index, item.pose)
+      })
       mesh.instanceMatrix.needsUpdate = true
       mesh.boundingSphere = null
       this.pickable.push(mesh)
@@ -158,68 +229,109 @@ export class Instances {
     selected: string | null,
     dt: number,
     running = true,
-    entities?: ReadonlyMap<string, T.Matrix4>,
+    entities?: Cells,
   ) {
     const resized = board.cols !== this.cols || board.rows !== this.rows
     if (resized) this.base(board)
-    let dirty = resized || board.parts !== this.parts
+    const readingsChanged = readings !== this.lastReadings
+    const snapshotChanged = board.runtime !== this.lastBoard?.runtime
+    let rebuild = resized || board.parts !== this.parts
     // Readings usually change far more often than artwork. Rebatch only on
     // crossing a lit threshold or the next position of a moving meter strip.
-    if (!dirty && readings !== this.lastReadings) {
+    if (!rebuild && readingsChanged) {
       for (const [part, frame] of this.frames) {
         if (appearance(part, readings[part.id]) !== frame) {
-          dirty = true
+          rebuild = true
           break
         }
       }
     }
-    this.lastReadings = readings
-    if (dirty) this.rebuild(board, readings, entities)
-    const selection = this.selected.box.makeEmpty()
     const box = new T.Box3()
-    const moved = new Set<Instance>()
-    for (const { mesh, instances, moving } of this.groups.values()) {
-      if (!selected && !moving) continue
-      let upload = false
-      for (let i = 0; i < instances.length; i++) {
-        const entry = instances[i]
-        const { binding, part, pose } = entry
-        if (entry.dynamic) {
-          if (!pose.equals(entry.root)) {
-            pose.copy(entry.root)
-            mesh.setMatrixAt(i, pose)
-            this.bounds.union(box.copy(mesh.geometry.boundingBox!).applyMatrix4(pose))
-            upload = true
-          }
-          continue
+    const sphere = new T.Sphere()
+    const changed = new Set<Instance>()
+    if (!rebuild && (snapshotChanged || entities)) {
+      for (const cell of this.ejected) {
+        const pose = looseCell(board, cell.part, entities)
+        if (!cell.pose.equals(pose)) {
+          cell.pose.copy(pose)
+          changed.add(cell)
         }
-        if (binding) {
-          // A fan can have both solid and translucent geometry. Advance once.
-          if (!moved.has(entry)) {
-            const v = animate(
-              entry.value,
-              part,
-              readings[part.id],
-              !running && binding.channel === 'spin' ? 0 : dt,
-            )
-            if (v !== entry.value) {
-              entry.value = v
-              this.values.set(part.id, v)
-              bind(pose, entry.root, binding, v)
-              moved.add(entry)
-            }
-          }
-          if (moved.has(entry)) {
-            mesh.setMatrixAt(i, pose)
-            upload = true
-          }
-        }
-        if (part.id === selected) selection.union(box.copy(mesh.geometry.boundingBox!).applyMatrix4(pose))
       }
-      if (upload) {
+    }
+    if (rebuild) this.rebuild(board, readings, entities)
+    else if (snapshotChanged) {
+      // Include removed bodies so resetting a simulation restores design poses.
+      const ids = new Set<string>()
+      for (const state of [this.lastBoard?.runtime, board.runtime]) {
+        if (!state) continue
+        for (const id in state.bodies) ids.add(id)
+        for (const id in state.rotors) ids.add(id)
+      }
+      for (const id of ids) {
+        const pieces = this.pieces.get(id)
+        if (!pieces) continue
+        const { part, root } = pieces[0]
+        const pose = poseOf(board, part)
+        if (root.equals(pose)) continue
+        root.copy(pose)
+        for (const item of pieces) {
+          this.mobile.add(item)
+          changed.add(item)
+        }
+      }
+    }
+    if (rebuild || readingsChanged || board !== this.lastBoard) {
+      for (const { part, slots } of this.detectors) {
+        const color = detectorColor(board, part, readings)
+        for (const { mesh, index } of slots) {
+          mesh.setColorAt(index, color)
+          mesh.instanceColor!.needsUpdate = true
+        }
+      }
+    }
+    this.lastReadings = readings
+    this.lastBoard = board
+    for (const item of this.animated) {
+      const binding = item.binding!
+      const step = !running && binding.channel === 'spin' ? 0 : dt
+      const value = channelValue(board, item.part, binding, item.value, readings, step)
+      if (value === item.value && !changed.has(item)) continue
+      item.value = value
+      this.values.set(item.part.id, value)
+      bind(item.pose, item.root, binding, value)
+      changed.add(item)
+    }
+    let dirty = rebuild
+    for (const item of changed) {
+      for (const { mesh, index } of item.slots) {
+        mesh.setMatrixAt(index, item.pose)
+        // A culled batch may go several updates without a GPU upload.
+        // Keep any pending full upload, and bound repeated partial writes.
+        const buffer = mesh.instanceMatrix
+        if (!rebuild && buffer.updateRanges[0]?.count !== mesh.count * 16) {
+          if (buffer.updateRanges.length >= mesh.count) {
+            buffer.clearUpdateRanges()
+            buffer.addUpdateRange(0, mesh.count * 16)
+          } else buffer.addUpdateRange(index * 16, 16)
+        }
         mesh.instanceMatrix.needsUpdate = true
-        mesh.boundingSphere = null
-        if (mesh.material === this.solid) dirty = true
+        // A conservative expansion keeps a moving slot pickable without a
+        // second pass over every stationary copy in a large shared batch.
+        if (mesh.boundingSphere && mesh.geometry.boundingSphere)
+          mesh.boundingSphere.union(sphere.copy(mesh.geometry.boundingSphere).applyMatrix4(item.pose))
+        if (mesh.layers.isEnabled(1)) dirty = true
+      }
+    }
+    if (rebuild || changed.size) {
+      this.bounds.copy(this.fixedBounds)
+      for (const item of this.mobile)
+        for (const { mesh } of item.slots) this.bounds.union(extent(box, mesh.geometry, item))
+    }
+    const selection = this.selected.box.makeEmpty()
+    if (selected) {
+      for (const item of this.pieces.get(selected) ?? []) {
+        for (const { mesh } of item.slots)
+          selection.union(box.copy(mesh.geometry.boundingBox!).applyMatrix4(item.pose))
       }
     }
     this.selected.visible = !selection.isEmpty()
@@ -230,10 +342,11 @@ export class Instances {
   pick(ray: T.Raycaster) {
     const hit = ray.intersectObjects(this.pickable, false)[0]
     if (!hit || hit.instanceId === undefined) return null
-    const group = this.groups.get((hit.object as T.InstancedMesh).geometry)!
+    const mesh = hit.object as T.InstancedMesh<T.BufferGeometry, T.Material>
+    const group = this.groups.get(batchKey(mesh.geometry, mesh.material))!
     const entry = group.instances[hit.instanceId]
     const { model, id } = entry.part
-    let channel = entry.dynamic ? 'ejected' : entry.binding?.channel
+    let channel = entry.cell ? 'ejected' : entry.binding?.channel
     if (model === 'voltmeter' || model === 'ammeter') {
       const p = hit.point.clone().applyMatrix4(entry.root.clone().invert())
       // The 9 × 7 scale window includes the fixed pointer, never the badge.

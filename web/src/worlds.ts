@@ -1,9 +1,11 @@
 import { catalog, invalidPlacementIndex, isHolder, released } from './board'
-import type { Board, Charges, Frame } from './types'
+import type { Board, Charges, Frame, PhysicalState } from './types'
+import { validateDynamics, validateRuntime } from './worldModel'
 export const uid = () => crypto.getRandomValues(new Uint32Array(4)).join('-')
 export type Mode = 'local' | 'cloud' | 'shared'
 export type LightLevels = Record<string, number>
 export interface World {
+  runtime?: PhysicalState
   id: string
   board: Board
   mode: Mode
@@ -14,16 +16,33 @@ export interface World {
   tick: number
   saved: number
 }
+// The renderer can attach a pose to a board. It must never become part of
+// a design or replace the simulation state accepted by the session.
+export function design(board: Board): Board {
+  if (!('runtime' in board)) return board
+  const { runtime, ...rest } = board
+  return rest
+}
 export function world(board: Board): World {
-  return { id: uid(), board, running: true, mode: 'local', tick: 0, charges: {}, saved: Date.now() }
+  return {
+    id: uid(),
+    board: design(board),
+    running: true,
+    mode: 'local',
+    tick: 0,
+    charges: {},
+    saved: Date.now(),
+  }
 }
 // Releasing a held button is a board edit. Its previous feedback must not seed
 // the changed circuit when a copy or download is opened.
-function checkpoint(w: Pick<World, 'board' | 'lights'>) {
+function checkpoint(w: Pick<World, 'board' | 'lights' | 'runtime'>) {
   const board = released(w.board)
-  return { board, lights: board === w.board ? w.lights : undefined }
+  return { board: design(board), lights: board === w.board ? w.lights : undefined, runtime: w.runtime }
 }
-function validateLights({ board, lights }: World) {
+export function validateSnapshot({ board, runtime, lights }: World) {
+  validate(board)
+  validateRuntime(board, runtime)
   if (lights === undefined) return
   if (!lights || typeof lights !== 'object' || Array.isArray(lights)) throw Error('Invalid stored lighting')
   const sensors = new Set(
@@ -49,8 +68,7 @@ export function list(): World[] {
 }
 export function load(id: string) {
   const data: World = JSON.parse(localStorage.getItem(prefix + id) ?? 'null')
-  validate(data.board)
-  validateLights(data)
+  validateSnapshot(data)
   if (data.room && !/^[a-f0-9]{32}$/.test(data.room)) throw Error('Invalid saved room')
   return { ...data, ...checkpoint(data) }
 }
@@ -80,6 +98,7 @@ function sameContent(a: World, b: World) {
     a.mode === b.mode &&
     a.room === b.room &&
     JSON.stringify(a.board) === JSON.stringify(board) &&
+    JSON.stringify(a.runtime) === JSON.stringify(b.runtime) &&
     JSON.stringify(a.lights) === JSON.stringify(lights) &&
     JSON.stringify(a.charges) === JSON.stringify(b.charges)
   )
@@ -187,6 +206,7 @@ export function validate(b: Board) {
     )
       throw Error('Invalid electrical value')
   }
+  validateDynamics(b)
 }
 
 export function exported(w: World) {
@@ -197,8 +217,7 @@ export function exported(w: World) {
 export function imported(raw: unknown): World {
   const input = raw as World & { format: string }
   if (input?.format !== 'circuitslib-1') throw Error('Unrecognized circuit format')
-  validate(input.board)
-  validateLights(input)
+  validateSnapshot(input)
   if (input.board.mode === '3d' && invalidPlacementIndex(input.board) >= 0)
     throw Error('Unsupported or overlapping parts')
   const charges: Charges = Object.create(null)
@@ -208,9 +227,10 @@ export function imported(raw: unknown): World {
       if (!Number.isFinite(q) || Math.abs(q) > 1e12) throw Error('Invalid stored charge')
       charges[p.id] = q
     }
-  const { board, lights } = checkpoint(input)
+  const { board, lights, runtime } = checkpoint(input)
   return {
     ...world(board),
+    runtime,
     lights,
     charges,
     tick: Number.isSafeInteger(input.tick) && input.tick >= 0 ? input.tick : 0,

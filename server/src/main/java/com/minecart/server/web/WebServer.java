@@ -32,6 +32,7 @@ public final class WebServer implements AutoCloseable {
     private final DefaultEventExecutor simulation = new DefaultEventExecutor();
     private final Channel listener;
     private final LibraryApi api;
+    private final Rooms rooms;
 
     public static void main(String[] args) throws Exception {
         int port = args.length == 0 ? 4876 : Integer.parseInt(args[0]);
@@ -52,12 +53,12 @@ public final class WebServer implements AutoCloseable {
 
     WebServer(InetSocketAddress address, Path data, Path dist, int maxParts, int maxBytes) throws IOException {
         api = new LibraryApi(data.resolve("library"), maxParts);
+        rooms = new Rooms(data, maxParts);
         try {
             if (maxParts < 1 || maxBytes < 1) throw new IllegalArgumentException("Limits must be positive");
             AllComponents.init();
             AllElementInfos.init();
             if (!NgSpice.available()) throw new IOException("libngspice is unavailable");
-            Rooms rooms = new Rooms(data, maxParts);
             listener = new ServerBootstrap().group(io).channel(NioServerSocketChannel.class)
                     .childOption(ChannelOption.TCP_NODELAY, true)
                     .childOption(ChannelOption.WRITE_BUFFER_WATER_MARK,
@@ -71,7 +72,7 @@ public final class WebServer implements AutoCloseable {
                                     new Assets(dist, data.resolve("library"), api),
                                     new WebSocketServerProtocolHandler("/ws", null, false, maxBytes),
                                     new WebSocketFrameAggregator(maxBytes),
-                                    new Connection(rooms));
+                                    new Connection());
                         }
                     }).bind(address).syncUninterruptibly().channel();
             simulation.scheduleAtFixedRate(rooms::tick, 50, 50, TimeUnit.MILLISECONDS);
@@ -90,16 +91,12 @@ public final class WebServer implements AutoCloseable {
         io.shutdownGracefully(0, 5, TimeUnit.SECONDS).syncUninterruptibly();
         api.close();
         simulation.shutdownGracefully(0, 5, TimeUnit.SECONDS).syncUninterruptibly();
+        rooms.close();
     }
 
     private final class Connection extends SimpleChannelInboundHandler<WebSocketFrame> {
-        private final Rooms rooms;
         private final AtomicInteger pending = new AtomicInteger();
         private ScheduledFuture<?> heartbeat;
-
-        Connection(Rooms rooms) {
-            this.rooms = rooms;
-        }
 
         @Override protected void channelRead0(ChannelHandlerContext ctx, WebSocketFrame frame) {
             if (!(frame instanceof TextWebSocketFrame text) || pending.incrementAndGet() > 8) {

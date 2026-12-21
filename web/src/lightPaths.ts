@@ -1,10 +1,13 @@
 import * as T from 'three'
 import type { Board, Device, Part, Reading } from './types'
-import { animate, bind, elevation, type Binding } from './render/models'
+import { elevation } from './render/models'
 import { focalLength, splitRatio } from './opticalParts'
-import geometry from './geometry/optical.json'
+import { Grid, LightGeometry, type Aperture, type Hit } from './lightGeometry'
+import { poseOf } from './worldModel'
+export type { Hit } from './lightGeometry'
 
 export const powered = (r?: Reading) => Math.abs(r?.current ?? 0) > 1e-4
+export const brightness = (p: Part) => p.brightness ?? 1
 
 const heights = new Map<string, number>([
   ['led', 10],
@@ -17,284 +20,513 @@ const heights = new Map<string, number>([
   ['spotlight', 15.5],
 ])
 
-export function sourcePose(p: Part, out: T.Matrix4) {
-  const height = heights.get(p.model) ?? 0
-  out.makeRotationY((p.turn * Math.PI) / 2).setPosition(p.x, p.y + height, p.z)
+const offset = new T.Matrix4()
+export function sourcePose(p: Part, out: T.Matrix4, board?: Board) {
+  if (board) out.copy(poseOf(board, p))
+  else out.makeRotationY((p.turn * Math.PI) / 2).setPosition(p.x, p.y, p.z)
+  out.multiply(offset.makeTranslation(0, heights.get(p.model) ?? 0, 0))
   if (p.model === 'laser' || p.model === 'spotlight') {
-    out.multiply(tilt.makeRotationX((-elevation(p) * Math.PI) / 180))
+    out.multiply(offset.makeRotationX((-elevation(p) * Math.PI) / 180))
     out.multiply(offset.makeTranslation(0, 0, p.model === 'laser' ? 3.5 : 6.5))
   }
   return out
 }
 
-const tilt = new T.Matrix4(),
-  offset = new T.Matrix4()
-const red = [1, 0.15, 0.1],
-  green = [0.18, 1, 0.32],
-  gold = [1, 0.72, 0.28]
-const rgb = new T.Color()
+const primaries = { red: [1, 0, 0], green: [0, 1, 0], blue: [0, 0, 1], white: [1, 1, 1] }
 export function emission(p: Part) {
   if (!heights.has(p.model)) return
-  if (p.model === 'rgb') return rgb.setHSL(p.control ?? 0, 1, 0.55).toArray()
-  if (p.model === 'led_green') return green
-  if (p.model === 'laser' || p.model === 'led') return red
-  return gold
+  if (p.tint) return primaries[p.tint]
+  if (p.model === 'rgb') return new T.Color().setHSL(p.control ?? 0, 1, 0.55).toArray()
+  if (p.model === 'led_green') return [0.18, 1, 0.32]
+  if (p.model === 'laser' || p.model === 'led') return [1, 0.15, 0.1]
+  return [1, 0.72, 0.28]
 }
 
-// Distances are board units. The optical model is evaluated on edits, never
-// from screen pixels, so a hidden tab and an orbiting camera agree.
+// The unfiltered reference measures total normalized source power. A filter
+// admits the fraction in one channel, so the three readings sum to that power.
+function response(p: Part, color: number[]) {
+  if (!p.filter) return 1
+  const channel = p.filter === 'red' ? 0 : p.filter === 'green' ? 1 : 2
+  return color[channel] / (color[0] + color[1] + color[2])
+}
+
 export const beamRange = 240
 export const spotRange = 120
+export const attenuation = { distance: 28, ledFloor: 0.76, ledKnee: 0.5 } as const
 export const lightRange = (p: Part) =>
   p.model === 'spotlight' ? spotRange : p.model === 'laser' ? 6 : p.model.startsWith('lamp') ? 100 : 68
 export const beamWidth = (p: Part) => p.beamWidth ?? 42
-export function cone(p: Part) {
-  const half = (beamWidth(p) * Math.PI) / 360
+function spread(half: number) {
   return { inner: Math.cos((half * 4) / 7), outer: Math.cos(half) }
 }
-type Shape = { boxes: number[][]; panes?: number[][]; movable: Binding[]; quads?: number[][][] }
-const shapes = geometry as unknown as Record<string, Shape>
-type Solid = { boxes: T.Box3[]; panes: T.Box3[]; quads: T.Vector3[][]; bounds: T.Box3 }
-const solids = new Map<string, Solid>()
-function solid(id: string) {
-  const cached = solids.get(id)
-  if (cached) return cached
-  const boxOf = (b: number[]) => new T.Box3(vec().fromArray(b), vec().fromArray(b, 3))
-  const boxes = shapes[id].boxes.map(boxOf)
-  const panes = (shapes[id].panes ?? []).map(boxOf)
-  const quads = (shapes[id].quads ?? []).map((q) => q.map((c) => new T.Vector3().fromArray(c)))
-  const bounds = new T.Box3()
-  for (const box of boxes) bounds.union(box)
-  for (const pane of panes) bounds.union(pane)
-  for (const quad of quads) for (const point of quad) bounds.expandByPoint(point)
-  const shape = { boxes, panes, quads, bounds }
-  solids.set(id, shape)
-  return shape
+export const cone = (p: Part) => spread((beamWidth(p) * Math.PI) / 360)
+
+export interface Light {
+  part: Part
+  pose: T.Matrix4
+  color: number[]
+  power: number
+  range: number
+  kind: 'spot' | 'bulb' | 'led' | 'laser' | 'bounce'
+  inner: number
+  outer: number
+  depth: number
 }
-type Aperture = { normal: T.Vector3; center: T.Vector3 }
-type Body = { part: Part; bounds: T.Box3; inverse: T.Matrix4; shape: Solid; aperture?: Aperture }
-type Source = { part: Part; origin: T.Vector3; axis: T.Vector3 }
-export type Hit = { part?: Part; distance: number; point: T.Vector3; surface: boolean; aperture?: Aperture }
-export type Segment = Hit & { origin: T.Vector3; power: number }
-const size = 48
-const cell = (n: number) => Math.floor(n / size)
-const key = (x: number, z: number) => x * 65536 + z
-const grid = (a: T.Vector3, b: T.Vector3, visit: (k: number) => void) => {
-  for (let x = cell(Math.min(a.x, b.x)); x <= cell(Math.max(a.x, b.x)); x++)
-    for (let z = cell(Math.min(a.z, b.z)); z <= cell(Math.max(a.z, b.z)); z++) visit(key(x, z))
-}
+type Path = { points: T.Vector3[]; color: number[] }
+export type Segment = Hit & Path & { origin: T.Vector3; power: number }
+export type Route = Path & { weight: number }
+type Projector = Light & Path & { origin: T.Vector3; axis: T.Vector3; via?: Part }
+type Transport = { lights: Projector[]; segments: Segment[] }
 const vec = () => new T.Vector3()
-
-// The active area is the top of the detector, not the entire mounting strip.
-function onDetector(part: Part, point: T.Vector3) {
-  const q = point
-    .clone()
-    .sub(vec().set(part.x, part.y, part.z))
-    .applyAxisAngle(up, (-part.turn * Math.PI) / 2)
-  if (part.model === 'photo') return q.y >= 5.99 && Math.abs(q.x) <= 6.51 && Math.abs(q.z) <= 4.51
-  if (part.model === 'photodiode') return q.y >= 7.99 && Math.abs(q.x) <= 2.51 && Math.abs(q.z) <= 2.51
-  return q.y >= 4.99 && Math.abs(q.x) <= 12.51 && Math.abs(q.z + 3) <= 15.51
+const forward = new T.Vector3(0, 0, 1)
+function oriented(point: T.Vector3, axis: T.Vector3) {
+  return new T.Matrix4()
+    .makeRotationFromQuaternion(new T.Quaternion().setFromUnitVectors(forward, axis))
+    .setPosition(point)
 }
-const up = new T.Vector3(0, 1, 0)
+
+// Same directional profiles and finite falloff as the local-light shader.
+// Axis and distance are measured from the most recent leg of a path.
+function incident(light: Projector, axis: T.Vector3, d: number) {
+  const { kind, range, power, inner, outer } = light
+  if (d >= range || d < 0.001) return 0
+  const edge = power * (1 - (d / range) ** 2) ** 2
+  const cosine = light.axis.dot(axis)
+  if (kind === 'spot') return edge * T.MathUtils.smoothstep(cosine, outer, inner)
+  const { distance, ledFloor, ledKnee } = attenuation
+  const falloff = edge / (1 + (d / distance) ** 2)
+  if (kind === 'led')
+    return falloff * (ledFloor + (1 - ledFloor) * T.MathUtils.smoothstep(cosine, -1, ledKnee))
+  return kind === 'bounce' ? falloff * Math.max(0, cosine) : falloff
+}
+
+function branches(pane: Aperture, point: T.Vector3, incoming: T.Vector3) {
+  const { part, normal, center } = pane
+  if (part.model === 'lens') {
+    // Paraxial lensmaker equation. The control gives focal length for glass
+    // of index 1.5. Keep its curvature fixed as the optical density changes.
+    const n = part.refractiveIndex ?? 1.5
+    const bend = (Math.abs(incoming.dot(normal)) * (n - 1)) / (0.5 * focalLength(part))
+    const axis = incoming.clone().addScaledVector(point.clone().sub(center), -bend).normalize()
+    return [{ axis, efficiency: 0.94 }]
+  }
+  const axis = incoming.clone().reflect(normal)
+  if (part.model === 'mirror') return [{ axis, efficiency: 0.92 }]
+  const ratio = splitRatio(part)
+  return [
+    { axis, efficiency: 0.9 * ratio },
+    { axis: incoming, efficiency: 0.9 * (1 - ratio) },
+  ]
+}
+
+function detector(model: string) {
+  return model === 'photo' || model === 'photodiode' || model === 'solar_panel'
+}
+export function onDetector(q: T.Vector3, kind: string) {
+  if (kind === 'photo') return q.y >= 5.99 && Math.abs(q.x) <= 6.51 && Math.abs(q.z) <= 4.51
+  if (kind === 'photodiode') return q.y >= 7.99 && Math.abs(q.x) <= 2.51 && Math.abs(q.z) <= 2.51
+  return kind === 'solar_panel' && q.y >= 4.99 && Math.abs(q.x) <= 12.51 && Math.abs(q.z + 3) <= 15.51
+}
+
+const lobes = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+]
+const samples = [[0, 0], ...lobes]
+const reflectance = { plastic: 0.22, wood: 0.16, rubber: 0.06, steel: 0.12, glass: 0.04 }
+const threshold = 0.001
+const maxLights = 13
+const epsilon = 0.003
+
+// Reflect a polished face or split at a glass interface. Normals always
+// point back into the incident medium. Use Snell's law for the direction
+// and Schlick's approximation for the reflected share of the incident flux.
+function interfaceRays(geometry: LightGeometry, hit: Hit, incoming: T.Vector3) {
+  const { part, normal, point } = hit
+  if (!part || !normal || detector(part.model)) return []
+  if (part.material === 'steel') return [{ axis: incoming.clone().reflect(normal), efficiency: 0.68 }]
+  if (part.material !== 'glass') return []
+  const before = geometry.inside(part, point.clone().addScaledVector(incoming, -epsilon))
+  const after = geometry.inside(part, point.clone().addScaledVector(incoming, epsilon))
+  const index = part.refractiveIndex ?? 1.5
+  if (before === after || index === 1) return [{ axis: incoming, efficiency: 1 }]
+  const reflected = incoming.clone().reflect(normal)
+  const eta = before ? index : 1 / index
+  const cosine = -incoming.dot(normal)
+  const k = 1 - eta * eta * (1 - cosine * cosine)
+  if (k < 0) return [{ axis: reflected, efficiency: 1 }]
+  const axis = incoming
+    .clone()
+    .multiplyScalar(eta)
+    .addScaledVector(normal, eta * cosine - Math.sqrt(k))
+    .normalize()
+  const f0 = ((index - 1) / (index + 1)) ** 2
+  const f = f0 + (1 - f0) * (1 - Math.min(cosine, Math.sqrt(k))) ** 5
+  return [
+    { axis, efficiency: 1 - f },
+    { axis: reflected, efficiency: f },
+  ]
+}
+
 class Paths {
-  private bodies = new Map<number, Body[]>()
-  private sources = new Map<number, Source[]>()
-  private beams = new Map<string, Segment[]>()
-  private slab: T.Box3
-  constructor(board: Board) {
-    this.slab = new T.Box3(vec().set(-18, -2, -18), vec().set(board.cols * 12 + 6, 0, board.rows * 12 + 6))
-    for (const part of board.parts) {
-      const name = part.ejected ? '$openHolder' : part.model
-      if (!shapes[name]) continue
-      const root = new T.Matrix4()
-        .makeRotationY((part.turn * Math.PI) / 2)
-        .setPosition(part.x, part.y, part.z)
-      const add = (id: string, pose: T.Matrix4) => {
-        const shape = solid(id)
-        const bounds = shape.bounds.clone()
-        if (bounds.isEmpty()) return
-        bounds.applyMatrix4(pose)
-        const body: Body = { part, bounds, inverse: pose.clone().invert(), shape }
-        if (shape.panes.length) {
-          const glass = new T.Box3()
-          for (const pane of shape.panes) glass.union(pane)
-          body.aperture = {
-            center: glass.getCenter(vec()).applyMatrix4(pose),
-            normal: vec().setFromMatrixColumn(pose, 2),
-          }
-        }
-        grid(bounds.min, bounds.max, (k) => {
-          if (!this.bodies.has(k)) this.bodies.set(k, [])
-          this.bodies.get(k)!.push(body)
-        })
-      }
-      add(name, root)
-      for (const binding of shapes[name].movable) {
-        // Cosmetic spin and charge animation never advance the circuit clock.
-        // A momentary button can also be released by the server on disconnect.
-        // Use its resting envelope for both states to keep visibility stable.
-        if (binding.channel === 'spin') continue
-        const value = binding.channel === 'press' ? 0 : animate(0, part, undefined, 0)
-        add(binding.part, bind(new T.Matrix4(), root, binding, value))
-      }
-      if (!heights.has(part.model)) continue
-      const pose = sourcePose(part, new T.Matrix4())
-      const origin = vec().setFromMatrixPosition(pose)
-      const source = { part, origin, axis: vec().setFromMatrixColumn(pose, 2) }
-      const k = key(cell(origin.x), cell(origin.z))
-      if (!this.sources.has(k)) this.sources.set(k, [])
-      this.sources.get(k)!.push(source)
+  private geometry: LightGeometry
+  private sources = new Grid<{ part: Part; origin: T.Vector3 }>()
+  private cache = new Map<string, Transport>()
+  private readings = new Map<string, Map<string, Route[]>>()
+  private sunlight = new Map<string, number>()
+  constructor(private board: Board) {
+    this.geometry = new LightGeometry(board)
+    for (const p of board.parts) {
+      if (p.loose || board.runtime?.tripped?.[p.id] || !heights.has(p.model) || brightness(p) <= 0) continue
+      const origin = vec().setFromMatrixPosition(sourcePose(p, new T.Matrix4(), board))
+      this.sources.insert({ part: p, origin }, origin)
     }
-    for (const list of this.sources.values())
-      for (const s of list) {
-        if (s.part.model === 'laser') this.beams.set(s.part.id, this.propagate(s))
-      }
   }
-
+  detector(p: Part) {
+    const center = p.model === 'solar_panel' ? vec().set(0, 5, -3) : vec().setY(p.model === 'photo' ? 8 : 13)
+    return center.applyMatrix4(poseOf(this.board, p))
+  }
+  background(p: Part) {
+    return (this.board.ambient ?? 1) * (p.control ?? 1) * (p.model === 'solar_panel' ? this.solar(p) : 1)
+  }
+  solar(p: Part) {
+    const cached = this.sunlight.get(p.id)
+    if (cached !== undefined) return cached
+    const sun = vec()
+      .fromArray(this.board.sun ?? [0.5, 0.7071, 0.5])
+      .normalize()
+    const pose = poseOf(this.board, p)
+    if (sun.dot(vec().setFromMatrixColumn(pose, 1)) <= 0) return 0
+    const bounds = this.geometry.bounds
+    const range = Math.min(bounds.getSize(vec()).length() + 1, (bounds.max.y - bounds.min.y + 1) / sun.y)
+    let lit = 0
+    for (const x of [-8.5, 0, 8.5])
+      for (const z of [-13.5, -3, 7.5]) {
+        const sample = vec().set(x, 5.2, z).applyMatrix4(pose)
+        let hit = this.geometry.trace(sample, sun, range, p)
+        let axis = sun,
+          power = 1,
+          remaining = range
+        // Trace the direct sunlight sample backwards. A parallel glass plate
+        // shifts the ray sideways but still admits the attenuated solar image.
+        for (let i = 0; i < 16 && hit.surface && power >= threshold; i++) {
+          remaining -= hit.distance
+          if (remaining <= epsilon) break
+          if (hit.aperture?.part.model === 'splitter') {
+            power *= 0.9 * (1 - splitRatio(hit.aperture.part))
+          } else if (hit.part?.material === 'glass' && !hit.aperture) {
+            const through = interfaceRays(this.geometry, hit, axis)[0]
+            if (!through || through.axis.dot(hit.normal!) >= 0) break
+            axis = through.axis
+            power *= through.efficiency
+          } else break
+          hit = this.onward(hit.point, axis, remaining)
+        }
+        if (!hit.surface && axis.dot(sun) > 0.99999) lit += power
+      }
+    this.sunlight.set(p.id, lit / 9)
+    return lit / 9
+  }
   beam(p: Part) {
-    return this.beams.get(p.id)?.[0]
+    return this.segments(p)[0]
   }
-
   segments(p: Part): Segment[] {
-    return this.beams.get(p.id) ?? []
+    return this.transport(p).segments
   }
-
-  private propagate(source: Source) {
-    const segments: Segment[] = []
-    const rays = [{ ...source, range: beamRange, power: 1 }]
-    // Share the remaining travel budget after each hit. Keep both sides
-    // of a splitter even when facing another splitter in a feedback loop.
-    for (let i = 0; i < rays.length && i < 64; i++) {
-      const s = rays[i]
-      const hit = this.trace(s, s.axis, s.range)
-      segments.push({ ...hit, origin: s.origin, power: s.power })
-      const range = s.range - hit.distance
-      if (!hit.part || !hit.aperture || range < 0.001) continue
-      const part = hit.part
-      const { normal, center } = hit.aperture
-      function branch(axis: T.Vector3, efficiency: number) {
-        const power = s.power * efficiency
-        if (power >= 0.001) rays.push({ part, origin: hit.point, axis, range, power })
-      }
-      if (part.model === 'lens') {
-        // Thin lens: subtract transverse offset / focal length from
-        // the incoming slope, measured along the direction of travel.
-        const offset = hit.point.clone().sub(center)
-        const bend = Math.abs(s.axis.dot(normal)) / focalLength(part)
-        branch(s.axis.clone().addScaledVector(offset, -bend).normalize(), 0.94)
-      } else {
-        const reflected = s.axis.clone().reflect(normal)
-        if (part.model === 'mirror') branch(reflected, 0.92)
-        else {
-          const ratio = splitRatio(part)
-          branch(reflected, 0.9 * ratio)
-          branch(s.axis, 0.9 * (1 - ratio))
-        }
-      }
-    }
-    return segments
+  lights(p: Part): Light[] {
+    return this.transport(p).lights
   }
-
-  private trace(s: Source, direction: T.Vector3, range: number, ignore?: Part): Hit {
-    const ray = new T.Ray(s.origin, direction)
-    const point = ray.at(range, vec())
-    const result: Hit = { distance: range, point, surface: false }
-    const hit = vec(),
-      local = new T.Ray()
-    const record = (distance: number, part?: Part, aperture?: Aperture) => {
-      if (distance < result.distance && distance > 0.001) {
-        result.surface = true
-        result.part = part
-        result.aperture = aperture
-        result.distance = distance
-        ray.at(distance, point)
+  private transport(part: Part): Transport {
+    const cached = this.cache.get(part.id)
+    if (cached) return cached
+    const result: Transport = { lights: [], segments: [] }
+    this.cache.set(part.id, result)
+    const color = emission(part)
+    if (!color || !brightness(part) || this.board.runtime?.tripped?.[part.id]) return result
+    const pose = sourcePose(part, new T.Matrix4(), this.board)
+    const origin = vec().setFromMatrixPosition(pose)
+    const kind =
+      part.model === 'laser'
+        ? 'laser'
+        : part.model === 'spotlight'
+          ? 'spot'
+          : part.model.startsWith('lamp')
+            ? 'bulb'
+            : 'led'
+    const axis = vec().setFromMatrixColumn(pose, kind === 'led' ? 1 : 2)
+    const power = brightness(part) * (kind === 'spot' ? 1.65 : kind === 'led' ? 0.7 : 1)
+    const primary: Projector = {
+      part,
+      pose,
+      color,
+      power,
+      kind,
+      range: lightRange(part),
+      depth: 0,
+      origin,
+      axis,
+      points: [origin],
+      ...(kind === 'spot' ? cone(part) : { outer: -1, inner: -1 }),
+    }
+    const { lights, segments } = result
+    lights.push(primary)
+    const patches: Projector[] = []
+    if (kind === 'laser') this.laser(primary, segments, patches)
+    else {
+      // Keep a shared distance budget and breadth-first order. This also
+      // terminates cycles between facing splitters without starving a branch.
+      for (let i = 0; i < lights.length; i++) {
+        const light = lights[i]
+        const secondary = this.sampleSurfaces(light, patches)
+        if (light.depth >= 6 || lights.length >= maxLights) continue
+        const panes = this.geometry.apertures.around(light.origin, light.range)
+        const next = panes.flatMap((pane) => this.project(light, pane)).concat(secondary)
+        next.sort((a, b) => b.power - a.power)
+        lights.push(...next.slice(0, maxLights - lights.length))
       }
     }
-    if (ray.intersectBox(this.slab, hit)) record(hit.distanceTo(s.origin))
-    // Posts rise one unit above the slab. Inspect only the small grid
-    // rectangle through which this ray passes at post height.
-    if (point.y <= 1 && direction.y < 0) {
-      const a = ray.at((1 - s.origin.y) / direction.y, vec())
-      const stud = new T.Box3()
-      const x0 = Math.max(0, Math.ceil((Math.min(a.x, point.x) - 1.5) / 12))
-      const z0 = Math.max(0, Math.ceil((Math.min(a.z, point.z) - 1.5) / 12))
-      const x1 = Math.min(this.slab.max.x - 18, Math.max(a.x, point.x) + 1.5)
-      const z1 = Math.min(this.slab.max.z - 18, Math.max(a.z, point.z) + 1.5)
-      for (let x = 12 * x0; x <= x1; x += 12)
-        for (let z = 12 * z0; z <= z1; z += 12) {
-          stud.min.set(x - 1.5, 0, z - 1.5)
-          stud.max.set(x + 1.5, 1, z + 1.5)
-          if (ray.intersectBox(stud, hit)) record(hit.distanceTo(s.origin))
-        }
+    patches.sort((a, b) => b.power - a.power)
+    const limit = Math.min(maxLights, lights.length + 3)
+    for (const patch of patches) {
+      if (lights.length >= limit) break
+      if (!lights.some((l) => l.kind === 'bounce' && l.origin.distanceToSquared(patch.origin) < 36))
+        lights.push(patch)
     }
-    const visited = new Set<Body>()
-    grid(s.origin, point, (k) => {
-      for (const b of this.bodies.get(k) ?? []) {
-        if ((b.part === s.part && !b.aperture) || b.part === ignore || visited.has(b)) continue
-        visited.add(b)
-        if (!ray.intersectsBox(b.bounds)) continue
-        local.copy(ray).applyMatrix4(b.inverse)
-        for (const box of b.shape.boxes)
-          if (local.intersectBox(box, hit)) record(hit.distanceTo(local.origin), b.part)
-        if (b.aperture && Math.abs(local.direction.z) > 1e-8) {
-          for (const pane of b.shape.panes)
-            if (local.intersectBox(pane, hit)) record(hit.distanceTo(local.origin), b.part, b.aperture)
-        }
-        for (const [v0, v1, v2, v3] of b.shape.quads) {
-          if (
-            local.intersectTriangle(v0, v1, v2, false, hit) ||
-            local.intersectTriangle(v0, v2, v3, false, hit)
-          )
-            record(hit.distanceTo(local.origin), b.part)
-        }
-      }
-    })
     return result
   }
 
+  private onward(point: T.Vector3, axis: T.Vector3, range: number) {
+    const start = point.clone().addScaledVector(axis, epsilon)
+    const hit = this.geometry.trace(start, axis, range - epsilon)
+    hit.distance += epsilon
+    return hit
+  }
+  private laser(source: Projector, segments: Segment[], patches: Projector[]) {
+    const rays = [{ ...source, range: beamRange }]
+    for (let i = 0; i < rays.length && i < 64; i++) {
+      const ray = rays[i]
+      const { origin, axis, color, power, depth } = ray
+      const hit = depth
+        ? this.onward(origin, axis, ray.range)
+        : this.geometry.trace(origin, axis, ray.range, source.part)
+      const points = [...ray.points, hit.point]
+      segments.push({ ...hit, origin, power, color, points })
+      const range = ray.range - hit.distance
+      if (!hit.surface || range <= epsilon) continue
+      if (!hit.aperture && hit.part?.material !== 'glass') this.diffuse(ray, hit, axis, power, patches)
+      const outputs = hit.aperture
+        ? branches(hit.aperture, hit.point, axis)
+        : interfaceRays(this.geometry, hit, axis)
+      for (const branch of outputs) {
+        const outgoing = power * branch.efficiency
+        if (outgoing >= threshold)
+          rays.push({
+            ...ray,
+            origin: hit.point,
+            axis: branch.axis,
+            power: outgoing,
+            range,
+            depth: depth + 1,
+            points,
+          })
+      }
+    }
+  }
+
+  // Integrate the center and four off-axis samples of the visible pupil.
+  // Collapse each transmitted/reflected bundle to a soft cone with the
+  // measured outgoing angular spread, shared by shading and sensor queries.
+  private project(light: Projector, pane: Aperture): Projector[] {
+    if (light.via === pane.part || light.origin.distanceTo(pane.center) > light.range + 9) return []
+    const visible = []
+    for (const [u, v] of samples) {
+      const target = pane.center
+        .clone()
+        .addScaledVector(pane.right, u * 0.75)
+        .addScaledVector(pane.up, v * 0.75)
+      const axis = target.clone().sub(light.origin)
+      const d = axis.length()
+      axis.normalize()
+      const power = incident(light, axis, d)
+      if (power < threshold) continue
+      const hit = this.geometry.trace(light.origin, axis, d + 0.01, light.depth ? undefined : light.part)
+      if (hit.aperture !== pane) continue
+      visible.push({ target, d, power, outputs: branches(pane, target, axis) })
+    }
+    if (!visible.length) return []
+    const chief = visible[0]
+    const result: Projector[] = []
+    for (const [i, { axis, efficiency }] of chief.outputs.entries()) {
+      const power = (visible.reduce((sum, s) => sum + s.power, 0) * efficiency) / samples.length
+      const range = light.range - chief.d - 0.2
+      if (power < threshold || range <= 0) continue
+      const angle = Math.max(...visible.map((s) => s.outputs[i].axis.angleTo(axis)))
+      const half = T.MathUtils.clamp(
+        Math.atan(1.35 * Math.tan(Math.min(angle, Math.PI / 3))),
+        0.06,
+        Math.PI / 4,
+      )
+      const origin = chief.target.clone().addScaledVector(pane.normal, 0.2 * Math.sign(axis.dot(pane.normal)))
+      result.push({
+        ...light,
+        kind: 'spot',
+        axis,
+        power,
+        origin,
+        range,
+        pose: oriented(origin, axis),
+        via: pane.part,
+        points: [...light.points, chief.target],
+        depth: light.depth + 1,
+        ...spread(half),
+      })
+    }
+    return result
+  }
+
+  private sampleSurfaces(light: Projector, patches: Projector[]) {
+    const dirs = []
+    const secondary: Projector[] = []
+    if (light.kind === 'spot') {
+      const radius = Math.tan(Math.acos(light.outer) * 0.55)
+      for (const [x, y] of samples)
+        dirs.push(
+          vec()
+            .set(x * radius, y * radius, 1)
+            .transformDirection(light.pose),
+        )
+    } else {
+      for (const [x, z] of lobes) {
+        dirs.push(vec().set(x, 0, z), vec().set(x, -0.75, z).normalize())
+      }
+      dirs.push(vec().setY(1), vec().setY(-1))
+    }
+    for (const axis of dirs) {
+      const hit = this.geometry.trace(light.origin, axis, light.range, light.depth ? undefined : light.part)
+      if (!hit.surface || hit.aperture) continue
+      const flux = incident(light, axis, hit.distance) / dirs.length
+      if (hit.part?.material !== 'glass') this.diffuse(light, hit, axis, flux, patches)
+      if (flux < threshold || light.depth >= 6) continue
+      for (const out of interfaceRays(this.geometry, hit, axis)) {
+        // Follow the main transmitted ray to the far side of the solid.
+        // Do not create a cone or shadow map inside a piece of glass.
+        const points = [...light.points, hit.point]
+        let last = hit,
+          direction = out.axis,
+          power = flux * out.efficiency,
+          range = light.range - hit.distance
+        for (let i = 0; i < 12 && range > epsilon && power >= threshold; i++) {
+          const origin = last.point.clone().addScaledVector(direction, 0.1)
+          if (!this.geometry.inside(hit.part!, last.point.clone().addScaledVector(direction, epsilon))) {
+            if (range > 0.1)
+              secondary.push({
+                ...light,
+                kind: 'spot',
+                axis: direction,
+                power,
+                origin,
+                range: range - 0.1,
+                pose: oriented(origin, direction),
+                via: hit.part,
+                depth: light.depth + 1,
+                points,
+                ...spread(light.kind === 'spot' ? Math.acos(light.outer) * 0.45 : 0.35),
+              })
+            break
+          }
+          last = this.onward(last.point, direction, range)
+          if (last.part !== hit.part || last.aperture) break
+          const next = interfaceRays(this.geometry, last, direction)[0]
+          if (!next) break
+          points.push(last.point)
+          range -= last.distance
+          power *= next.efficiency
+          direction = next.axis
+        }
+      }
+    }
+    return secondary
+  }
+
+  private diffuse(light: Projector, hit: Hit, incoming: T.Vector3, flux: number, patches: Projector[]) {
+    const axis = hit.normal!
+    // Model the sensing surface as an absorber. Do not feed its own light
+    // straight back into it as a secondary source.
+    if (hit.part && detector(hit.part.model)) return
+    const range = Math.min(36, light.range - hit.distance - 0.1)
+    const rho = hit.part ? reflectance[hit.part.material ?? 'plastic'] : 0.35
+    const power = -axis.dot(incoming) * flux * rho
+    if (power < threshold || range < 0.2) return
+    const origin = hit.point.clone().addScaledVector(axis, 0.1)
+    patches.push({
+      ...light,
+      kind: 'bounce',
+      axis,
+      power,
+      origin,
+      range,
+      pose: oriented(origin, axis),
+      via: hit.part,
+      depth: light.depth + 1,
+      points: [...light.points, hit.point],
+      inner: -1,
+      outer: -1,
+    })
+  }
+
+  private measure(part: Part) {
+    const cached = this.readings.get(part.id)
+    if (cached) return cached
+    const result = new Map<string, Route[]>()
+    this.readings.set(part.id, result)
+    const center = this.detector(part)
+    const pose = poseOf(this.board, part)
+    const normal = vec().setFromMatrixColumn(pose, 1)
+    const inverse = pose.clone().invert()
+    const solar = part.model === 'solar_panel'
+    for (const { part: source, origin } of this.sources.around(center, beamRange + 24)) {
+      if (origin.distanceTo(center) > (source.model === 'laser' ? beamRange + 24 : lightRange(source)))
+        continue
+      const routes: Route[] = []
+      const { segments, lights } = this.transport(source)
+      for (const hit of segments) {
+        if (hit.part !== part || !onDetector(hit.point.clone().applyMatrix4(inverse), part.model)) continue
+        const weight = hit.power * response(part, hit.color) * (solar ? 0.03 : 1)
+        if (weight > 0.0001) routes.push({ points: hit.points, color: hit.color, weight })
+      }
+      for (const light of lights) {
+        if (light.kind === 'laser') continue
+        const delta = center.clone().sub(light.origin)
+        const d = delta.length()
+        delta.normalize()
+        const weight =
+          incident(light, delta, d) *
+          response(part, light.color) *
+          (solar ? 0.3 * Math.max(0, -delta.dot(normal)) : 1)
+        if (
+          weight <= 0.0001 ||
+          this.geometry.trace(light.origin, delta, d, light.depth ? undefined : source, part).surface
+        )
+          continue
+        routes.push({ points: [...light.points, center], color: light.color, weight })
+      }
+      if (routes.length) result.set(source.id, routes)
+    }
+    return result
+  }
+  routes(receiver: Part, id: string): Route[] {
+    return this.measure(receiver).get(id) ?? []
+  }
   receiver(part: Part, base: number): Device['optical'] {
     const kind = part.model
     if (base >= 1 || (kind !== 'photo' && kind !== 'photodiode' && kind !== 'solar_panel')) return
-    const links: { id: string; weight: number }[] = []
-    const center = vec().set(part.x, part.y + (kind === 'photo' ? 8 : kind === 'photodiode' ? 13 : 5), part.z)
-    if (kind === 'solar_panel')
-      center.add(
-        vec()
-          .set(0, 0, -3)
-          .applyAxisAngle(up, (part.turn * Math.PI) / 2),
-      )
-    const span = beamRange + 24
-    grid(center.clone().addScalar(-span), center.clone().addScalar(span), (k) => {
-      for (const s of this.sources.get(k) ?? []) {
-        const beam = this.beams.get(s.part.id)
-        let weight: number
-        if (beam) {
-          // Recombined paths from one emitter share a single solver link.
-          weight = 0
-          for (const hit of beam) if (hit.part === part && onDetector(part, hit.point)) weight += hit.power
-          if (kind === 'solar_panel') weight *= 0.03
-        } else {
-          const delta = center.clone().sub(s.origin)
-          const d = delta.length()
-          const spot = s.part.model === 'spotlight'
-          const lamp = s.part.model.startsWith('lamp')
-          const range = lightRange(s.part)
-          if (d > range || d < 0.01) continue
-          delta.normalize()
-          const limits = cone(s.part)
-          const intensity = spot ? T.MathUtils.smoothstep(delta.dot(s.axis), limits.outer, limits.inner) : 1
-          if (!intensity || this.trace(s, delta, d, part).surface) continue
-          // Normalized sensor response. A focused spot can saturate a detector.
-          weight = spot
-            ? intensity * 1.65 * (1 - (d / range) ** 2) ** 2
-            : ((lamp ? 1 : 0.7 * (0.76 + 0.24 * T.MathUtils.smoothstep(delta.y, -1, 0.5))) *
-                (1 - (d / range) ** 2) ** 2) /
-              (1 + (d / 28) ** 2)
-          if (kind === 'solar_panel') weight *= 0.3 * Math.max(0, -delta.y)
-        }
-        if (weight > 0.0001) links.push({ id: s.part.id, weight: Math.min(1, weight) })
-      }
-    })
+    const links = []
+    for (const [id, routes] of this.measure(part)) {
+      const weight = routes.reduce((sum, r) => sum + r.weight, 0)
+      links.push({ id, weight: Math.min(1, weight) })
+    }
     if (!links.length) return
     links.sort((a, b) => b.weight - a.weight)
     return { kind, base, links: links.slice(0, 32) }

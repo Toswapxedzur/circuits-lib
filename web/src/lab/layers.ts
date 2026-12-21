@@ -1,7 +1,7 @@
-import { Matrix4 } from 'three'
+import type { Vector3 } from 'three'
 import { catalog, devices, terminals } from '../board'
 import { wireCurrents } from '../flat/circuit'
-import { paths, powered, sourcePose } from '../lightPaths'
+import { paths, powered } from '../lightPaths'
 import type { Board, Part, Reading, Readings } from '../types'
 
 export const layers = {
@@ -16,7 +16,8 @@ export type Layer = keyof typeof layers
 export type Project = (x: number, y: number, z: number) => [number, number] | null
 type Point = [number, number, number]
 type Mark =
-  | { kind: 'arrow' | 'ray'; at: Point; to: Point; value: number }
+  | { kind: 'arrow'; at: Point; to: Point; value: number }
+  | { kind: 'ray'; at: Point; to: Point; value: number; color: string }
   | { kind: 'voltage' | 'heat' | 'field'; at: Point; value: number }
 
 const specs = new Map(catalog.map((c) => [c.model, c]))
@@ -34,35 +35,48 @@ export function loss(p: Part, r: Reading) {
 function rays(board: Board, readings: Readings) {
   const marks: Mark[] = []
   if (board.mode !== '3d') return marks
-  const sources = new Map<string, Point>()
+  const guide = paths(board)
+  // Routes share their prefix points. Draw each such segment once, even
+  // when a splitter illuminates several detectors or one ray scatters.
+  const seen = new Map<Vector3, Map<Vector3, Mark>>()
+  const mark = (a: Vector3, b: Vector3, value: number, color: number[]) => {
+    let ends = seen.get(a)
+    if (!ends) {
+      ends = new Map()
+      seen.set(a, ends)
+    }
+    const existing = ends.get(b)
+    if (existing) {
+      existing.value = Math.max(existing.value, value)
+      return
+    }
+    const ray: Mark = {
+      kind: 'ray',
+      at: a.toArray(),
+      to: b.toArray(),
+      value,
+      color: 'rgb(' + color.map((c) => Math.round(255 * c)).join(',') + ')',
+    }
+    ends.set(b, ray)
+    marks.push(ray)
+  }
   for (const p of board.parts) {
-    if (!powered(readings[p.id])) continue
-    if (p.model === 'laser') {
-      for (const { origin, point, power } of paths(board).segments(p)) {
-        marks.push({
-          kind: 'ray',
-          at: [origin.x, origin.y, origin.z],
-          to: [point.x, point.y, point.z],
-          value: power,
-        })
-      }
-    } else {
-      const pose = sourcePose(p, new Matrix4()).elements
-      sources.set(p.id, [pose[12], pose[13], pose[14]])
+    if (p.loose || p.model !== 'laser' || !powered(readings[p.id])) continue
+    for (const { origin, point, power, color } of guide.segments(p)) {
+      mark(origin, point, power, color)
     }
   }
-  // Draw only links selected by the solver, after its occlusion and range tests.
-  for (const [index, d] of devices(board).entries()) {
-    if (!d.optical) continue
+  for (const [index, { optical: sensor }] of devices(board).entries()) {
+    if (!sensor) continue
     const p = board.parts[index]
-    const to: Point = [p.x, p.y + (p.model === 'photo' ? 8 : p.model === 'photodiode' ? 13 : 5), p.z]
-    if (p.model === 'solar_panel') {
-      to[0] -= 3 * Math.sin((p.turn * Math.PI) / 2)
-      to[2] -= 3 * Math.cos((p.turn * Math.PI) / 2)
-    }
-    for (const { id, weight } of d.optical.links) {
-      const at = sources.get(id)
-      if (at) marks.push({ kind: 'ray', at, to, value: weight })
+    // Draw each actual leg through apertures and off reflecting surfaces.
+    for (const { id } of sensor.links) {
+      if (!powered(readings[id])) continue
+      for (const { points, color, weight } of guide.routes(p, id)) {
+        for (let j = 1; j < points.length; j++) {
+          mark(points[j - 1], points[j], weight, color)
+        }
+      }
     }
   }
   return marks
@@ -157,16 +171,17 @@ export function draw(ctx: CanvasRenderingContext2D, marks: Mark[], project: Proj
         ctx.lineTo(tip, 0)
         ctx.lineTo(tip - size, size * 0.7)
       }
+      if (ray) ctx.globalAlpha = 0.2 + 0.8 * strength
       ctx.lineWidth = 5 + strength * 1.5
       ctx.strokeStyle = '#11213b9e'
       ctx.stroke()
       ctx.lineWidth -= 3
-      ctx.strokeStyle = ray ? '#ffde84' : '#7beeff'
+      ctx.strokeStyle = ray ? mark.color : '#7beeff'
       ctx.stroke()
       if (ray) {
         ctx.beginPath()
         ctx.arc(tip, 0, 4, 0, 2 * Math.PI)
-        ctx.fillStyle = '#fff2cf'
+        ctx.fillStyle = mark.color
         ctx.fill()
       }
       ctx.restore()

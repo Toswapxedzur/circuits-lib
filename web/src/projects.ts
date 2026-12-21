@@ -1,6 +1,6 @@
 import { openDB, type DBSchema } from 'idb'
 import { api, ApiError } from './api'
-import { createProject, sanitizeProject, validateProject, type Project } from './history'
+import { createProject, sanitizeProject, updateWorking, validateProject, working, type Project } from './history'
 import { list, uid, type World } from './worlds'
 
 // The local revision guards against a second tab. The server version guards
@@ -35,7 +35,7 @@ export function fork(p: Project, suffix = ' copy'): Project {
   // Copy labels belong to the library. Mutating board titles would leave
   // every clean working tree with an uncommitted rename.
   return {
-    ...rekey(sanitizeProject(p), uid()),
+    ...rekey(structuredClone(sanitizeProject(p)), uid()),
     copyLabel: suffix || p.copyLabel,
     trashed: 0,
     saved: Date.now(),
@@ -257,6 +257,26 @@ export class WorkingCopy {
         this.changed()
       }
     })
+  }
+  autosave(w: World) {
+    const p = this.project,
+      old = working(p)
+    const next = detached({ ...w, id: p.id, saved: old.saved })
+    if (
+      next.tick === old.tick &&
+      next.running === old.running &&
+      next.mode === old.mode &&
+      old.board === next.board &&
+      old.runtime === next.runtime &&
+      old.lights === next.lights &&
+      old.charges === next.charges
+    )
+      return
+    const edited = old.board !== w.board && JSON.stringify(old.board) !== JSON.stringify(w.board)
+    next.saved = edited ? Date.now() : p.saved
+    this.write(
+      updateWorking(old.board.title === next.board.title ? p : { ...p, copyLabel: undefined }, next),
+    )
   }
   write(project: Project) {
     this.project = project

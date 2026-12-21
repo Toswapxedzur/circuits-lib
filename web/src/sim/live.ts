@@ -1,0 +1,56 @@
+import { devices } from '../board'
+import { reconcile } from '../worldModel'
+import type { Board, Charges, Device, PhysicalState, Readings } from '../types'
+import type { LightLevels } from '../worlds'
+import type { createSolver } from './spice'
+import { PhysicalWorld } from './physicalWorld'
+
+type Engine = Awaited<ReturnType<typeof createSolver>>
+export class Live {
+  private readings: Readings = {}
+  private board?: Board
+  private runtime?: PhysicalState
+  private plan?: Device[]
+  constructor(
+    private engine: Engine,
+    private world = new PhysicalWorld(),
+  ) {}
+
+  configure(board: Board, runtime?: PhysicalState, readings: Readings = {}) {
+    this.readings = readings
+    this.board = board
+    this.runtime = board.mode === '3d' ? reconcile(board, runtime) : undefined
+    if (!this.runtime || !Object.keys(this.runtime.bodies).length) this.world.dispose()
+    this.plan = devices({ ...board, runtime: this.runtime })
+    this.engine.configure(this.plan, board.temperature)
+  }
+
+  private update(runtime: PhysicalState) {
+    if (runtime === this.runtime) return false
+    this.runtime = runtime
+    const next = devices({ ...this.board!, runtime })
+    if (JSON.stringify(this.plan) === JSON.stringify(next)) return false
+    this.plan = next
+    this.engine.configure(next, this.board!.temperature)
+    return true
+  }
+
+  async physics() {
+    const old = this.runtime!
+    const runtime = await this.world.advance(this.board!, old, this.readings, true)
+    this.update(runtime)
+    return { physics: true, runtime, moving: JSON.stringify(runtime.bodies) !== JSON.stringify(old.bodies) }
+  }
+
+  async solve(charges: Charges, lights?: LightLevels) {
+    let readings = await this.engine.solve(charges, lights)
+    if (this.runtime) {
+      const runtime = await this.world.advance(this.board!, this.runtime, readings)
+      // Measure the final optical paths, reed contacts, overloads and back
+      // EMF from the original capacitor state. Only one 50 ms interval elapses.
+      if (this.update(runtime)) readings = await this.engine.solve(charges, lights)
+    }
+    this.readings = readings
+    return { readings, runtime: this.runtime }
+  }
+}

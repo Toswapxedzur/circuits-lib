@@ -6,6 +6,8 @@ import { opticsLab } from '../src/opticsLab'
 import { showcase } from '../src/showcase'
 import { demo, devices } from '../src/board'
 import { flatDemo } from '../src/flat/circuit'
+import { sweep } from '../tests/motionFixture'
+import { Live } from '../src/sim/live'
 import { createSolver } from '../src/sim/spice'
 import type { Board, Charges, Readings } from '../src/types'
 
@@ -30,7 +32,12 @@ blocked.parts.find((p) => p.model === 'spotlight')!.beamWidth = 56
 Object.assign(blocked.parts.find((p) => p.model === 'speaker')!, { x: 24, z: 48 })
 const warm = { ...opticsLab(), title: 'Warm sensor', gravity: 0, ambient: 0.5, temperature: 77 }
 warm.parts.find((p) => p.model === 'photo')!.control = 0.5
+const stopped = sweep()
+stopped.title = 'Overload disconnect'
+stopped.parts.find((p) => p.model === 'slowmotor')!.tripCurrent = 0.08
 const cases: [Board, number][] = [
+  [sweep(), 22],
+  [stopped, 3],
   [opticsLab(), 3],
   [warm, 3],
   [blocked, 3],
@@ -84,7 +91,8 @@ try {
   let revision = -1
   for (const [board, count] of cases) {
     const plan = devices(board)
-    wasm.configure(plan, board.temperature)
+    const live = new Live(wasm)
+    live.configure(board)
     const charges: Charges = {}
     const lights: Record<string, number> = {}
     socket.send(
@@ -114,10 +122,22 @@ try {
         )
         await receive('state', ++revision, tick - 1)
       }
-      const local = await wasm.solve(charges, lights)
+      const { readings: local, runtime } = await live.solve(charges, lights)
       socket.send(JSON.stringify({ type: 'step', revision }))
       await receive('state', ++revision, tick)
-      const remote: Readings = (await receive('frame', revision, tick)).readings
+      const frame = await receive('frame', revision, tick)
+      const remote: Readings = frame.readings
+      if (runtime) {
+        assert.deepEqual({ ...runtime.reeds }, frame.runtime.reeds)
+        assert.deepEqual(runtime.tripped, frame.runtime.tripped)
+        for (const [id, rotor] of Object.entries(runtime.rotors)) {
+          for (const k of ['speed', 'torque', 'angle'] as const)
+            assert.ok(
+              Math.abs(frame.runtime.rotors[id][k] - rotor[k]) < 1e-5,
+              board.title + ' ' + tick + ' ' + id + ' ' + k,
+            )
+        }
+      }
       assert.deepEqual(Object.keys(local).sort(), Object.keys(remote).sort())
       for (const [id, reading] of Object.entries(local)) {
         if (reading.charge !== undefined) charges[id] = reading.charge

@@ -64,7 +64,8 @@ test('only optical components cast local light, with a directed cone even in cro
   assert.equal(lights.spots.length, 1)
   assert.equal(lights.spots[0].slot, 1)
   const data = lights.directions.value.image.data!
-  assert.ok(Math.abs(data[0] - Math.cos((32 * Math.PI) / 180)) < 1e-6)
+  assert.equal(data[0], 1)
+  assert.ok(Math.abs(data[6] - Math.cos((32 * Math.PI) / 180)) < 1e-6)
   assert.equal(data[3], 1)
   lights.grid.value.dispose()
   lights.directions.value.dispose()
@@ -83,14 +84,15 @@ test('double-sided artwork and raised board posts interrupt the beam', () => {
   assert.ok(Math.abs(paths(board(angled)).beam(angled)!.point.y - 1) < 1e-5)
 })
 
-test('button release on disconnect preserves the same optical envelope', () => {
+test('pressing a button clears a low beam and releasing it restores the shadow', () => {
   const laser = part('laser', 36, 0, 19.6 / 65)
   const press = part('press', 36, 48)
   const photo = part('photo', 36, 60)
   assert.equal(link(photo, laser), 1)
-  for (const control of [0, 1]) {
-    const button = { ...press, control }
-    assert.equal(link(photo, laser, button), 0)
-    assert.equal(paths(board(photo, laser, button)).beam(laser)?.part, button)
-  }
+  const down = { ...press, control: 1 }
+  assert.equal(link(photo, laser, down), 1)
+  assert.equal(paths(board(photo, laser, down)).beam(laser)?.part, photo)
+  assert.equal(paths(board(photo, laser, press)).beam(laser)?.part, press)
+  // The top face still scatters some of the grazing incident power.
+  assert.ok(link(photo, laser, press) < 0.01)
 })

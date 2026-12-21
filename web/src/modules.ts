@@ -144,7 +144,11 @@ export function insertModule(board: Board, item: Extract<SavedItem, { kind: 'mod
   // Validate against the original lattice before using any stored coordinates.
   checkModule({ mode: item.mode, title: item.name, cols: 1, rows: 1, parts: item.parts })
   const parts = structuredClone(released({ ...board, parts: item.parts }).parts)
-  for (const p of parts) p.id = uid()
+  const ids = new Map(parts.map((p) => [p.id, uid()]))
+  for (const p of parts) {
+    p.id = ids.get(p.id)!
+    if (p.driver) p.driver = ids.get(p.driver)
+  }
   function at(x: number, z: number) {
     const next = { ...board, parts: [...board.parts, ...translate(parts, x, z)] }
     validate(next)

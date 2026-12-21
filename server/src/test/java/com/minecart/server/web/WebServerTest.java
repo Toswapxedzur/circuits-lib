@@ -1,5 +1,6 @@
 package com.minecart.server.web;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.netty.channel.embedded.EmbeddedChannel;
@@ -17,6 +18,7 @@ import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -73,8 +75,13 @@ class WebServerTest {
         }
 
         JsonObject expect(String type) throws InterruptedException {
-            JsonObject msg = inbox.poll(5, TimeUnit.SECONDS);
-            assertNotNull(msg, "Missing " + type);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            JsonObject msg;
+            // Loose objects may continue moving between paused electrical commands.
+            do {
+                msg = inbox.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+                assertNotNull(msg, "Missing " + type);
+            } while (msg.get("type").getAsString().equals("physics") && !type.equals("physics"));
             assertEquals(type, msg.get("type").getAsString(), msg.toString());
             return msg;
         }
@@ -116,7 +123,7 @@ class WebServerTest {
               {"id":"led","kind":"DIODE","xz":[0,0,24,0],"params":[220,1000000]}]}
             """;
 
-    @Test void opticalFeedbackCorrectsOneTickAndSurvivesReconnectAndReset() throws Exception {
+    @Test void serverGeometryOverridesClientLightLinksAndSurvivesReconnectAndReset() throws Exception {
         String id;
         JsonObject first;
         try (Peer peer = new Peer()) {
@@ -127,12 +134,13 @@ class WebServerTest {
             first = peer.expect("frame").getAsJsonObject("readings");
             assertEquals(-.1, first.getAsJsonObject("lamp").get("current").getAsDouble(), 1e-6);
             assertFalse(first.getAsJsonObject("lamp").has("light"));
-            assertEquals(1, first.getAsJsonObject("p").get("light").getAsDouble());
-            assertEquals(.05, first.getAsJsonObject("p").get("current").getAsDouble(), 1e-6);
-            assertEquals(.5, first.getAsJsonObject("d").get("light").getAsDouble());
-            assertEquals(.0005 / 1.011, first.getAsJsonObject("r").get("current").getAsDouble(), 1e-6);
-            assertEquals(.75, first.getAsJsonObject("s").get("light").getAsDouble());
-            assertEquals(.075 / 1.011, first.getAsJsonObject("load").get("current").getAsDouble(), 1e-6);
+            // The submitted weights claim full illumination at p and a quarter-lit panel.
+            // The board actually blocks the photoresistor and exposes six of nine samples.
+            assertEquals(.00005, first.getAsJsonObject("p").get("current").getAsDouble(), 1e-6);
+            double light = first.getAsJsonObject("d").get("light").getAsDouble();
+            assertTrue(light > 0 && light <= 1);
+            assertEquals(.001 * light / 1.011, first.getAsJsonObject("r").get("current").getAsDouble(), 1e-6);
+            assertEquals(.1 * (6. / 9) / 1.011, first.getAsJsonObject("load").get("current").getAsDouble(), 1e-6);
             assertEquals(5 * (1 - Math.exp(-.05)), first.getAsJsonObject("c").get("charge").getAsDouble(), 1e-4);
         }
         try (Peer peer = new Peer()) {
@@ -149,9 +157,9 @@ class WebServerTest {
             peer.send("{\"type\":\"step\",\"revision\":3}");
             peer.expect("state");
             JsonObject off = peer.expect("frame").getAsJsonObject("readings");
-            assertEquals(0, off.getAsJsonObject("p").get("light").getAsDouble());
+            assertEquals(0, off.getAsJsonObject("p").get("current").getAsDouble(), 1e-6);
             assertEquals(0, off.getAsJsonObject("d").get("light").getAsDouble());
-            assertEquals(.25, off.getAsJsonObject("s").get("light").getAsDouble());
+            assertEquals(.1 * (6. / 9) / 1.011, off.getAsJsonObject("load").get("current").getAsDouble(), 1e-6);
             assertEquals(0, off.getAsJsonObject("c").get("charge").getAsDouble(), 1e-6);
         }
     }
@@ -170,6 +178,80 @@ class WebServerTest {
             }
             peer.send(OPTICAL);
             peer.expect("state");
+        }
+    }
+
+    @Test void trippedBranchOpensInTheSameFrameWithoutAdvancingChargeTwice() throws Exception {
+        String input = """
+                {"type":"open","shared":true,"running":false,
+                 "board":{"title":"Trip","mode":"3d","cols":8,"rows":8,"parts":[
+                   {"id":"b","model":"battery","x":12,"y":0,"z":6,"turn":0,"params":[5,0]},
+                   {"id":"c","model":"capacitor_small","x":12,"y":5,"z":0,"turn":0,"params":[1,1]},
+                   {"id":"r","model":"resistor","x":12,"y":10,"z":0,"turn":0,"tripCurrent":0.025}]},
+                 "devices":[{"id":"b","kind":"BATTERY","xz":[0,0,24,0],"params":[5,0]},
+                   {"id":"c","kind":"CAPACITOR","xz":[0,0,24,0],"params":[1,1]},
+                   {"id":"r","kind":"RESISTOR","xz":[0,0,24,0],"params":[100]}]}
+                """;
+        try (Peer peer = new Peer()) {
+            peer.send(input);
+            peer.expect("state");
+            for (int i = 0; i < 2; i++) {
+                peer.send("{\"type\":\"step\",\"revision\":" + i + "}");
+                JsonObject state = peer.expect("state");
+                assertTrue(state.getAsJsonObject("runtime").getAsJsonObject("tripped").get("r").getAsBoolean());
+                JsonObject frame = peer.expect("frame");
+                assertEquals(state.get("runtime"), frame.get("runtime"));
+                assertFalse(frame.getAsJsonObject("readings").has("r"));
+                double expected = 5 * (1 - Math.exp(-.05 * (i + 1)));
+                assertEquals(expected, state.getAsJsonObject("charges").get("c").getAsDouble(), 1e-4);
+                assertEquals(expected, frame.getAsJsonObject("readings").getAsJsonObject("c")
+                        .get("charge").getAsDouble(), 1e-4);
+            }
+        }
+    }
+
+    @Test void disconnectedCapacitorRetainsChargeThroughTripLooseStepAndRemount() {
+        JsonObject input = JsonParser.parseString(OPTICAL).getAsJsonObject();
+        JsonObject cap = input.getAsJsonObject("board").getAsJsonArray("parts").get(1).getAsJsonObject();
+        JsonObject device = input.getAsJsonArray("devices").get(1).getAsJsonObject();
+        JsonObject mounted = device.deepCopy();
+        cap.addProperty("tripCurrent", .01);
+        input.getAsJsonObject("charges").addProperty("c", .2);
+        EmbeddedChannel peer = new EmbeddedChannel();
+        try (Rooms rooms = new Rooms(temp, 16)) {
+            rooms.receive(peer, input.toString());
+            assertEquals(.2, next(peer).getAsJsonObject("charges").get("c").getAsDouble());
+            rooms.receive(peer, "{\"type\":\"step\",\"revision\":0}");
+            JsonObject tripped = next(peer);
+            assertEquals(.2, tripped.getAsJsonObject("charges").get("c").getAsDouble());
+            assertTrue(tripped.getAsJsonObject("runtime").getAsJsonObject("tripped").has("c"));
+            assertFalse(next(peer).getAsJsonObject("readings").has("c"));
+
+            input.remove("charges");
+            input.addProperty("type", "edit");
+            input.addProperty("revision", 1);
+            cap.remove("tripCurrent");
+            cap.addProperty("loose", true);
+            device.addProperty("kind", "NONE");
+            device.add("xz", new JsonArray());
+            device.add("params", new JsonArray());
+            rooms.receive(peer, input.toString());
+            assertEquals(.2, next(peer).getAsJsonObject("charges").get("c").getAsDouble());
+            rooms.receive(peer, "{\"type\":\"step\",\"revision\":2}");
+            assertEquals(.2, next(peer).getAsJsonObject("charges").get("c").getAsDouble());
+            assertFalse(next(peer).getAsJsonObject("readings").has("c"));
+
+            cap.remove("loose");
+            input.getAsJsonArray("devices").set(1, mounted);
+            input.addProperty("revision", 3);
+            rooms.receive(peer, input.toString());
+            assertEquals(.2, next(peer).getAsJsonObject("charges").get("c").getAsDouble());
+            rooms.receive(peer, "{\"type\":\"step\",\"revision\":4}");
+            assertEquals(5 - 4.8 * Math.exp(-.05),
+                    next(peer).getAsJsonObject("charges").get("c").getAsDouble(), 1e-4);
+            assertTrue(next(peer).getAsJsonObject("readings").has("c"));
+        } finally {
+            peer.finishAndReleaseAll();
         }
     }
 
@@ -334,6 +416,118 @@ class WebServerTest {
         }
     }
 
+    private static double height(JsonObject message) {
+        return message.getAsJsonObject("runtime").getAsJsonObject("bodies")
+                .getAsJsonObject("m").getAsJsonArray("position").get(1).getAsDouble();
+    }
+
+    @Test void workerExitAfterNativeSolveRollsBackChargeAndRetriesFromCheckpoint() {
+        // Fail after observing a solve. A replacement process has no earlier
+        // configuration message, so it must be able to resume from that request.
+        ProcessBuilder launch = new ProcessBuilder("node", "-e", """
+                const devices = JSON.parse(process.argv[1])
+                let configured = false
+                require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+                  const { readings, runtime } = JSON.parse(line)
+                  if (configured && readings?.c.charge > 0) process.exit(3)
+                  configured = true
+                  console.log(JSON.stringify({devices, runtime:runtime ?? {bodies:{},rotors:{},reeds:{}}}))
+                })
+                """, JsonParser.parseString(OPTICAL).getAsJsonObject().get("devices").toString());
+        EmbeddedChannel peer = new EmbeddedChannel();
+        try (Rooms rooms = new Rooms(temp, 16, System::nanoTime, new WorldWorker(launch, Duration.ofSeconds(2)))) {
+            rooms.receive(peer, OPTICAL);
+            JsonObject initial = next(peer);
+            String step = "{\"type\":\"step\",\"revision\":0}";
+            rooms.receive(peer, step);
+            assertTrue(next(peer).get("message").getAsString().contains("3D"));
+            assertEquals(initial, next(peer));
+            rooms.receive(peer, step);
+            JsonObject recovered = next(peer);
+            assertEquals(1, recovered.get("tick").getAsInt());
+            assertEquals(5 * (1 - Math.exp(-.05)), recovered.getAsJsonObject("charges").get("c").getAsDouble(), 1e-4);
+            assertEquals(recovered.get("runtime"), next(peer).get("runtime"));
+        } finally {
+            peer.finishAndReleaseAll();
+        }
+    }
+
+    @Test void pausedGravityAndSingleStepsShareOneRuntimeWithoutAcceptingPeerPoses() {
+        JsonObject open = JsonParser.parseString("""
+                {"type":"open","shared":true,"running":false,"tick":7,"speed":0.25,
+                 "board":{"title":"Drop","cols":8,"rows":8,"mode":"3d","parts":[
+                  {"id":"m","model":"magnet","x":24,"y":0,"z":24,"turn":0,"loose":true}]},
+                 "devices":[{"id":"m","kind":"NONE","xz":[],"params":[]}],
+                 "runtime":{"bodies":{"m":{"position":[24,80,24],"rotation":[0,0,0,1],
+                    "velocity":[0,0,0],"angular":[0,0,0]}},"rotors":{},"reeds":{}}}
+                """).getAsJsonObject();
+        EmbeddedChannel a = new EmbeddedChannel();
+        EmbeddedChannel b = new EmbeddedChannel();
+        try (Rooms rooms = new Rooms(temp.resolve("drop"), 16)) {
+            rooms.receive(a, open.toString().replace("[0,0,0,1]", "[0,0,0,0]"));
+            assertEquals("error", next(a).get("type").getAsString());
+            rooms.receive(a, open.toString());
+            JsonObject initial = next(a);
+            assertEquals(open.get("runtime"), initial.get("runtime"), initial.toString());
+            String id = initial.get("room").getAsString();
+            rooms.receive(b, join(id, true));
+            assertEquals(next(a), next(b));
+            rooms.tick();
+            JsonObject falling = next(a);
+            assertEquals(falling, next(b));
+            assertEquals("physics", falling.get("type").getAsString());
+            assertEquals(0, falling.get("revision").getAsInt());
+            assertEquals(7, falling.get("tick").getAsInt());
+            assertTrue(height(falling) < 80);
+
+            JsonObject edit = open.deepCopy();
+            edit.addProperty("type", "edit");
+            edit.addProperty("revision", 0);
+            edit.remove("speed");
+            edit.getAsJsonObject("board").addProperty("title", "Still falling");
+            rooms.receive(b, edit.toString());
+            assertEquals("error", next(b).get("type").getAsString());
+            assertEquals(falling.get("runtime"), next(b).get("runtime"));
+            edit.getAsJsonObject("board").add("runtime", edit.remove("runtime"));
+            rooms.receive(b, edit.toString());
+            assertEquals("error", next(b).get("type").getAsString());
+            assertEquals(falling.get("runtime"), next(b).get("runtime"));
+            edit.getAsJsonObject("board").remove("runtime");
+            rooms.receive(b, edit.toString());
+            JsonObject edited = next(a);
+            assertEquals(edited, next(b));
+            assertEquals(falling.get("runtime"), edited.get("runtime"));
+            rooms.receive(a, "{\"type\":\"step\",\"revision\":1}");
+            JsonObject step = next(a);
+            assertEquals(step, next(b));
+            assertEquals(8, step.get("tick").getAsInt());
+            JsonObject frame = next(a);
+            assertEquals(frame, next(b));
+            assertEquals(step.get("runtime"), frame.get("runtime"));
+            assertTrue(height(frame) < height(falling));
+            rooms.leave(a);
+            next(b);
+            rooms.leave(b);
+            rooms.tick();
+            rooms.receive(a, join(id, true));
+            assertEquals(step.get("runtime"), next(a).get("runtime"));
+            assertEquals(frame, next(a));
+            rooms.tick();
+            assertTrue(height(next(a)) < height(frame));
+            edit.addProperty("revision", 2);
+            edit.remove("tick");
+            edit.add("charges", new JsonObject());
+            edit.add("runtime", open.get("runtime"));
+            rooms.receive(a, edit.toString());
+            JsonObject reset = next(a);
+            assertEquals(0, reset.get("tick").getAsInt());
+            assertEquals(80, height(reset));
+        } finally {
+            a.finishAndReleaseAll();
+            b.finishAndReleaseAll();
+        }
+    }
+
     @Test void idleRoomsExpireWithoutDiskOrTicksAndLiveSpeedKeepsFixedSteps() {
         AtomicLong time = new AtomicLong();
         Path path = temp.resolve("no-files");
@@ -407,6 +601,29 @@ class WebServerTest {
                             {"id":"p","kind":"CONDUCTOR","xz":[0,0,0,24],"params":[]},
                             {"id":"s","kind":"CONDUCTOR","xz":[24,0,24,24],"params":[]}]}
                 """;
+
+    @Test void aWorkerCrashDuringDisconnectStillReleasesTheButtonAndPrivateSlot() {
+        ProcessBuilder launch = new ProcessBuilder("node", "-e", """
+                const devices = JSON.parse(process.argv[1])
+                require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+                  if (JSON.parse(line).previous) process.exit(3)
+                  console.log(JSON.stringify({devices, runtime:{bodies:{},rotors:{},reeds:{}}}))
+                })
+                """, JsonParser.parseString(PRESSED).getAsJsonObject().get("devices").toString());
+        EmbeddedChannel peer = new EmbeddedChannel();
+        try (Rooms rooms = new Rooms(temp, 16, System::nanoTime, new WorldWorker(launch, Duration.ofSeconds(2)))) {
+            rooms.receive(peer, PRESSED.replace("\"shared\":true", "\"shared\":false"));
+            String id = next(peer).get("room").getAsString();
+            rooms.leave(peer);
+            rooms.receive(peer, join(id, false));
+            JsonObject state = next(peer);
+            assertEquals(1, state.get("revision").getAsInt());
+            assertEquals(0, state.getAsJsonObject("board").getAsJsonArray("parts")
+                    .get(2).getAsJsonObject().get("control").getAsInt());
+        } finally {
+            peer.finishAndReleaseAll();
+        }
+    }
 
     @Test void disconnectReleasesOnlyTheOwnersButtonsAndReloadClearsOrphans() throws Exception {
         String id;

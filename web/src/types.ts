@@ -1,3 +1,5 @@
+import type { PhysicalBoard, PhysicalPart, PhysicalState } from './dynamics'
+export type * from './dynamics'
 export type Kind =
   | 'NONE'
   | 'CONDUCTOR'
@@ -25,7 +27,7 @@ export interface Reading {
   light?: number
 }
 export type Readings = Record<string, Reading>
-export interface Part {
+export interface Part extends PhysicalPart {
   id: string
   model: string
   x: number
@@ -49,7 +51,7 @@ export interface Part {
   // Schematic only: flat x,z terminal coordinates in terminal order.
   pins?: number[]
 }
-export interface Board {
+export interface Board extends PhysicalBoard {
   title: string
   cols: number
   rows: number
@@ -62,11 +64,13 @@ export interface Board {
 }
 export type Charges = Record<string, number>
 export interface Frame {
+  runtime?: PhysicalState
   readings: Readings
   ms: number
   tick: number
 }
 export interface EditorProps {
+  runtime?: PhysicalState
   board: Board
   change: (next: Board, group?: string) => void
   selected: string | null

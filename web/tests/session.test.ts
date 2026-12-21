@@ -4,23 +4,43 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { Session } from '../src/sim/session'
 import { demo, devices } from '../src/board'
 import { world, exported, imported, load, validate, type World } from '../src/worlds'
-import type { Readings } from '../src/types'
+import type { Board, PhysicalState, Readings } from '../src/types'
 
 const storage = new Map<string, string>()
 class WorkerStub {
   static last: WorkerStub
   version?: number
   lights?: Record<string, number>
+  board?: Board
+  runtime?: PhysicalState
+  readings?: Readings
+  physics?: boolean
+  steps = 0
   onmessage?: (e: unknown) => void
   constructor() {
     WorkerStub.last = this
   }
-  postMessage(m: { version: number; lights?: Record<string, number> }) {
+  postMessage(m: {
+    version: number
+    lights?: Record<string, number>
+    board?: Board
+    runtime?: PhysicalState
+    readings?: Readings
+    physics?: boolean
+  }) {
+    this.steps++
     this.version = m.version
     this.lights = m.lights
+    this.board = m.board
+    this.runtime = m.runtime
+    this.readings = m.readings
+    this.physics = m.physics
   }
-  done(readings: Readings = {}) {
-    this.onmessage?.({ data: { version: this.version, readings, ms: 1 } })
+  done(readings: Readings = {}, runtime?: PhysicalState) {
+    this.onmessage?.({ data: { version: this.version, readings, runtime, ms: 1 } })
+  }
+  moved(runtime: PhysicalState, moving: boolean) {
+    this.onmessage?.({ data: { version: this.version, runtime, physics: true, moving } })
   }
   terminate() {}
 }
@@ -42,7 +62,7 @@ class SocketStub {
   receive(message: object) {
     this.onmessage?.({ data: JSON.stringify(message) })
   }
-  state(revision: number, requestId?: string) {
+  state(revision: number, requestId?: string, overrides: Partial<World> = {}) {
     const data = JSON.stringify({
       type: 'state',
       board: demo(),
@@ -53,6 +73,7 @@ class SocketStub {
       peers: 1,
       revision,
       requestId,
+      ...overrides,
     })
     this.onmessage?.({ data })
   }
@@ -101,6 +122,191 @@ test('a pending paused step cannot survive reset and a stale worker cannot chang
     assert.equal(session.get().tick, 55)
   } finally {
     session.stop()
+  }
+})
+
+function flight(height: number): PhysicalState {
+  return {
+    bodies: {
+      p0: {
+        position: [20, height, 14],
+        rotation: [0, 0, 0, 1],
+        velocity: [1, -3, 0],
+        angular: [0, 0, 1],
+      },
+    },
+    rotors: {},
+    reeds: {},
+  }
+}
+function ejected() {
+  const board = demo()
+  board.parts = [{ ...board.parts[0], ejected: true }]
+  return { ...world(board), tick: 7, runtime: flight(17) }
+}
+
+test('only accepted poses seed a worker after pause, edits, reset and branch changes', async () => {
+  const w = ejected()
+  const s = new Session(w)
+  try {
+    s.start()
+    await delay(10)
+    const worker = WorkerStub.last
+    assert.deepEqual(worker.board, w.board)
+    assert.deepEqual(worker.runtime, w.runtime)
+    worker.done({}, flight(16))
+    await delay(60)
+    assert.equal(worker.board, undefined)
+    assert.equal(worker.runtime, undefined)
+    assert.equal(worker.readings, undefined)
+    s.run()
+    s.step()
+    worker.done({}, flight(15))
+    assert.equal(s.get().tick, 8)
+    assert.deepEqual(s.get().runtime, flight(16))
+    await delay(60)
+    assert.deepEqual(worker.runtime, flight(16))
+    worker.done({}, flight(14))
+    s.persist()
+    const saved = load(w.id)
+    assert.equal(saved.tick, 9)
+    assert.deepEqual(saved.runtime, flight(14))
+    assert.deepEqual(imported(JSON.parse(exported(saved))).runtime, saved.runtime)
+    s.change({ ...w.board, title: 'Wind', wind: [2, 0, 0], runtime: flight(42) })
+    assert.equal('runtime' in s.snapshot().board, false)
+    assert.deepEqual(s.get().runtime, saved.runtime)
+    s.step()
+    await delay(60)
+    assert.deepEqual(worker.runtime, saved.runtime)
+    s.change({ ...w.board, parts: [] })
+    worker.done({}, flight(13))
+    assert.equal(s.get().runtime?.bodies.p0, undefined)
+    s.reset()
+    s.restore(saved)
+    assert.deepEqual(s.get().runtime, saved.runtime)
+    s.reset()
+    assert.equal(s.get().tick, 0)
+    assert.notDeepEqual(s.get().runtime, saved.runtime)
+    s.restore({ ...world(w.board), running: false })
+    worker.done({}, flight(12))
+    assert.equal(s.get().tick, 0)
+    assert.notDeepEqual(s.snapshot().runtime, saved.runtime)
+    assert.notDeepEqual(s.snapshot().runtime, flight(12))
+  } finally {
+    s.stop()
+  }
+})
+
+test('paused bodies settle independently, retain electrical feedback and wake after an edit', async () => {
+  const w = { ...ejected(), running: false }
+  const s = new Session(w)
+  try {
+    s.start()
+    await delay(10)
+    const worker = WorkerStub.last
+    assert.equal(worker.physics, true)
+    s.step()
+    worker.moved(flight(16), true)
+    assert.equal(s.get().tick, w.tick)
+    assert.equal(s.canSwitch(), false)
+    await delay(60)
+    assert.equal(worker.physics, false)
+    const readings = { p0: { voltage: 0, current: 0 } }
+    worker.done(readings, flight(15))
+    assert.equal(s.canSwitch(), true)
+    await delay(60)
+    assert.equal(worker.physics, true)
+    worker.moved(flight(14), false)
+    await delay(60)
+    assert.equal(worker.steps, 3)
+    assert.deepEqual(s.get().frame.readings, readings)
+    assert.equal(s.get().tick, w.tick + 1)
+    assert.deepEqual(s.snapshot().runtime, flight(14))
+    s.change({ ...w.board, gravity: 0.5 })
+    await delay(10)
+    assert.equal(worker.steps, 4)
+    assert.equal(worker.physics, true)
+    assert.deepEqual(worker.runtime, flight(14))
+  } finally {
+    s.stop()
+  }
+})
+
+test('new rooms seed motion once, then only matching authoritative state and frames persist', () => {
+  const w = { ...ejected(), running: false }
+  const recovered: World[] = []
+  const s = new Session(w, { save: () => {}, recover: (copy) => recovered.push(copy) })
+  try {
+    s.start()
+    s.switchMode('shared')
+    const socket = SocketStub.last
+    socket.onopen!()
+    const open = JSON.parse(socket.sent[0])
+    assert.deepEqual(open.runtime, w.runtime)
+    assert.equal('runtime' in open.board, false)
+    socket.state(3, undefined, { board: w.board, runtime: flight(15) })
+    assert.deepEqual(s.snapshot().runtime, flight(15))
+    const readings = { p0: { voltage: 0, current: 0 } }
+    const frame = { type: 'frame', revision: 3, tick: 11, ms: 1, readings, runtime: flight(14.5) }
+    socket.receive(frame)
+    socket.receive({ ...frame, tick: 10, runtime: flight(18) })
+    socket.receive({ ...frame, tick: 12, revision: 2, runtime: flight(19) })
+    assert.deepEqual(s.get().runtime, flight(14.5))
+    const accepted = s.get()
+    socket.state(3, undefined, { board: w.board, runtime: frame.runtime, tick: 11 })
+    socket.receive({ type: 'physics', tick: 11, revision: 3, runtime: flight(14) })
+    assert.equal(s.get().board, accepted.board)
+    assert.equal(s.get().frame.readings, accepted.frame.readings)
+    assert.deepEqual(s.get().frame.readings, readings)
+    assert.equal(s.get().tick, 11)
+    assert.deepEqual(s.snapshot().runtime, flight(14))
+    s.change({ ...s.get().board, title: 'Reinserted', parts: [] })
+    const edit = JSON.parse(socket.sent.at(-1)!)
+    assert.equal('runtime' in edit, false)
+    assert.equal('runtime' in edit.board, false)
+    assert.equal(s.get().runtime?.bodies.p0, undefined)
+    socket.receive({ ...frame, tick: 12, runtime: flight(13) })
+    assert.deepEqual(s.snapshot().runtime, flight(14))
+    socket.receive({ type: 'error', requestId: edit.requestId, message: 'Rejected' })
+    assert.equal(recovered.length, 1)
+    assert.equal(recovered[0].runtime?.bodies.p0, undefined)
+    assert.deepEqual(s.get().runtime, flight(14))
+    s.reset()
+    const reset = JSON.parse(socket.sent.at(-1)!)
+    assert.deepEqual(reset.charges, {})
+    assert.notDeepEqual(reset.runtime, flight(14))
+    socket.onclose!()
+    assert.deepEqual(s.snapshot().runtime, flight(14))
+    s.switchMode('local')
+    assert.deepEqual(s.get().runtime, flight(14))
+    s.switchMode('shared', 'b'.repeat(32))
+    const join = SocketStub.last
+    join.onopen!()
+    assert.deepEqual(JSON.parse(join.sent[0]), { type: 'open', room: 'b'.repeat(32), shared: true })
+    join.state(0, undefined, { room: 'b'.repeat(32) })
+    socket.receive(frame)
+    assert.equal(s.get().runtime?.bodies.p0, undefined)
+  } finally {
+    s.stop()
+  }
+})
+
+test('schematic room creation and reset omit 3D motion', () => {
+  const board = { ...demo(), mode: '2d' as const, parts: [] }
+  const s = new Session({ ...world(board), running: false })
+  try {
+    s.start()
+    s.switchMode('cloud')
+    const socket = SocketStub.last
+    socket.onopen!()
+    assert.equal('runtime' in JSON.parse(socket.sent[0]), false)
+    socket.state(0, undefined, { board })
+    s.reset()
+    const reset = JSON.parse(socket.sent.at(-1)!)
+    assert.deepEqual(reset.charges, {})
+    assert.equal('runtime' in reset, false)
+  } finally {
+    s.stop()
   }
 })
 
@@ -420,5 +626,26 @@ test('reconnecting to an older legacy checkpoint preserves the latest accepted r
     assert.equal(s.get().tick, 30)
   } finally {
     s.stop()
+  }
+})
+
+test('disconnected capacitor retains its charge across a local step, remount and reset', async () => {
+  const part = { id: 'c', model: 'capacitor_big', x: 24, y: 0, z: 24, turn: 0 }
+  const b = { ...demo(), parts: [part] }
+  const session = new Session({ ...world(b), running: false, charges: { c: 0.002 } })
+  try {
+    session.start()
+    session.change({ ...b, parts: [{ ...part, loose: true }] })
+    session.step()
+    await delay(20)
+    WorkerStub.last.done({})
+    assert.equal(session.get().tick, 1)
+    assert.equal(session.get().charges.c, 0.002)
+    session.change(b)
+    assert.equal(session.get().charges.c, 0.002)
+    session.reset()
+    assert.deepEqual(session.get().charges, {})
+  } finally {
+    session.stop()
   }
 })

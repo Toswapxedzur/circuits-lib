@@ -45,7 +45,8 @@ async function solve(job: Job): Promise<Readings> {
   if (!job.world.board.parts.length) return {}
   const engine = (worker ??= new Worker(new URL('../sim/worker.ts', import.meta.url), { type: 'module' }))
   const { version, feedback } = job
-  const circuit = configured === version ? undefined : devices(job.world.board)
+  const circuit =
+    configured === version ? undefined : devices({ ...job.world.board, runtime: job.world.runtime })
   return new Promise((resolve, reject) => {
     const done = () => {
       engine.onmessage = engine.onerror = null
@@ -79,15 +80,28 @@ function copy(target: HTMLCanvasElement, source: HTMLCanvasElement) {
   target.getContext('2d')!.drawImage(source, 0, 0, target.width, target.height)
 }
 
+// Different designs (especially copies) can share part IDs. Keep their
+// bindings, drive links and saved poses together in the shared renderer.
+export function previewBoard({ board, runtime }: World, prefix: string): Board {
+  function renamed<V>(entries: Record<string, V>) {
+    return Object.fromEntries(Object.entries(entries).map(([id, value]) => [prefix + id, value]))
+  }
+  return {
+    ...board,
+    parts: board.parts.map((p) => ({ ...p, id: prefix + p.id, driver: p.driver && prefix + p.driver })),
+    runtime: runtime && {
+      bodies: renamed(runtime.bodies),
+      rotors: renamed(runtime.rotors),
+      reeds: renamed(runtime.reeds),
+      ...(runtime.tripped && { tripped: renamed(runtime.tripped) }),
+    },
+  }
+}
+
 function draw(job: Job, view: Renderer, readings: Readings, now: number) {
   const target = job.canvas!
   const prefix = job.version + '_'
-  // Different designs (especially copies) can share part IDs. Keep their
-  // moving poses and ejected cells separate in the shared renderer.
-  job.board ??= {
-    ...job.world.board,
-    parts: job.world.board.parts.map((p) => ({ ...p, id: prefix + p.id })),
-  }
+  job.board ??= previewBoard(job.world, prefix)
   const lights: Readings = {}
   for (const [id, value] of Object.entries(readings)) lights[prefix + id] = value
   size.width = target.width

@@ -1,0 +1,219 @@
+package com.minecart.server.web;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.minecart.registry.AllComponents;
+import com.minecart.registry.AllElementInfos;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class WorldValidationTest {
+    @BeforeAll static void initialize() {
+        AllComponents.init();
+        AllElementInfos.init();
+    }
+
+    private final JsonObject request = JsonParser.parseString("""
+            {"board":{"title":"Workbench","mode":"3d","cols":10,"rows":8,
+             "wind":[1,-2,3],"flow":[0,0,-100],"waterLevel":-20,"showFields":true,
+             "parts":[
+               {"id":"cell","model":"battery","x":12,"y":0,"z":6,"turn":0,"params":[5,0]},
+               {"id":"gear","model":"rotor","x":60,"y":0,"z":12,"turn":0,"joint":"gear",
+                "driver":"m","ratio":0.4,"inertia":0.001,"axis":"z","load":0.5,"stiffness":20},
+               {"id":"m","model":"motor","x":12,"y":5,"z":0,"turn":0},
+               {"id":"r","model":"reed","x":12,"y":0,"z":24,"turn":0},
+               {"id":"ball","model":"magnet","x":36,"y":0,"z":24,"turn":0,"loose":true,
+                "mass":0.05,"material":"steel","friction":2,"restitution":0.3,"impulse":[0,120,0],
+                "magnetic":-5,"coil":3,"area":0,"lift":-4},
+               {"id":"photo","model":"photo","x":12,"y":10,"z":0,"turn":0,"filter":"green","control":0},
+               {"id":"lamp","model":"lamp","x":12,"y":15,"z":0,"turn":0,"tint":"green","brightness":2}
+             ]},
+             "devices":[
+               {"id":"cell","kind":"BATTERY","xz":[0,0,24,0],"params":[5,0]},
+               {"id":"gear","kind":"NONE","xz":[],"params":[]},
+               {"id":"m","kind":"BATTERY","xz":[0,0,24,0],"params":[0,25]},
+               {"id":"r","kind":"NONE","xz":[0,24,24,24],"params":[]},
+               {"id":"ball","kind":"NONE","xz":[],"params":[]},
+               {"id":"photo","kind":"RESISTOR","xz":[0,0,24,0],"params":[100000],
+                "optical":{"kind":"photo","base":0,"links":[{"id":"lamp","weight":0.6}]}},
+               {"id":"lamp","kind":"RESISTOR","xz":[0,0,24,0],"params":[50]}
+             ]}
+            """).getAsJsonObject();
+    private final JsonObject board = request.getAsJsonObject("board");
+    private final JsonObject runtime = JsonParser.parseString("""
+            {"bodies":{"ball":{"position":[10,20,0],"rotation":[0,0,0,1],
+                "velocity":[0,-30,0],"angular":[1,0,3]}},
+             "rotors":{"m":{"angle":3,"speed":-2,"torque":0}},
+             "reeds":{"r":true}}
+            """).getAsJsonObject();
+
+    private JsonObject part(int i) {
+        return board.getAsJsonArray("parts").get(i).getAsJsonObject();
+    }
+
+    private JsonObject device(int i) {
+        return request.getAsJsonArray("devices").get(i).getAsJsonObject();
+    }
+
+    private WebCircuit peer() {
+        return new WebCircuit(request, Map.of(), 10);
+    }
+
+    private WebCircuit worker() {
+        return WebCircuit.computed(board, request.getAsJsonArray("devices"), Map.of(), 10);
+    }
+
+    @Test void onlyWorkerCanSupplyMotionAndReedFeedback() {
+        assertEquals(.2, peer().step(Map.of(), null).get("m").current(), 1e-6);
+        device(3).addProperty("kind", "CONDUCTOR");
+        assertThrows(IllegalArgumentException.class, this::peer);
+        worker();
+        device(3).addProperty("kind", "NONE");
+        device(2).add("params", JsonParser.parseString("[2,25]"));
+        assertThrows(IllegalArgumentException.class, this::peer);
+        var readings = worker().step(Map.of(), null);
+        assertEquals(.12, readings.get("m").current(), 1e-6);
+        assertEquals(.6, readings.get("photo").light());
+        assertFalse(readings.containsKey("ball"));
+        device(2).add("params", JsonParser.parseString("[-2,25]"));
+        assertEquals(.28, worker().step(Map.of(), null).get("m").current(), 1e-6);
+        device(2).add("params", JsonParser.parseString("[2,0]"));
+        assertThrows(IllegalArgumentException.class, this::worker);
+    }
+
+    @Test void restoredWorkerPlanCarriesBackEmfAndDisconnectsTheTrippedLamp() {
+        part(6).addProperty("tripCurrent", .05);
+        runtime.add("tripped", JsonParser.parseString("{\"lamp\":true}"));
+        WebCircuit.validateRuntime(runtime, board, 10);
+        try (WorldWorker node = new WorldWorker()) {
+            var plan = node.compute("validation", board, runtime, null, null, false);
+            WebCircuit.validateRuntime(plan.runtime(), board, 10);
+            var circuit = WebCircuit.computed(board, plan.devices(), Map.of(), 10);
+            var readings = circuit.step(Map.of(), null);
+            assertTrue(readings.get("m").current() > .2); // Restored negative shaft speed.
+            assertFalse(readings.containsKey("lamp"));
+            request.add("devices", plan.devices());
+            assertThrows(IllegalArgumentException.class, this::peer);
+        }
+    }
+
+    @Test void generatedPlansStillRequireCorrectKindsPinsAndBoundedLinks() {
+        device(3).addProperty("kind", "BATTERY");
+        assertThrows(IllegalArgumentException.class, this::worker);
+        device(3).addProperty("kind", "NONE");
+        device(2).add("xz", JsonParser.parseString("[2,0,24,0]"));
+        assertThrows(IllegalArgumentException.class, this::worker);
+        device(2).add("xz", JsonParser.parseString("[0,0,24,0]"));
+        device(5).getAsJsonObject("optical").getAsJsonArray("links").get(0).getAsJsonObject()
+                .addProperty("weight", 1.1);
+        assertThrows(IllegalArgumentException.class, this::worker);
+    }
+
+    @Test void electricallyActivePartsLoseAllTerminalsWhenLoose() {
+        part(2).addProperty("loose", true);
+        assertThrows(IllegalArgumentException.class, this::worker);
+        device(2).addProperty("kind", "NONE");
+        device(2).add("params", JsonParser.parseString("[]"));
+        device(2).add("xz", JsonParser.parseString("[]"));
+        assertFalse(peer().step(Map.of(), null).containsKey("m"));
+    }
+
+    @Test void onlyPartsWithCurrentLimitsCanRestoreATrip() {
+        JsonObject tripped = new JsonObject();
+        runtime.add("tripped", tripped);
+        tripped.addProperty("m", true);
+        assertThrows(IllegalArgumentException.class, () -> WebCircuit.validateRuntime(runtime, board, 10));
+        part(2).addProperty("tripCurrent", .1);
+        WebCircuit.validateRuntime(runtime, board, 10);
+        tripped.addProperty("m", false);
+        assertThrows(IllegalArgumentException.class, () -> WebCircuit.validateRuntime(runtime, board, 10));
+        part(2).addProperty("tripCurrent", 0);
+        assertThrows(IllegalArgumentException.class, this::peer);
+    }
+
+    @Test void trippedDevicesRetainFullPinsAndLoseElectricalAndOpticalLinks() {
+        part(3).addProperty("model", "tilt");
+        part(3).addProperty("tripCurrent", 2);
+        device(3).add("xz", JsonParser.parseString("[0,24,24,24,12,12]"));
+        worker();
+        assertThrows(IllegalArgumentException.class, this::peer);
+        device(3).add("xz", JsonParser.parseString("[0,24,12,12]"));
+        assertThrows(IllegalArgumentException.class, this::worker);
+        device(3).add("xz", JsonParser.parseString("[0,24,24,24,12,12]"));
+        part(6).addProperty("tripCurrent", .05);
+        device(6).addProperty("kind", "NONE");
+        device(6).add("params", JsonParser.parseString("[]"));
+        assertThrows(IllegalArgumentException.class, this::worker);
+        device(5).remove("optical");
+        var readings = worker().step(Map.of(), null);
+        assertFalse(readings.containsKey("lamp"));
+        assertEquals(.00005, readings.get("photo").current(), 1e-8);
+    }
+
+    @Test void generatorUsesConfiguredWindingAndRejectsExcessVoltage() {
+        part(2).addProperty("model", "generator");
+        part(2).addProperty("z", -6);
+        part(2).add("params", JsonParser.parseString("[6,0.5]"));
+        device(2).add("params", JsonParser.parseString("[0,0.5]"));
+        peer();
+        device(2).add("params", JsonParser.parseString("[4.5,0.5]"));
+        assertEquals(1.0, worker().step(Map.of(), null).get("m").current(), 1e-6);
+        device(2).add("params", JsonParser.parseString("[1000001,0.5]"));
+        assertThrows(IllegalArgumentException.class, this::worker);
+    }
+
+    @Test void schematicDoesNotAcceptWorldState() {
+        JsonObject flat = JsonParser.parseString("""
+                {"title":"Flat","mode":"2d","cols":10,"rows":8,
+                 "parts":[{"id":"m","model":"motor","x":12,"y":0,"z":0,"turn":0,"pins":[0,0,24,0]}]}
+                """).getAsJsonObject();
+        WebCircuit.validateBoard(flat, 10);
+        assertThrows(IllegalArgumentException.class, () -> WebCircuit.validateRuntime(runtime, flat, 10));
+        flat.getAsJsonArray("parts").get(0).getAsJsonObject().addProperty("motor", true);
+        assertThrows(IllegalArgumentException.class, () -> WebCircuit.validateBoard(flat, 10));
+    }
+
+    @Test void invalidPhysicalFieldsAndDriverGraphsAreRejected() {
+        Map.of("mass", "0", "material", "\"ice\"", "inertia", "-1", "ratio", "21",
+                "axis", "\"w\"", "filter", "\"white\"", "impulse", "[0,0]", "loose", "1",
+                "unknown", "true", "driver", "\"missing\"").forEach((key, invalid) -> {
+            JsonObject copy = board.deepCopy();
+            copy.getAsJsonArray("parts").get(1).getAsJsonObject().add(key, JsonParser.parseString(invalid));
+            assertThrows(IllegalArgumentException.class, () -> WebCircuit.validateBoard(copy, 10), key);
+        });
+        part(2).addProperty("driver", "gear");
+        assertThrows(IllegalArgumentException.class, this::peer);
+        part(2).remove("driver");
+        board.add("runtime", runtime);
+        assertThrows(IllegalArgumentException.class, this::peer);
+        board.remove("runtime");
+        board.add("wind", JsonParser.parseString("[0,0,101]"));
+        assertThrows(IllegalArgumentException.class, this::peer);
+    }
+
+    @Test void restoredRuntimeMustMatchBoardAndHaveFinitePhysicalState() {
+        WebCircuit.validateRuntime(runtime, board, 10);
+        for (String invalid : new String[]{"[0,0,0,0]", "[0,1,1,0]", "[0,0,0]", "[0,0,0,1e999]"}) {
+            var copy = runtime.deepCopy();
+            copy.getAsJsonObject("bodies").getAsJsonObject("ball").add("rotation", JsonParser.parseString(invalid));
+            assertThrows(IllegalArgumentException.class, () -> WebCircuit.validateRuntime(copy, board, 10));
+        }
+        runtime.getAsJsonObject("reeds").addProperty("m", true);
+        assertThrows(IllegalArgumentException.class, () -> WebCircuit.validateRuntime(runtime, board, 10));
+        runtime.getAsJsonObject("reeds").remove("m");
+        var bodies = runtime.getAsJsonObject("bodies");
+        bodies.add("cell", bodies.remove("ball"));
+        assertThrows(IllegalArgumentException.class, () -> WebCircuit.validateRuntime(runtime, board, 10));
+        part(0).addProperty("ejected", true);
+        WebCircuit.validateRuntime(runtime, board, 10);
+        part(0).addProperty("loose", true);
+        assertThrows(IllegalArgumentException.class, () -> WebCircuit.validateRuntime(runtime, board, 10));
+        part(0).remove("loose");
+        runtime.getAsJsonObject("rotors").getAsJsonObject("m").addProperty("speed", 1e7);
+        assertThrows(IllegalArgumentException.class, () -> WebCircuit.validateRuntime(runtime, board, 10));
+    }
+}

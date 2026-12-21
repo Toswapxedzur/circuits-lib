@@ -26,7 +26,8 @@ export function measure(r: Reading | undefined, quantity: Quantity) {
 
 // Session publishes immutable boards, charge maps and frames. Share them across
 // ticks, but never retain the connection or invite in a recording.
-export type Sample = Pick<World, 'id' | 'board' | 'tick' | 'charges' | 'lights'> & Pick<Frame, 'readings'>
+export type Sample = Pick<World, 'id' | 'board' | 'tick' | 'charges' | 'lights' | 'runtime'> &
+  Pick<Frame, 'readings'>
 type State = World & { frame: Frame }
 
 export class Recorder {
@@ -45,7 +46,7 @@ export class Recorder {
     if (this.recording) this.stop('Recording ended when the world changed.')
   }
 
-  capture({ id, board, tick, charges, lights, frame }: State) {
+  capture({ id, board, tick, charges, lights, runtime, frame }: State) {
     if ((this.previous === frame && id === this.sourceId) || frame.tick !== tick) return
     if (this.sourceId && this.sourceId !== id) {
       this.disconnect()
@@ -59,14 +60,20 @@ export class Recorder {
       this.live.length = this.liveParts = 0
       if (this.recording) this.stop('Recording ended when the world or time changed.')
     } else if (last?.tick === tick) {
-      // Preserve the last solved sample if an edit clears the meters.
-      // Before the first solve, track edits to the initial conditions.
-      if (Object.keys(last.readings).length) return
+      // Gravity can advance on a paused electrical tick. Keep one sample
+      // at the latest pose, without pairing a new design with old meters.
+      // A new server revision (e.g. Pause) replays an equal design and
+      // readings in freshly deserialized objects before streaming poses.
+      const motion =
+        runtime !== last.runtime &&
+        (board === last.board || JSON.stringify(board) === JSON.stringify(last.board)) &&
+        (frame.readings === last.readings || JSON.stringify(frame.readings) === JSON.stringify(last.readings))
+      if (!motion && Object.keys(last.readings).length) return
       this.liveParts -= this.live.pop()!.board.parts.length
       if (this.recording && this.tape.at(-1) === last) this.tapeParts -= this.tape.pop()!.board.parts.length
     }
 
-    const sample = { id, board, tick, charges, lights, readings: frame.readings }
+    const sample = { id, board, tick, charges, lights, runtime, readings: frame.readings }
     this.live.push(sample)
     this.liveParts += board.parts.length
     while (this.live.length > 600 || this.liveParts > 120000)
@@ -123,6 +130,7 @@ export function rewindTarget(
     running: false,
     tick: sample.tick,
     board,
+    runtime: sample.runtime,
     charges: sample.charges,
     lights: board === sample.board ? sample.lights : undefined,
   }
@@ -130,9 +138,9 @@ export function rewindTarget(
 
 export function experimentJSON(samples: Sample[]) {
   const boards = new Map<Board, number>()
-  const frames = samples.map(({ board, tick, charges, lights, readings }) => {
+  const frames = samples.map(({ board, tick, charges, lights, runtime, readings }) => {
     if (!boards.has(board)) boards.set(board, boards.size)
-    return { tick, board: boards.get(board), charges, lights, readings }
+    return { tick, board: boards.get(board), charges, lights, runtime, readings }
   })
   return JSON.stringify({ format: 'circuitslib-experiment-1', tickMs, boards: [...boards.keys()], frames })
 }

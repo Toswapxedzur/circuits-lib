@@ -54,3 +54,74 @@
   height: 30px;
   margin-block: 0;
 }
+
+.inspector .physics-group {
+  margin-inline: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.inspector .physics-group summary {
+  padding: 6px 0;
+  cursor: pointer;
+  color: var(--muted);
+}
+.inspector .physics-group summary:hover,
+.inspector .physics-group[open] summary {
+  color: inherit;
+}
+.inspector .physics-group > label,
+.inspector .physics-choice,
+.inspector .trip-current,
+.inspector .motor-enable {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 94px;
+  align-items: center;
+  gap: 5px;
+  margin: 6px 0;
+}
+.inspector .physics-group > .physics-driver {
+  display: block;
+}
+.inspector .physics-group > label > input[type='number'],
+.inspector .trip-current input,
+.inspector .physics-group select,
+.inspector .physics-choice select {
+  margin: 0;
+  height: 32px;
+  padding-inline: 9px;
+}
+.inspector .physics-driver select {
+  margin-top: 4px;
+}
+.inspector .physics-group > button {
+  width: 100%;
+  margin: 2px 0 9px;
+}
+.inspector .physics-group p {
+  margin: 7px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.inspector .motor-enable {
+  color: inherit;
+  font-size: 14px;
+  grid-template-columns: 1fr auto;
+  cursor: pointer;
+}
+.inspector .motor-enable input {
+  margin: 0;
+  height: 19px;
+  width: 19px;
+  accent-color: var(--on);
+}
+.inspector .physics-group > label:has(> input[type='number']) {
+  grid-template-columns: minmax(0, 1fr) 110px;
+}
+.inspector .physics-group > label > input[type='number'] {
+  font-size: 13px;
+  padding-inline: 7px;
+  appearance: textfield;
+}
+.inspector .physics-group input::-webkit-inner-spin-button,
+.inspector .physics-group input::-webkit-outer-spin-button {
+  appearance: none;
+}

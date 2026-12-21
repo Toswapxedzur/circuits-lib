@@ -1,3 +1,4 @@
+import { reconcile } from './worldModel'
 import { MathUtils, Plane, Raycaster, Vector2, Vector3 } from 'three'
 import type { Renderer } from './render'
 import { anchorPoints, invalidPlacementIndex, momentary, snap, toggled } from './board'
@@ -254,8 +255,8 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       else if (p && hit) {
         g.part = p
         g.anchor = hit.point
-        g.kind = hit.channel === 'ejected' ? 'look' : 'move'
-        if (!e.altKey) {
+        g.kind = p.loose || hit.channel === 'ejected' ? 'look' : 'move'
+        if (!e.altKey && !p.loose) {
           if (momentary(p.model)) {
             g.kind = 'press'
             control(p, 1)
@@ -268,7 +269,9 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
           ) {
             g.kind = hit.channel === 'yaw' ? 'spin' : hit.channel
             g.control =
-              hit.channel === 'yaw' ? (opticYaw(p) + 90) / 180 : p.control ?? (hit.channel === 'tilt' ? 25 / 65 : 0)
+              hit.channel === 'yaw'
+                ? (opticYaw(p) + 90) / 180
+                : (p.control ?? (hit.channel === 'tilt' ? 25 / 65 : 0))
             g.last = measure(g, start)
           }
         }
@@ -356,7 +359,8 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         }
       }
     } else if (p) {
-      if (toggled(p.model)) control(p, g.moved ? Number(g.control! > 0.5) : Number((p.control ?? 0) <= 0.5))
+      if (!p.loose && toggled(p.model))
+        control(p, g.moved ? Number(g.control! > 0.5) : Number((p.control ?? 0) <= 0.5))
       if (g.kind === 'press') control(p, 0)
       select(p.id)
     } else if (!g.moved) {
@@ -414,6 +418,8 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     },
     options,
   )
+  let scene: Board | undefined
+  let dynamic = false
   function tick(now: number) {
     const s = props()
     const dt = Math.min(0.1, (now - last) / 1000)
@@ -446,7 +452,15 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         prev?.terminal !== s.terminal
       )
         preview = previewAt(hover)
-      r.draw(s.board, s.readings, preview?.part ?? null, preview?.valid ?? false, s.selected, dt, s.running)
+      if (!scene || prev?.board !== s.board || (dynamic && prev?.runtime !== s.runtime)) {
+        const runtime = s.runtime ?? reconcile(s.board)
+        scene = { ...s.board, runtime }
+        dynamic =
+          Object.keys(runtime.bodies).length > 0 ||
+          Object.keys(runtime.rotors).length > 0 ||
+          s.board.parts.some((p) => p.model === 'reed' || p.tripCurrent !== undefined)
+      }
+      r.draw(scene, s.readings, preview?.part ?? null, preview?.valid ?? false, s.selected, dt, s.running)
     }
     readMeter(s, dirty || prev?.board !== s.board || prev?.tool !== s.tool)
     dirty = false

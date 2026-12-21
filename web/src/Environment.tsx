@@ -1,8 +1,10 @@
 import { useState } from 'react'
-import { Camera, RotateCcw, Trash2 } from 'lucide-react'
+import { Camera, Cog, Magnet, RotateCcw, Trash2, Waves, Wind } from 'lucide-react'
 import type { Session } from './sim/session'
 import type { viewport } from './viewport'
 import { Button, Panel } from './ui'
+import { VectorInput } from './PhysicsInputs'
+import { limits } from './dynamics'
 import {
   camerasKey,
   defaults,
@@ -14,6 +16,7 @@ import {
   type Graphics,
 } from './viewSettings'
 import './environment.css'
+import './physicsInputs.css'
 
 type Controls = ReturnType<typeof viewport>
 type Notice = (message: string) => void
@@ -56,7 +59,7 @@ function Slider({
   )
 }
 
-function Conditions({ session }: { session: Session }) {
+function Conditions({ session, notice }: { session: Session; notice: Notice }) {
   const { board, connection } = session.get()
   const { azimuth, altitude } = sunAngles(board.sun)
   const snap = board.mode === '3d'
@@ -106,11 +109,100 @@ function Conditions({ session }: { session: Session }) {
         unit=" °C"
         change={(temperature) => change({ temperature }, 'temperature')}
       />
+      {snap && (
+        <>
+          <VectorInput
+            label="Wind"
+            name="wind"
+            value={board.wind}
+            notice={notice}
+            change={(wind) => change({ wind }, 'wind')}
+          />
+          <label className="env-option">
+            Water
+            <input
+              type="checkbox"
+              checked={board.waterLevel !== undefined}
+              onChange={(e) => change({ waterLevel: e.target.checked ? 12 : undefined }, 'water')}
+            />
+          </label>
+          {board.waterLevel !== undefined && (
+            <>
+              <Slider
+                label="Water level"
+                min={limits.waterLevel[0]}
+                max={limits.waterLevel[1]}
+                value={board.waterLevel}
+                unit=" units"
+                step={0.5}
+                change={(waterLevel) => change({ waterLevel }, 'level')}
+              />
+              <VectorInput
+                label="Water current"
+                name="flow"
+                value={board.flow}
+                notice={notice}
+                change={(flow) => change({ flow }, 'flow')}
+              />
+            </>
+          )}
+          <label className="env-option">
+            Show fields
+            <input
+              type="checkbox"
+              checked={!!board.showFields}
+              onChange={(e) => change({ showFields: e.target.checked }, 'fields')}
+            />
+          </label>
+          {board.showFields && (
+            <div className="field-key" aria-label="Field colors">
+              <span>
+                <Wind color="#76f2cf" /> Airflow
+              </span>
+              <span>
+                <Waves color="#66c6ff" /> Water
+              </span>
+              <span>
+                <Magnet color="#dbabff" /> Magnetism
+              </span>
+              <span>
+                <Cog color="#ffc45c" /> Link
+              </span>
+            </div>
+          )}
+        </>
+      )}
+      {snap && board.parts.some((p) => p.loose || p.ejected) && (
+        <button
+          onClick={() =>
+            change(
+              {
+                parts: board.parts.map((p) =>
+                  p.loose || p.ejected ? { ...p, loose: undefined, ejected: undefined } : p,
+                ),
+              },
+              'return',
+            )
+          }
+        >
+          Return all loose parts
+        </button>
+      )}
       <button
         onClick={() =>
           session.change(
             snap
-              ? { ...board, ambient: undefined, gravity: undefined, temperature: undefined, sun: undefined }
+              ? {
+                  ...board,
+                  ambient: undefined,
+                  gravity: undefined,
+                  temperature: undefined,
+                  sun: undefined,
+                  waterLevel: undefined,
+                  wind: undefined,
+                  flow: undefined,
+                  showFields: undefined,
+                }
               : { ...board, temperature: undefined },
           )
         }
@@ -284,7 +376,7 @@ export function Environment({
             ))}
           </div>
         )}
-        {(!three || tab === 'World') && <Conditions session={session} />}
+        {(!three || tab === 'World') && <Conditions session={session} notice={notice} />}
         {three && tab === 'Graphics' && <Display controls={three} notice={notice} />}
         {three && tab === 'Cameras' && (
           <Cameras key={id} worldId={id} controls={three} notice={notice} close={close} />

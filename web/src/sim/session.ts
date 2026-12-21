@@ -1,6 +1,18 @@
 import { devices, released } from '../board'
-import { feedbackOf, initial, newerCopy, save, uid, validate, world, type Mode, type World } from '../worlds'
-import type { Board, Charges, Frame } from '../types'
+import { reconcile, validateRuntime } from '../worldModel'
+import {
+  design,
+  feedbackOf,
+  initial,
+  newerCopy,
+  save,
+  uid,
+  validate,
+  world,
+  type Mode,
+  type World,
+} from '../worlds'
+import type { Board, Charges, Frame, PhysicalState } from '../types'
 
 export const speeds = [0.25, 0.5, 1, 2, 4]
 const colors = ['#62d9ee', '#ffc36e', '#fd94bb', '#86e4a3', '#b2a1ff', '#8abaff']
@@ -36,23 +48,30 @@ type Command = {
   board?: Board
   running?: boolean
   charges?: Charges
+  runtime?: PhysicalState
 }
-const empty = (tick = 0): Frame => ({ tick, readings: {}, ms: 0 })
-const stateOf = (w: World): State => ({
-  ...w,
-  lights: w.lights,
-  room: w.room,
-  speed: 1,
-  collaborators: [],
-  frame: empty(w.tick),
-  peers: 1,
-  connection: 'loading',
-  error: '',
-  undo: false,
-  redo: false,
-  revision: -1,
-  storageError: false,
-})
+const empty = (tick: number, runtime?: PhysicalState): Frame => ({ tick, runtime, readings: {}, ms: 0 })
+const hasBodies = (board: Board) => board.mode === '3d' && board.parts.some((p) => p.loose || p.ejected)
+function stateOf(w: World): State {
+  const runtime = w.board.mode === '3d' ? w.runtime : undefined
+  return {
+    ...w,
+    board: design(w.board),
+    runtime,
+    lights: w.lights,
+    room: w.room,
+    speed: 1,
+    collaborators: [],
+    frame: empty(w.tick, runtime),
+    peers: 1,
+    connection: 'loading',
+    error: '',
+    undo: false,
+    redo: false,
+    revision: -1,
+    storageError: false,
+  }
+}
 
 // Own the simulation clock separately from the canvas animation loop.
 // A local solve holds a versioned snapshot. Cloud sessions serialize edits by revision.
@@ -72,6 +91,7 @@ export class Session {
   private workerVersion = -1
   private busy = false
   private stepping = false
+  private moving = false
   private sent?: string
   private pending: Command[] = []
   private past: Snapshot[] = []
@@ -104,12 +124,12 @@ export class Session {
   canSwitch = () => this.s.connection === 'connected' && !this.sent && !this.pending.length && !this.stepping
 
   private checkpoint(source: World): World {
-    const { running, mode, id, tick, charges, room, saved } = source
+    const { running, mode, id, tick, charges, room, saved, runtime } = source
     const board = released(source.board)
     const lights = board === source.board ? source.lights : undefined
-    return { board, running, mode, id, tick, charges, lights, room, saved }
+    return { board, running, mode, id, tick, charges, lights, room, saved, runtime }
   }
-  // Never pair tentative edits with the last confirmed capacitor/lighting values.
+  // Keep tentative edits separate from the last confirmed simulation state.
   snapshot = () => this.checkpoint(this.tentative ?? (this.sent ? this.acknowledged : undefined) ?? this.s)
 
   persist = () => {
@@ -146,11 +166,11 @@ export class Session {
       JSON.stringify(this.acknowledged.board) === JSON.stringify(this.s.board)
     )
       return
-    const { board, charges, lights, tick } = this.checkpoint(this.s)
+    const { board, charges, lights, tick, runtime } = this.checkpoint(this.s)
     const copy = world({ ...board, title: board.title.slice(0, 234) + ' (recovered)' })
     this.recoveryKey ??= copy.id
     try {
-      const recovered = { ...copy, id: this.recoveryKey, running: false, charges, lights, tick }
+      const recovered = { ...copy, id: this.recoveryKey, running: false, charges, lights, tick, runtime }
       if (this.storage) this.storage.recover(recovered)
       else save(recovered, false)
       this.recoveredBoard = this.s.board
@@ -177,6 +197,7 @@ export class Session {
     }
     this.persist()
     this.spawn()
+    this.moving = hasBodies(this.s.board)
     this.set({ connection: 'connected' })
     this.schedule()
   }
@@ -196,17 +217,38 @@ export class Session {
         this.fail(data.error)
         return
       }
-      if (!this.s.running && !this.stepping) return
-      this.stepping = false
-      this.frame({ ms: data.ms, tick: this.s.tick + 1, readings: data.readings })
+      if (data.physics) {
+        this.moving = data.moving
+        this.physics(data.runtime)
+      } else {
+        if (!this.s.running && !this.stepping) return
+        if (this.stepping) this.moving = hasBodies(this.s.board)
+        this.stepping = false
+        const runtime = this.s.board.mode === '3d' ? data.runtime : undefined
+        this.frame({ ms: data.ms, tick: this.s.tick + 1, readings: data.readings, runtime })
+      }
       this.schedule()
     }
   }
   private frame(frame: Frame) {
-    const committed = { tick: frame.tick, ...feedbackOf(frame) }
+    // A disconnected or tripped capacitor has no output edge. It retains
+    // its charge until it is reconnected, removed or explicitly reset.
+    const { charges, lights } = feedbackOf(frame)
+    const committed = {
+      tick: frame.tick,
+      runtime: frame.runtime,
+      lights,
+      charges: { ...this.s.charges, ...charges },
+    }
     if (this.acknowledged) this.acknowledged = { ...this.acknowledged, ...committed }
     this.set({ frame, ...committed })
     if (frame.tick % 20 === 0 || !this.s.running) this.saveSoon()
+  }
+  // Gravity continues while the electrical clock and its feedback are paused.
+  private physics(runtime: PhysicalState) {
+    if (this.acknowledged) this.acknowledged = { ...this.acknowledged, runtime }
+    this.set({ runtime, frame: { ...this.s.frame, runtime } })
+    this.saveSoon()
   }
   private fail(error: string) {
     window.clearTimeout(this.watchdog)
@@ -214,13 +256,14 @@ export class Session {
     this.worker = undefined
     this.workerVersion = -1
     this.stepping = this.busy = false
-    this.set({ error, running: false, frame: empty(this.s.tick) })
+    this.set({ error, running: false, frame: empty(this.s.tick, this.s.runtime) })
     this.saveSoon()
   }
   private due = 0
   private schedule() {
     window.clearTimeout(this.timer)
-    if (this.s.mode !== 'local' || this.busy || (!this.s.running && !this.stepping)) return
+    const physics = !this.s.running && !this.stepping
+    if (this.s.mode !== 'local' || this.busy || (physics && !this.moving)) return
     if (!this.worker) this.spawn()
     this.timer = window.setTimeout(
       () => {
@@ -230,15 +273,19 @@ export class Session {
           () => this.fail('ngspice stopped responding. Check the circuit and try Run again.'),
           30000,
         )
-        this.due = performance.now() + 50 / this.s.speed
-        const d = this.workerVersion !== this.version ? devices(this.s.board) : undefined
+        this.due = performance.now() + (physics ? 50 : 50 / this.s.speed)
+        const configure = this.workerVersion !== this.version
         this.workerVersion = this.version
         this.worker.postMessage({
           version: this.version,
-          devices: d,
+          physics,
+          ...(configure && {
+            board: this.s.board,
+            runtime: this.s.runtime,
+            readings: this.s.frame.readings,
+          }),
           charges: this.s.charges,
           lights: this.s.lights,
-          temperature: this.s.board.temperature,
         })
       },
       Math.max(0, this.due - performance.now()),
@@ -352,6 +399,7 @@ export class Session {
                 devices: devices(s.board),
                 charges: s.charges,
                 lights: s.lights,
+                runtime: s.runtime,
                 speed: s.speed,
                 tick: s.tick,
                 running: s.running,
@@ -365,7 +413,8 @@ export class Session {
       this.recover()
       if (this.acknowledged && this.sent) {
         this.clearHistory()
-        this.set({ ...this.acknowledged, saved: this.s.saved, frame: empty(this.acknowledged.tick) })
+        const rollback = this.acknowledged
+        this.set({ ...rollback, saved: this.s.saved, frame: empty(rollback.tick, rollback.runtime) })
       }
       this.pending = []
       this.sent = undefined
@@ -407,24 +456,41 @@ export class Session {
         this.sent = undefined
         this.clearHistory()
         this.set({
-          ...(rollback && { ...rollback, saved: this.s.saved, frame: empty(rollback.tick) }),
+          ...(rollback && {
+            ...rollback,
+            saved: this.s.saved,
+            frame: empty(rollback.tick, rollback.runtime),
+          }),
           error: msg.message,
           ...(this.s.mode !== 'local' && this.s.revision < 0 ? { connection: 'lost' as const } : {}),
         })
-      } else if (msg.type === 'frame' && msg.revision === this.s.revision && !this.sent) {
-        this.frame({ tick: msg.tick, readings: msg.readings, ms: msg.ms })
+      } else if (msg.type === 'frame' || msg.type === 'physics') {
+        if (this.sent || msg.revision !== this.s.revision || msg.tick < this.s.tick) return
+        if (msg.type === 'physics') {
+          if (!this.s.running && msg.tick === this.s.tick && msg.runtime) this.physics(msg.runtime)
+          return
+        }
+        this.frame({ tick: msg.tick, readings: msg.readings, ms: msg.ms, runtime: msg.runtime })
       } else if (msg.type === 'state') {
+        const sameRevision = msg.revision === this.s.revision
+        if (msg.revision < this.s.revision || (sameRevision && msg.tick < this.s.tick)) return
+        let board: Board
         try {
-          validate(msg.board)
+          board = design(msg.board)
+          validate(board)
+          validateRuntime(board, msg.runtime)
         } catch {
           this.fallback('The server sent an incompatible board.')
           return
         }
         const own = this.sent && this.sent === msg.requestId
-        if (this.sent && !own && msg.revision === this.s.revision) {
+        if (this.sent && !own && sameRevision) {
           this.set({ peers: msg.peers })
           return
         }
+        // A membership update keeps the same design. Preserve the reference so
+        // a paused body can continue updating the recorder's current sample.
+        if (sameRevision) board = this.s.board
         const first = this.s.revision < 0
         // After a restart an old room code may resolve to its original legacy file.
         // Never replace confirmed work with that earlier board or electrical state.
@@ -439,8 +505,8 @@ export class Session {
         this.reconnectRevision = undefined
         const joining = first && !!this.tentative && !!this.s.room
         const changedWhileAway =
-          first && this.s.room && JSON.stringify(this.s.board) !== JSON.stringify(msg.board)
-        if (!own && (joining || changedWhileAway || (!first && msg.revision !== this.s.revision))) {
+          first && this.s.room && JSON.stringify(this.s.board) !== JSON.stringify(board)
+        if (!own && (joining || changedWhileAway || (!first && !sameRevision))) {
           this.recover()
           this.pending = []
           this.clearHistory()
@@ -450,7 +516,7 @@ export class Session {
         this.recoveredBoard = undefined
         this.tentative = undefined
         const keep = own && this.pending.length > 0
-        const lights = msg.lights ?? (msg.revision === this.s.revision ? this.s.lights : undefined)
+        const lights = msg.lights ?? (sameRevision ? this.s.lights : undefined)
         this.set({
           connection: 'connected',
           id: joining ? uid() : this.s.id,
@@ -458,21 +524,27 @@ export class Session {
           room: msg.room,
           revision: msg.revision,
           peers: msg.peers,
-          board: keep ? this.s.board : msg.board,
+          board: keep ? this.s.board : board,
           running: keep ? this.s.running : msg.running,
           charges: keep ? this.s.charges : msg.charges,
           lights: keep ? this.s.lights : lights,
+          runtime: keep ? this.s.runtime : msg.runtime,
           tick: keep ? this.s.tick : msg.tick,
-          frame: msg.revision === this.s.revision || keep ? this.s.frame : empty(msg.tick),
+          frame: keep
+            ? this.s.frame
+            : sameRevision && msg.tick === this.s.tick
+              ? { ...this.s.frame, runtime: msg.runtime }
+              : empty(msg.tick, msg.runtime),
         })
         this.acknowledged = {
-          board: msg.board,
+          board,
           running: msg.running,
           mode: this.s.mode,
           id: this.s.id,
           tick: msg.tick,
           charges: msg.charges,
           lights,
+          runtime: msg.runtime,
           room: msg.room,
           saved: this.s.saved,
         }
@@ -521,7 +593,9 @@ export class Session {
       if (this.s.charges[p.id] !== undefined) charges[p.id] = this.s.charges[p.id]
       else if (history?.[p.id] !== undefined) charges[p.id] = restore[p.id] = history[p.id]
     }
-    this.set({ board, charges, lights: undefined, error: '', frame: empty(this.s.tick) })
+    const runtime = board.mode === '3d' ? reconcile(board, this.s.runtime, this.s.board) : undefined
+    this.moving = hasBodies(board)
+    this.set({ board, charges, runtime, lights: undefined, error: '', frame: empty(this.s.tick, runtime) })
     this.send({
       type: 'edit',
       board,
@@ -533,6 +607,7 @@ export class Session {
   }
   change = (board: Board, group = '') => {
     if (this.s.connection !== 'connected' || board === this.s.board) return
+    board = design(board)
     try {
       validate(board)
     } catch (e) {
@@ -563,6 +638,11 @@ export class Session {
   run = () => {
     if (this.s.connection !== 'connected') return
     const running = !this.s.running
+    // An in-flight solve advances worker-owned motion even if its reply is
+    // discarded. On resume reconfigure it from the last accepted tick.
+    if (!running && this.busy) this.version++
+    if (!running) this.moving = hasBodies(this.s.board)
+    this.stepping = false
     this.set({ running, error: '' })
     this.send({ type: 'run', running })
     this.schedule()
@@ -579,8 +659,10 @@ export class Session {
     if (this.s.connection !== 'connected') return
     this.version++
     this.stepping = false
-    this.set({ tick: 0, frame: empty(), charges: {}, lights: undefined, error: '' })
-    this.send({ type: 'edit', board: this.s.board, charges: {}, running: this.s.running })
+    this.moving = hasBodies(this.s.board)
+    const runtime = this.s.board.mode === '3d' ? reconcile(this.s.board) : undefined
+    this.set({ tick: 0, frame: empty(0, runtime), charges: {}, runtime, lights: undefined, error: '' })
+    this.send({ type: 'edit', board: this.s.board, charges: {}, runtime, running: this.s.running })
     this.saveSoon()
     this.schedule()
   }

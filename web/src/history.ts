@@ -1,6 +1,7 @@
 import { catalog, invalidPlacementIndex, released } from './board'
 import type { Board, Part } from './types'
-import { uid, validate, type World } from './worlds'
+import { design, uid, validate, type World } from './worlds'
+import { validateRuntime } from './worldModel'
 
 // Commits version designs. Each branch separately owns its autosaved simulation.
 export type Commit = {
@@ -27,7 +28,7 @@ export type Project = {
 function snapshot(board: Board, message: string, parents: string[]): Commit {
   message = message.trim()
   if (!message || message.length > 256) throw Error('Enter a commit message of up to 256 characters.')
-  return { id: uid(), parents, message, time: Date.now(), board: structuredClone(released(board)) }
+  return { id: uid(), parents, message, time: Date.now(), board: structuredClone(design(released(board))) }
 }
 
 export function createProject(w: World): Project {
@@ -70,10 +71,10 @@ export function updateWorking(p: Project, w: World): Project {
 }
 
 function checkout(p: Project, board: Board): World {
-  // No room, pending input, optical feedback or charge can travel to a new design.
+  // A fresh checkout starts from design coordinates, without room or simulation state.
   return {
     id: p.id,
-    board: structuredClone(released(board)),
+    board: structuredClone(design(released(board))),
     mode: 'local',
     running: false,
     tick: 0,
@@ -158,7 +159,20 @@ export function restore(p: Project, id: string): Project {
   return record(p, checkout(p, target.board), 'Restore ' + id.slice(0, 8))
 }
 
-const settings = ['title', 'mode', 'cols', 'rows', 'sun', 'ambient', 'gravity', 'temperature'] as const
+const settings = [
+  'title',
+  'mode',
+  'cols',
+  'rows',
+  'sun',
+  'ambient',
+  'gravity',
+  'temperature',
+  'wind',
+  'waterLevel',
+  'flow',
+  'showFields',
+] as const
 const partKeys: (keyof Part)[] = [
   'id',
   'model',
@@ -178,6 +192,29 @@ const partKeys: (keyof Part)[] = [
   'pivot',
   'angle',
   'pins',
+  'loose',
+  'tripCurrent',
+  'mass',
+  'friction',
+  'restitution',
+  'impulse',
+  'material',
+  'joint',
+  'driver',
+  'ratio',
+  'axis',
+  'inertia',
+  'load',
+  'stiffness',
+  'motor',
+  'magnetic',
+  'coil',
+  'area',
+  'lift',
+  'filter',
+  'tint',
+  'brightness',
+  'refractiveIndex',
 ]
 
 // Property order can change on a server round trip. IDs identify parts. Treat each part as one unit so pins always move with the body.
@@ -279,6 +316,10 @@ export function previewMerge(p: Project, name: string, choices: Choices = {}): M
     ambient: setting('ambient'),
     gravity: setting('gravity'),
     temperature: setting('temperature'),
+    wind: setting('wind'),
+    waterLevel: setting('waterLevel'),
+    flow: setting('flow'),
+    showFields: setting('showFields'),
   }
   const a = byId(ours),
     b = byId(theirs),
@@ -297,8 +338,8 @@ export function previewMerge(p: Project, name: string, choices: Choices = {}): M
       checkBoard(board)
       if (board.mode === '2d') checkSchematicMerge(board)
     } catch {
-      // Independent valid edits can compete for a socket, remove a support,
-      // or exceed the board dimensions. Never commit an invalid composite.
+      // Independent valid edits can remove a support, orphan a driver or
+      // form a mechanical loop. Never commit an invalid composite.
       conflicts.push({ key: 'layout', before: ours.parts.length, after: theirs.parts.length })
       return { board: choices.layout === 'theirs' ? theirs : ours, conflicts }
     }
@@ -345,12 +386,12 @@ export function sanitizeProject(p: Project): Project {
       board: cleanBoard(board),
     })),
     branches: p.branches.map(({ name, head, world: w }) => {
-      const { id, running, charges, tick, saved } = w
+      const { id, running, charges, tick, saved, runtime } = w
       const releasedBoard = released(w.board)
       const board = cleanBoard(releasedBoard)
       const lights = releasedBoard === w.board ? w.lights : undefined
       const mode = w.mode === 'shared' ? 'local' : w.mode
-      return { name, head, world: { id, board, mode, running, charges, tick, lights, saved } }
+      return { name, head, world: { id, board, mode, running, charges, tick, lights, runtime, saved } }
     }),
   }
 }
@@ -376,7 +417,7 @@ function validateDesign(board: Board) {
 const capacitors = new Set(catalog.filter((c) => c.kind === 'CAPACITOR').map((c) => c.model))
 const sensors = new Set(['photo', 'photodiode', 'solar_panel'])
 function validateWorld(w: World, id: string) {
-  fields(w, ['id', 'board', 'mode', 'running', 'charges', 'tick', 'lights', 'saved'])
+  fields(w, ['id', 'board', 'mode', 'running', 'charges', 'tick', 'lights', 'runtime', 'saved'])
   if (
     w.id !== id ||
     !['local', 'cloud'].includes(w.mode) ||
@@ -386,6 +427,7 @@ function validateWorld(w: World, id: string) {
   )
     throw Error('Invalid branch world.')
   validateDesign(w.board)
+  validateRuntime(w.board, w.runtime)
   const parts = byId(w.board)
   for (const key of ['charges', 'lights'] as const) {
     const values = w[key]

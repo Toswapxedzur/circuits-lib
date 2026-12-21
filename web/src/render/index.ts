@@ -10,7 +10,7 @@ import { Optics } from './optics'
 import { loadAssets } from './models'
 import { Previews } from './previews'
 import { vertex, fragment } from './shader'
-import { BoardPhysics, loadBullet } from './physics'
+import { FieldOverlay } from './fieldOverlay'
 
 export interface Renderer {
   camera: T.PerspectiveCamera
@@ -57,9 +57,8 @@ export async function createRenderer(
     fit?: (camera: T.PerspectiveCamera, bounds: T.Box3) => void
   },
 ): Promise<Renderer> {
-  const [{ models, atlas }, bullet] = await Promise.all([loadAssets(), loadBullet()])
+  const { models, atlas } = await loadAssets()
   const gl = new T.WebGLRenderer({ canvas, antialias: true, alpha: false })
-  const physics = new BoardPhysics(bullet)
   gl.autoClear = false
   gl.info.autoReset = false
   const camera = new T.PerspectiveCamera(55, 1, 0.1, 10000)
@@ -73,7 +72,7 @@ export async function createRenderer(
   const octant = { value: 0 }
   const shadowCam = new T.OrthographicCamera()
   shadowCam.layers.set(1)
-  const depth = new T.MeshBasicMaterial({ colorWrite: false })
+  const depth = new T.MeshBasicMaterial({ colorWrite: false, side: T.DoubleSide })
   const resolution = 2048
   const target = new T.WebGLRenderTarget(resolution, resolution, {
     depthTexture: new T.DepthTexture(resolution, resolution, T.UnsignedIntType),
@@ -87,10 +86,11 @@ export async function createRenderer(
     shadows: { value: true },
     shadowDepth: { value: null as T.DepthTexture | null },
     sunProjection: { value: new T.Matrix4() },
-    lightCount: lights.count,
+    lightCount: lights.lightCount,
     posRange: lights.posRange,
     lightColor: lights.color,
     axes: lights.axes,
+    profiles: lights.profiles,
     directions: lights.directions,
     localDepth: occlusion.texture,
     grid: lights.grid,
@@ -107,16 +107,19 @@ export async function createRenderer(
   }
   const solid = material(),
     glass = material(true),
+    clear = material(true, 0.32),
     plate = material(true, 0.55)
   plate.depthWrite = true
-  const volume = new Volume(finish.depth, occlusion.texture, uniforms.shadows)
-  const instances = new Instances(models, solid, glass, plate)
+  const volume = new Volume(finish.depth, occlusion.texture)
+  const instances = new Instances(models, solid, glass, plate, clear)
   const optics = new Optics(instances.scene, models.get('$light')!.solid!)
+  const fields = new FieldOverlay(instances.scene, models.get('$light')!.solid!)
   const previews = new Previews(gl, models, atlas, octant)
   let lastBoard: Board | undefined
   let lastReadings: Readings | undefined
   const restored = () => {
     shadowDirty = true
+    lastBoard = undefined
   }
   canvas.addEventListener('webglcontextrestored', restored)
   const direction = new T.Vector3()
@@ -145,10 +148,16 @@ export async function createRenderer(
         camera.updateProjectionMatrix()
       }
       gl.info.reset()
-      const edited = board !== lastBoard || (uniforms.shadows.value && shadowDirty)
-      if (edited || readings !== lastReadings) {
+      const edited =
+        board.parts !== lastBoard?.parts ||
+        board.cols !== lastBoard.cols ||
+        board.rows !== lastBoard.rows ||
+        (uniforms.shadows.value && shadowDirty)
+      if (edited || board !== lastBoard || readings !== lastReadings) {
         lights.update(board, readings)
         optics.update(board, readings)
+        fields.update(board, readings)
+        stats.entities = board.runtime ? Object.keys(board.runtime.bodies).length : 0
         lastBoard = board
         lastReadings = readings
       }
@@ -162,9 +171,9 @@ export async function createRenderer(
         shadowDirty = true
       }
       dt = T.MathUtils.clamp(dt, 0, 0.1)
-      physics.update(board, dt)
-      stats.entities = physics.poses.size
-      const moving = instances.update(board, readings, selected, dt, running, physics.poses)
+      // The simulation clock lives in the worker or on the server. Drawing a
+      // second view of a snapshot must never advance a body or a drive.
+      const moving = instances.update(board, readings, selected, dt, running)
       size?.fit?.(camera, instances.bounds)
       if (moving) shadowDirty = true
       // Moving the eye and interacting with a preview never invalidate a
@@ -181,7 +190,7 @@ export async function createRenderer(
         shadowDirty = false
         stats.shadowPasses++
       }
-      if (uniforms.shadows.value) occlusion.draw(gl, instances.scene, lights.casters, edited, moving)
+      occlusion.draw(gl, instances.scene, lights.casters, edited, moving)
       finish.draw(instances.scene, camera)
       if (graphics.volumes) volume.draw(gl, camera, lights.spots)
       previews.ghost(camera, ghost, valid, dt)
@@ -196,7 +205,7 @@ export async function createRenderer(
     },
     dispose() {
       canvas.removeEventListener('webglcontextrestored', restored)
-      physics.dispose()
+      fields.dispose()
       optics.dispose()
       volume.dispose()
       occlusion.dispose()
@@ -210,6 +219,7 @@ export async function createRenderer(
       for (const resource of [
         solid,
         glass,
+        clear,
         plate,
         depth,
         atlas,

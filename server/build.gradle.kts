@@ -23,6 +23,14 @@ tasks.register<JavaExec>("runWeb") {
     workingDir = file("data/web")
     doFirst { workingDir.mkdirs() }
     systemProperty("circuitslib.dist", rootProject.file("web/dist").absolutePath)
+    systemProperty("circuitslib.web", rootProject.file("web").absolutePath)
+}
+
+tasks.test {
+    systemProperty("circuitslib.web", rootProject.file("web").absolutePath)
+    inputs.files(rootProject.fileTree("web") {
+        include("scripts/worldServer.ts", "src/**/*.ts", "src/**/*.json", "package-lock.json")
+    })
 }
 
 dependencies {

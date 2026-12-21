@@ -124,6 +124,7 @@ export function Editor({
       return
     }
     if (!p) return
+    if (p.loose) return notice('Return the part to its mount before rotating it')
     if (p.locked) return notice('Unlock the part to rotate it')
     const next = flat ? rotateFlat(b, p.id) : rotateSnap(b, p)
     if (next === b) return notice('Rotation blocked by a connection or support')
@@ -132,7 +133,12 @@ export function Editor({
   function remove() {
     if (!p) return
     if (p.locked) return notice('Unlock the part to delete it')
-    const next = { ...b, parts: b.parts.filter((q) => q.id !== p.id) }
+    const next = {
+      ...b,
+      parts: b.parts
+        .filter((q) => q.id !== p.id)
+        .map((q) => (q.driver === p.id ? { ...q, driver: undefined } : q)),
+    }
     if (!flat && invalidPlacementIndex(next) >= 0) return notice('Remove the part above first')
     session.change(next)
     select(null)
@@ -144,6 +150,7 @@ export function Editor({
   }
   const editor: SceneProps = {
     board: b,
+    runtime: s.runtime,
     change:
       mayEdit && !present
         ? session.change
@@ -258,7 +265,8 @@ export function Editor({
       else if (mayEdit && (k === 'delete' || k === 'backspace')) remove()
       else if (k === 'arrowleft' || k === 'arrowright')
         choose((index + deck.length + (k === 'arrowright' ? 1 : -1)) % deck.length)
-      else if (k === ' ' && !flying && !(e.target instanceof HTMLButtonElement)) session.run()
+      else if (k === ' ' && !flying && !(e.target instanceof Element && e.target.closest('button,summary')))
+        session.run()
       else if (k === '?') toggle('help')
       else return
       e.preventDefault()
@@ -383,7 +391,7 @@ export function Editor({
           <Button label="Step 50 ms" disabled={s.running || offline} onClick={session.step}>
             <SkipForward />
           </Button>
-          <Button label="Reset time and charge" disabled={offline} onClick={session.reset}>
+          <Button label="Reset time, charge and motion" disabled={offline} onClick={session.reset}>
             <RotateCcw />
           </Button>
           <output title="Simulated time">

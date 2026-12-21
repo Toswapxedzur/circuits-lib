@@ -223,7 +223,8 @@ export function Instruments({ session, open, close, selected, projectPoint, noti
   const samples = playback?.samples ?? recorder.live
   const index = playback?.index ?? samples.length - 1
   const sample = samples[index]
-  const board = playback && sample ? sample.board : state.board
+  const { board, runtime } = playback && sample ? sample : state
+  const scene = useMemo(() => (runtime ? { ...board, runtime } : board), [board, runtime])
   const primary = useMemo(
     () => (open ? board.parts.filter((p) => measurable.has(p.model)) : []),
     [board, open],
@@ -295,7 +296,7 @@ export function Instruments({ session, open, close, selected, projectPoint, noti
       {(layer !== 'off' || probes.length > 0) && (
         <LayerView
           probes={probes}
-          board={board}
+          board={scene}
           readings={playback && sample ? sample.readings : state.frame.readings}
           layer={layer}
           project={projectPoint}

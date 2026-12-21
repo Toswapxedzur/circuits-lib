@@ -1,0 +1,53 @@
+// Private line protocol with WorldWorker.java. No socket, files or client
+// scripts are evaluated. Java validates designs and owns room checkpoints.
+import { readFileSync } from 'node:fs'
+import { createInterface } from 'node:readline'
+import { devices } from '../src/board'
+import { loadBullet } from '../src/render/physics'
+import { PhysicalWorld } from '../src/sim/physicalWorld'
+import type { Board, PhysicalState, Readings } from '../src/types'
+import { reconcile, validateDynamics, validateRuntime } from '../src/worldModel'
+
+interface Request {
+  room: string
+  board: Board
+  runtime?: PhysicalState
+  previous?: Board
+  readings?: Readings
+  physics?: boolean
+  dispose?: boolean
+}
+const rooms = new Map<string, PhysicalWorld>()
+let ready: ReturnType<typeof loadBullet> | undefined
+const bullet = () =>
+  (ready ??= loadBullet(
+    readFileSync(new URL('../node_modules/ammojs3/dist/ammo.wasm.wasm', import.meta.url)),
+  ))
+
+async function compute(request: Request) {
+  const { room, board, previous, readings, physics } = request
+  if (request.dispose) {
+    rooms.get(room)?.dispose()
+    rooms.delete(room)
+    return { ok: true }
+  }
+  validateDynamics(board)
+  validateRuntime(previous ?? board, request.runtime)
+  let runtime = reconcile(board, request.runtime, previous)
+  let world = rooms.get(room)
+  if (!world) rooms.set(room, (world = new PhysicalWorld(bullet)))
+  if (readings || physics) runtime = await world.advance(board, runtime, readings ?? {}, physics)
+  validateRuntime(board, runtime)
+  return { runtime, devices: devices({ ...board, runtime }) }
+}
+for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
+  try {
+    const result = await compute(JSON.parse(line))
+    process.stdout.write(JSON.stringify(result) + '\n')
+  } catch (error) {
+    process.stdout.write(
+      JSON.stringify({ error: error instanceof Error ? error.message : 'Invalid world' }) + '\n',
+    )
+  }
+}
+for (const world of rooms.values()) world.dispose()

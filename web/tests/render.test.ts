@@ -226,7 +226,7 @@ test('point light threshold, falloff and spatial bins keep far apart emitters pa
   })
   assert.equal(lights.count.value, 1)
   assert.equal(lights.posRange.value[3], 68)
-  assert.ok(Math.abs(lights.color.value[0] - 0.94) < 1e-6)
+  assert.ok(Math.abs(lights.color.value[0] - 0.7) < 1e-6)
   const lamps = Array.from({ length: 40 }, (_, i) => ({ ...part('lamp', i * 18), id: String(i) }))
   const readings: Readings = Object.fromEntries(lamps.map((p) => [p.id, { current: 0.01, voltage: 1 }]))
   lights.update(board(...lamps), readings)

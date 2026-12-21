@@ -1,0 +1,188 @@
+import { Matrix4, Quaternion, Vector3 } from 'three'
+import { limits } from './dynamics'
+import { initialBody, massProp } from './geometry/colliders'
+import type { Board, BodyState, Part, PhysicalState } from './types'
+
+// Relative density, dry friction and restitution in board units.
+const materials = {
+  plastic: [1, 0.55, 0.18],
+  steel: [6.5, 0.38, 0.3],
+  glass: [2.1, 0.42, 0.25],
+  rubber: [0.95, 1.2, 0.72],
+  wood: [0.55, 0.64, 0.21],
+}
+const surface = (p: Part) => materials[p.material ?? (p.model === 'battery_cell' ? 'steel' : 'plastic')]
+export function massOf(p: Part) {
+  return (
+    p.mass ??
+    (p.model === 'battery_cell' ? 1.2 : Math.min(50, Math.max(0.05, massProp(p.model).mass * surface(p)[0])))
+  )
+}
+export const frictionOf = (p: Part) => p.friction ?? surface(p)[1]
+export const restitutionOf = (p: Part) => p.restitution ?? surface(p)[2]
+const builtIn = (p: Part) => ['motor', 'slowmotor', 'fan', 'generator'].includes(p.model)
+const one = new Vector3(1, 1, 1)
+export function bodyMatrix(body: BodyState) {
+  return new Matrix4().compose(
+    new Vector3(...body.position),
+    new Quaternion(...body.rotation).normalize(),
+    one,
+  )
+}
+export function cellPose(board: Board, p: Part) {
+  if (p.ejected) return bodyMatrix(board.runtime?.bodies[p.id] ?? initialBody(board, p))
+}
+export function poseOf(board: Board, p: Part) {
+  const root = p.loose
+    ? bodyMatrix(board.runtime?.bodies[p.id] ?? initialBody(board, p))
+    : new Matrix4().makeRotationY((p.turn * Math.PI) / 2).setPosition(p.x, p.y, p.z)
+  const rotor = board.runtime?.rotors[p.id]
+  if (rotor && !builtIn(p)) {
+    const m = new Matrix4()
+    root.multiply(
+      p.axis === 'x'
+        ? m.makeRotationX(rotor.angle)
+        : p.axis === 'z'
+          ? m.makeRotationZ(rotor.angle)
+          : m.makeRotationY(rotor.angle),
+    )
+  }
+  return root
+}
+export function spinOf(board: Board, p: Part) {
+  const rotor = board.runtime?.rotors[p.id]
+  if (rotor && builtIn(p)) return rotor.angle / (2 * Math.PI)
+}
+
+export function reconcile(board: Board, runtime?: PhysicalState, previous?: Board): PhysicalState {
+  const next: PhysicalState = { bodies: {}, rotors: {}, reeds: {} }
+  const old = previous && new Map(previous.parts.map((p) => [p.id, p]))
+  const drivers = new Set(board.parts.filter((p) => p.joint && p.joint !== 'spring').map((p) => p.driver))
+  for (const p of board.parts) {
+    const q = old?.get(p.id)
+    const same =
+      !old || (q && p.model === q.model && p.x === q.x && p.y === q.y && p.z === q.z && p.turn === q.turn)
+    if (p.loose || p.ejected) {
+      const keep = !old || (p.ejected ? q?.ejected : same && q?.loose)
+      next.bodies[p.id] = (keep && runtime?.bodies[p.id]) || initialBody(board, p)
+    }
+    if (builtIn(p) || (p.joint && p.joint !== 'spring') || drivers.has(p.id))
+      next.rotors[p.id] = (same && runtime?.rotors[p.id]) || { angle: 0, speed: 0, torque: 0 }
+    if (
+      p.tripCurrent &&
+      runtime?.tripped?.[p.id] &&
+      (!old || (q?.model === p.model && p.tripCurrent === q.tripCurrent))
+    )
+      (next.tripped ??= {})[p.id] = true
+    if (p.model === 'reed' && same && runtime?.reeds[p.id] !== undefined)
+      next.reeds[p.id] = runtime.reeds[p.id]
+  }
+  return next
+}
+const record = (value: unknown) => value !== null && typeof value === 'object' && !Array.isArray(value)
+const bounded = (value: unknown, [lo, hi]: readonly number[]) =>
+  typeof value === 'number' && Number.isFinite(value) && value >= lo && value <= hi
+const vector = (value: unknown, range: readonly number[], n = 3) =>
+  Array.isArray(value) && value.length === n && value.every((v) => bounded(v, range))
+function check(valid: unknown, field: string): asserts valid {
+  if (!valid) throw Error('Invalid physical ' + field)
+}
+
+const choices = {
+  material: Object.keys(materials),
+  joint: ['shaft', 'gear', 'hinge', 'spring'],
+  axis: ['x', 'y', 'z'],
+  filter: ['red', 'green', 'blue'],
+  tint: ['red', 'green', 'blue', 'white'],
+}
+export function validateDynamics(board: Board) {
+  check(board.runtime === undefined, 'state on design')
+  const snap = board.mode === '3d'
+  for (const k of ['wind', 'flow'] as const)
+    if (board[k] !== undefined) check(snap && vector(board[k], limits[k]), k)
+  if (board.waterLevel !== undefined)
+    check(snap && bounded(board.waterLevel, limits.waterLevel), 'water level')
+  if (board.showFields !== undefined) check(snap && typeof board.showFields === 'boolean', 'overlay')
+  const byId = new Map(board.parts.map((p) => [p.id, p]))
+  const linked = new Set<string>()
+  for (const p of board.parts) {
+    for (const k of [
+      'tripCurrent',
+      'mass',
+      'friction',
+      'restitution',
+      'ratio',
+      'inertia',
+      'load',
+      'stiffness',
+      'magnetic',
+      'coil',
+      'area',
+      'lift',
+      'brightness',
+      'refractiveIndex',
+    ] as const)
+      if (p[k] !== undefined) check(snap && bounded(p[k], limits[k]), k)
+    for (const k of Object.keys(choices) as (keyof typeof choices)[])
+      if (p[k] !== undefined) check(snap && choices[k].includes(p[k]!), k)
+    for (const k of ['loose', 'motor'] as const)
+      if (p[k] !== undefined) check(snap && typeof p[k] === 'boolean', k)
+    if (p.impulse !== undefined) check(snap && vector(p.impulse, limits.impulse), 'impulse')
+    check(!(p.loose && p.ejected), 'release')
+    if (p.driver !== undefined)
+      check(snap && typeof p.driver === 'string' && byId.has(p.driver), 'driver. Include the linked part')
+  }
+  // Avoid recursion and quadratic walks through long gear chains.
+  for (const p of board.parts) {
+    const path = new Set<string>()
+    let node = p
+    while (node.driver && !linked.has(node.id)) {
+      check(!path.has(node.id), 'driver loop')
+      path.add(node.id)
+      node = byId.get(node.driver)!
+    }
+    for (const id of path) linked.add(id)
+  }
+}
+export function validateRuntime(board: Board, runtime?: PhysicalState) {
+  if (runtime === undefined) return
+  check(
+    board.mode === '3d' &&
+      record(runtime) &&
+      Object.keys(runtime).length === (runtime.tripped === undefined ? 3 : 4) &&
+      record(runtime.bodies) &&
+      record(runtime.rotors) &&
+      record(runtime.reeds),
+    'state',
+  )
+  const parts = new Map(board.parts.map((p) => [p.id, p]))
+  if (runtime.tripped !== undefined) {
+    check(record(runtime.tripped), 'trip state')
+    for (const [id, value] of Object.entries(runtime.tripped))
+      check(parts.get(id)?.tripCurrent && value === true, 'trip')
+  }
+  for (const [id, b] of Object.entries(runtime.bodies)) {
+    const p = parts.get(id)
+    check(
+      (p?.loose || p?.ejected) &&
+        record(b) &&
+        Object.keys(b).length === 4 &&
+        vector(b.position, [-1e8, 1e8]) &&
+        vector(b.velocity, [-1e6, 1e6]) &&
+        vector(b.angular, [-1e5, 1e5]) &&
+        vector(b.rotation, [-1.001, 1.001], 4) &&
+        Math.abs(Math.hypot(...b.rotation) - 1) <= 0.0001,
+      'body',
+    )
+  }
+  for (const [id, r] of Object.entries(runtime.rotors))
+    check(
+      parts.has(id) &&
+        record(r) &&
+        Object.keys(r).length === 3 &&
+        [r.angle, r.speed, r.torque].every((v) => bounded(v, [-1e6, 1e6])),
+      'rotor',
+    )
+  for (const [id, value] of Object.entries(runtime.reeds))
+    check(parts.get(id)?.model === 'reed' && typeof value === 'boolean', 'reed')
+}

@@ -1,12 +1,16 @@
 import { useMemo } from 'react'
 import { Lock, LockOpen, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
-import { catalog, devices, isHolder, momentary, toggled } from './board'
+import { catalog, invalidPlacementIndex, isHolder, momentary, toggled } from './board'
 import { Button, label, Panel, replace } from './ui'
 import type { EditorProps, Part } from './types'
 import { validate } from './worlds'
 import { measure } from './flat/symbol'
 import { neighbors } from './modules'
 import { focalLength, isOptic, opticYaw, splitRatio } from './opticalParts'
+import { PhysicsInspector } from './PhysicsInspector'
+import { Numeric } from './PhysicsInputs'
+import { motorResistance } from './mechanics'
+import './physicsInputs.css'
 import './inspector.css'
 import { paths, powered, beamWidth } from './lightPaths'
 
@@ -63,7 +67,6 @@ const description: Record<string, string> = {
   mic: 'Set a simulated DC signal.',
   photo: 'Simulated light varies resistance from 100 kΩ to 100 Ω.',
   photodiode: 'Simulated light drives a photovoltaic model up to 1 mA.',
-  reed: 'Click to simulate a magnet.',
   ir: 'Click to simulate an IR signal across the two end contacts.',
   tilt: 'Click to switch which end connects to the stem.',
   digit: 'Manual display. The pins are inactive.',
@@ -84,26 +87,33 @@ export function Inspector({
   rotateKey?: string
   remove: () => void
 }) {
-  const { board, select, change, readings, notice } = editor
-  const reading = readings[p.id]
+  const { board, select, change, readings, notice, runtime } = editor
+  const tripped = runtime?.tripped?.[p.id]
+  const reading = p.loose || p.ejected || tripped ? undefined : readings[p.id]
   const spec = catalog.find((c) => c.model === p.model)
   const params = spec?.params.map((v, i) => p.params?.[i] ?? v) ?? []
   const panel = board.mode === '3d' && p.model === 'solar_panel'
   const slider = panel
     ? { text: `Sunlight · ${Math.round((p.control ?? 1) * 100)}%`, value: p.control ?? 1, max: 1 }
-    : adjustment(p, params)
+    : p.model === 'generator' && motorResistance(board, p) !== undefined
+      ? {
+          text: `Hand crank · ${Math.round((p.control ?? 0) * 120)} rpm target`,
+          value: p.control ?? 0,
+          max: 1,
+        }
+      : adjustment(p, params)
   const sensor = panel || p.model === 'photo' || p.model === 'photodiode'
-  const background = useMemo(
-    () =>
-      panel ? devices(board).find((d) => d.id === p.id)!.params[0] : (board.ambient ?? 1) * (p.control ?? 1),
-    [panel, board, p],
-  )
-  const links = useMemo(() => neighbors(board, p), [board, p])
-  const beam = p.model === 'laser' && powered(reading) ? paths(board).beam(p) : undefined
+  const scene = useMemo(() => (runtime ? { ...board, runtime } : board), [board, runtime])
+  const links = useMemo(() => (p.loose ? [] : neighbors(board, p).filter((q) => !q.loose)), [board, p])
+  const beam = p.model === 'laser' && powered(reading) ? paths(scene).beam(p) : undefined
   const on = (p.control ?? 0) > 0.5
   function update(properties: Partial<Part>, group?: string) {
     const next = replace(board, { ...p, ...properties })
     try {
+      if (properties.loose && invalidPlacementIndex(next) >= 0) {
+        notice('Remove the part above first')
+        return false
+      }
       validate(next)
       change(next, group)
       return true
@@ -123,6 +133,7 @@ export function Inspector({
           : label(p.model)
   return (
     <Panel title={name} side={left ? 'left inspector' : 'right inspector'} close={() => select(null)}>
+      {tripped && <p role="status">Tripped · Reset time to restore</p>}
       {reading && spec?.kind !== 'CONDUCTOR' && (
         <div className="meters">
           <div>
@@ -155,6 +166,7 @@ export function Inspector({
             min={0}
             max={slider.max ?? 1}
             step={(slider.max ?? 1) > 1 ? 1 : 0.001}
+            disabled={p.model === 'rgb' && !!p.tint}
             value={slider.value}
             onChange={(e) => update({ control: +e.target.value / (slider.max ?? 1) }, 'control-' + p.id)}
           />
@@ -226,15 +238,15 @@ export function Inspector({
           />
         </label>
       )}
-      {sensor && board.mode === '3d' && (
-        <p>Received light · {Math.round(100 * (reading?.light ?? background))}%</p>
+      {sensor && board.mode === '3d' && !p.loose && !tripped && (
+        <p>Received light · {Math.round(100 * (reading?.light ?? paths(scene).background(p)))}%</p>
       )}
       {beam && (
         <p>
           {beam.surface ? 'Beam hits ' + (beam.part ? label(beam.part.model) : 'the board') : 'Clear beam'}
         </p>
       )}
-      {isHolder(p.model) && board.mode === '3d' && (
+      {isHolder(p.model) && board.mode === '3d' && !p.loose && (
         <button className="primary" onClick={() => update({ ejected: !p.ejected })}>
           {p.ejected ? 'Reinsert cell' : 'Eject cell'}
         </button>
@@ -269,10 +281,25 @@ export function Inspector({
           </select>
         </label>
       )}
-      {toggled(p.model) && (
-        <button aria-pressed={on} onClick={() => update({ control: Number(!on) })}>
-          {p.model === 'tilt' ? (on ? 'Stem to pin 2' : 'Stem to pin 1') : on ? 'Closed · on' : 'Open · off'}
-        </button>
+      {p.model === 'reed' && board.mode === '3d' ? (
+        <>
+          <p>Reed · {on || runtime?.reeds[p.id] ? 'Closed' : 'Open'}</p>
+          <button aria-pressed={on} onClick={() => update({ control: Number(!on) })}>
+            {on ? 'Use magnetic field' : 'Force closed'}
+          </button>
+        </>
+      ) : (
+        toggled(p.model) && (
+          <button aria-pressed={on} onClick={() => update({ control: Number(!on) })}>
+            {p.model === 'tilt'
+              ? on
+                ? 'Stem to pin 2'
+                : 'Stem to pin 1'
+              : on
+                ? 'Closed · on'
+                : 'Open · off'}
+          </button>
+        )
       )}
       {momentary(p.model) && <p>Hold this part on the board to close the circuit.</p>}
       {description[p.model] ? (
@@ -285,6 +312,24 @@ export function Inspector({
         <button aria-pressed={!!p.rigid} onClick={() => update({ rigid: !p.rigid })}>
           {p.rigid ? 'Rigid wire' : 'Flexible wire'}
         </button>
+      )}
+      {board.mode === '3d' && spec && (
+        <>
+          {spec.kind !== 'NONE' && spec.kind !== 'CONDUCTOR' && (
+            <label className="trip-current">
+              Trip current (A)
+              <Numeric
+                label="Trip current (A)"
+                name="tripCurrent"
+                value={p.tripCurrent}
+                notice={notice}
+                change={(tripCurrent) => update({ tripCurrent })}
+                clear={() => update({ tripCurrent: undefined })}
+              />
+            </label>
+          )}
+          <PhysicsInspector p={p} editor={editor} update={update} />
+        </>
       )}
       {!!links.length && (
         <details className="part-links">
@@ -302,7 +347,7 @@ export function Inspector({
       <div className="row part-actions">
         <Button
           label={`Rotate (${rotateKey.toUpperCase()})`}
-          disabled={p.locked || p.oriented || p.model === 'junction'}
+          disabled={p.loose || p.locked || p.oriented || p.model === 'junction'}
           onClick={rotate}
         >
           <RotateCw />

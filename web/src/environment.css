@@ -71,3 +71,23 @@
     padding-inline: 5px;
   }
 }
+.environment fieldset .physics-vector {
+  margin: 13px 6px 6px;
+}
+.environment .field-key {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 12px;
+  margin: 4px 6px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.environment .field-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.environment .field-key svg {
+  width: 16px;
+  height: 16px;
+}

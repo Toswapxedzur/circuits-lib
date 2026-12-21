@@ -60,3 +60,11 @@ To regenerate, run `npm run dev` in `web/` with dependencies installed. Open the
 [Dim workshop at 1× and 2.5× emission](lighting/dim-compare.png) holds ambient, sun and bloom strength at 0.55. [D at 1×](lighting/d-on.png) and [B at 2.5×](lighting/b-on.png) share the [same power-off capture](lighting/b-off.png). To regenerate, open the [dim comparison](http://127.0.0.1:4875/scripts/lighting.html?dim) and save `d-on.png` and `dim-compare.png`.
 
 [Compare light spread](lighting/spread-compare.png) with ambient, sun and bloom at 0.55 and emission at 1×. The lower row shows matching full-resolution crops. [D](lighting/d-on.png) uses the original falloff. [E](lighting/e-on.png) stretches the falloff distance beyond seven world units by 2× and [F](lighting/f-on.png) by 3.5×. The shader softens grazing light and approximates scattering through the translucent board. All three share the [power-off view](lighting/b-off.png). Open the [spread study](http://127.0.0.1:4875/scripts/lighting.html?spread) to regenerate `e-on.png`, `f-on.png` and `spread-compare.png`.
+
+## Moving optics and fields
+
+Use an empty temporary Vite origin with the Java service running. Run `await (await import('/tests/motionRender.ts')).arrange()` on that origin, reload and open the test design. [Setup](../../web/tests/motionRender.ts) and [geometry](../../web/tests/motionFixture.ts) are test inputs only. They are absent from the production library. Use the initial camera and change ambient light to 90%.
+
+- At 1360 × 850 reset time and step once. Select the photodiode for [mirror-receiver.png](mirror-receiver.png). It reads 74% and 736 mV. Step six more times to 0.35 s for [mirror-clear.png](mirror-clear.png). The beam has moved off the sensing area and both readings fall to zero.
+- Switch to Live, reset and step once. Select the mirror and expand Mechanical link for [mirror-drive.png](mirror-drive.png).
+- At 1440 × 1040 in Local, open Environment → World. Keep fields visible, set wind X to 8, enable water at 12 units and set current Z to −5. Advance to 0.15 s for [motion-fields.png](motion-fields.png).

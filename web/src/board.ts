@@ -1,5 +1,6 @@
 import metadata from './geometry/metadata.json'
 import ratings from './geometry/ratings.json'
+import { motorResistance, motorEmf } from './mechanics'
 import { paths } from './lightPaths'
 import type { Board, Device, Kind, Part } from './types'
 
@@ -140,7 +141,7 @@ function obstacle(board: Board, p: Part): string | undefined {
   if (loose && p.y !== 0) return 'Place loose accessories on the board'
   const others = board.parts
     .filter((q) => q.id !== p.id)
-    .map((q) => ({ box: bounds(q, 'collision'), supports: specs.get(q.model)!.pins.length > 0 }))
+    .map((q) => ({ box: bounds(q, 'collision'), supports: !q.loose && specs.get(q.model)!.pins.length > 0 }))
   const pins = anchorPoints(p)
   for (let i = 0; i < pins.length; i += 2) {
     const x = pins[i],
@@ -244,7 +245,7 @@ export function snap(
   // Only a stud at the targeted socket raises the part. Never auto-climb
   // when another part obstructs the free end.
   for (const q of specs.get(model)!.pins.length ? board.parts : []) {
-    if (q.id === ignoreId) continue
+    if (q.loose || q.id === ignoreId) continue
     const pins = contacts(q, true)
     for (let i = 0; i < pins.length; i += 2) {
       if (pins[i] === ax && pins[i + 1] === az) {
@@ -256,45 +257,14 @@ export function snap(
   return { part, valid: !reason, reason }
 }
 
-// BoardGeometry.rayBoxEntry. Ignore a box containing the sample itself.
-function shadows(box: number[], sample: number[], sun: number[]) {
-  let enter = -Infinity,
-    exit = Infinity
-  for (let i = 0; i < 3; i++) {
-    const d = sun[i],
-      origin = sample[i]
-    if (Math.abs(d) < 1e-9) {
-      if (origin < box[i] || origin > box[i + 3]) return false
-      continue
-    }
-    const a = (box[i] - origin) / d,
-      b = (box[i + 3] - origin) / d
-    enter = Math.max(enter, Math.min(a, b))
-    exit = Math.min(exit, Math.max(a, b))
-    if (enter > exit) return false
-  }
-  return enter > 0.01 && enter < 1e6
-}
-
-function irradiance(board: Board, panel: Part): number {
-  const dir = board.sun ?? [0.5, 0.7071, 0.5]
-  const length = Math.hypot(...dir)
-  const sun = dir.map((n) => n / length)
-  const blockers = board.parts.filter((p) => p !== panel).map((p) => bounds(p, 'visual'))
-  let lit = 0
-  for (const sx of [-8.5, 0, 8.5]) {
-    for (const sz of [-13.5, -3, 7.5]) {
-      const [x, z] = rotate(sx, sz, panel.turn)
-      const sample = [panel.x + x, panel.y + 5.2, panel.z + z]
-      if (!blockers.some((b) => shadows(b, sample, sun))) lit++
-    }
-  }
-  return lit / 9
-}
-
 export function devices(board: Board): Device[] {
   return board.parts.map((p) => {
+    if (p.loose) return { id: p.id, xz: [], kind: 'NONE', params: [] }
     const xz = contacts(p, true)
+    if (board.runtime?.tripped?.[p.id]) return { id: p.id, xz, kind: 'NONE', params: [] }
+    const winding = motorResistance(board, p)
+    if (winding !== undefined)
+      return { id: p.id, xz, kind: 'BATTERY', params: [motorEmf(board, p)!, winding] }
     if (p.model === 'junction' || (isHolder(p.model) && p.ejected))
       return { id: p.id, xz, kind: 'NONE', params: [] }
     const spec = specs.get(p.model)!
@@ -306,21 +276,21 @@ export function devices(board: Board): Device[] {
     if (p.model === 'tilt') xz.splice(control > 0.5 ? 0 : 2, 2)
     else if (spec.electrical === 'SWITCH') {
       if (p.model === 'ir') xz.splice(4, 2)
-      if (control <= 0.5) kind = 'NONE'
+      if (control <= 0.5 && !(p.model === 'reed' && board.runtime?.reeds[p.id])) kind = 'NONE'
     }
     if (p.model.startsWith('varres_')) params[0] = 10 + 990 * control
     if (p.model === 'generator' || p.model === 'mic') params[0] *= control
-    const background = (board.mode === '3d' ? (board.ambient ?? 1) : 1) * (p.control ?? 1)
-    if (p.model === 'photo') params[0] = 100 + 99900 * (1 - background)
-    if (p.model === 'photodiode') params[0] = background * 0.01
-    else if (kind === 'SOLAR' && board.mode === '3d') params[0] = irradiance(board, p) * background
     const device: Device = { id: p.id, xz, kind, params }
-    if (board.mode === '3d' && (kind === 'SOLAR' || p.model === 'photo')) {
-      const base = p.model === 'solar_panel' ? params[0] : background
-      if (base < 1) {
-        const sensor = paths(board).receiver(p, base)
-        if (sensor) device.optical = sensor
-      }
+    if (kind === 'SOLAR' || p.model === 'photo') {
+      const light = board.mode === '3d' ? paths(board) : undefined
+      const base = light?.background(p) ?? p.control ?? 1
+      if (p.model === 'photo') params[0] = 100 + 99900 * (1 - base)
+      else if (p.model === 'photodiode') params[0] = base * 0.01
+      else if (light) params[0] = base
+      const sensor = light?.receiver(p, base)
+      if (sensor) device.optical = sensor
+      else if (light && (p.model === 'photo' || p.model === 'photodiode' || p.model === 'solar_panel'))
+        device.optical = { kind: p.model, base, links: [] }
     }
     return device
   })
