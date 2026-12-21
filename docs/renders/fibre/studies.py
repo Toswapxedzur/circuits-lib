@@ -3,7 +3,10 @@ from pathlib import Path
 from math import pi,sin,cos,radians,degrees,dist,sqrt
 import sys,json
 from functools import lru_cache
-import links,ports
+import links,ports,clear
+
+CLEAR='--clear' in sys.argv
+ART=clear if CLEAR else ports
 
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE.parent/'magnetics'))
@@ -37,6 +40,20 @@ def borrow(group,name,key):
     (OUT/(key+'.json')).write_text(json.dumps(dict(id=key,elements=m['elements'])))
 
 
+def check_glass(b):
+    if not CLEAR: return
+    sprites={name:rows for rows,name in atlas.items()}
+    def neutral(name):
+        for row in sprites[name]:
+            for i in range(0,len(row),8):
+                r,g,b,a=bytes.fromhex(row[i:i+8])
+                assert r==g==b and 0<a<255,(name,row)
+    for e in b.data['elements']:
+        assert e['translucent']
+        for name in e['faces'].values(): neutral(name)
+    for q in b.data['quads']: neutral(q['sprite'])
+
+
 def assets():
     for src,name in [('lit_A_led','led'),('lit_B_lamp','lamp')]:
         borrow('selection',src,name)
@@ -46,9 +63,10 @@ def assets():
     borrow('square','lensFrame_12','stand')
     borrow('square','convex_7_12','tube')
     for w in WIDTHS:
-        for v in range(4):
+        for v in range(len(ART.NAMES)):
             b=Study(f'plug{v}_{w}')
-            ports.plug(b,v,w)
+            ART.plug(b,v,w)
+            check_glass(b)
             b.finish()
             assert b.data['visual']['from'][2]==0 and b.data['visual']['to'][2]==8
             tip=b.data['elements'][-1]
@@ -56,7 +74,8 @@ def assets():
     for kind in ('laser','led','lamp','spot','eye','free','tube'):
         for w in SIZES if kind=='tube' else (12,):
             b=Study(f'cap_{kind}{w}')
-            ports.adapter(b,kind,w)
+            ART.adapter(b,kind,w)
+            check_glass(b)
             b.finish()
             for e in b.data['elements']:
                 x,y,z=e['from']
@@ -77,6 +96,7 @@ def save(b):
     # their own local axes. Preview bounds include the assembled parts.
     for k in ('visual','collision'):
         b.data[k].update({'from':[-90,-5,-90],'to':[90,75,90]})
+    check_glass(b)
     b.write()
 
 
@@ -90,9 +110,21 @@ COLOURS=[
 
 def cable(b,pts,w,v=0):
     rings,turn=links.sections(pts,w)
-    for a,c in zip(rings,rings[1:]):
+    strand=CLEAR and v==3 and w>1
+    if strand:
+        core,_=links.sections(pts,1)
+        for a,c in zip(core,core[1:]):
+            for j in range(4):
+                k=(j+1)%4
+                sprite=preview.assemble.sprite([['FFFFFF58' if j==0 else 'FFFFFF23']],'quad')
+                b.quad([a[j],a[k],c[k],c[j]],sprite)
+    for i,(a,c) in enumerate(zip(rings,rings[1:])):
         for j in range(4):
             k=(j+1)%4
+            if CLEAR:
+                tex=clear.surface(v,j,w,i)
+                b.quad([a[j],a[k],c[k],c[j]],preview.assemble.sprite(tex,'quad'))
+                continue
             tone=COLOURS[v]
             rows=[[tone[j]+'FF']*4 for _ in range(w)]
             if j==0 and w>=2:
@@ -104,12 +136,12 @@ def cable(b,pts,w,v=0):
             # the last of four longitudinal pixels at every jacket width.
             texture=list(zip(*rows))
             b.quad([a[j],a[k],c[k],c[j]],preview.assemble.sprite(texture,'quad'))
-    assert len(b.data['quads'])==4*(len(pts)-1)
+    assert len(b.data['quads'])==(8 if strand else 4)*(len(pts)-1)
     return turn
 
 
 def samples():
-    for v in range(4):
+    for v in range(len(ART.NAMES)):
         b=Study(f'end{v}')
         cable(b,[(0,12,-8),(0,12,-4),(0,12,0)],3,v)
         part(b,f'plug{v}_3',0,12,0,centre=12)
@@ -198,6 +230,8 @@ def demo():
 
 
 if __name__=='__main__':
+    if CLEAR:
+        (WORK/'names.txt').write_text('\n'.join(ART.NAMES))
     assets()
     samples()
     terminal()

@@ -1,10 +1,37 @@
 # Segmented optical fibre
 
+[Eight clear designs](clear.png) · [Four widths and removable collimator](clear-widths.png) · [Clear adapters on devices](clear-devices.png) · [Moving connection](clear-bend.gif)
+
+## Colourless options
+
+The current A–H sheet compares one 3-pixel jacket on the same bend with a close-up of each plug. Each design supports widths of 1, 2, 3 and 4 pixels. The 5 × 5 tip seats 2 pixels into the shared adapter. The fitted examples use A to illustrate the connection. All eight are open for selection.
+
+| Option | Plug | Jacket |
+| --- | --- | --- |
+| A | Plain sleeve | A continuous polished edge |
+| B | Twin collars | A pale ring at each joint |
+| C | Ribbed grip | Frosted faces and a dark seam beside the highlight |
+| D | Square flange | A fine strand visible through the jacket and plug |
+| E | Flat grip | Two parallel highlights |
+| F | Stepped boot | Alternating glints along one edge |
+| G | Side rails | A central stripe and small marks along the edge |
+| H | Top key | A white band every third link |
+
+The cable, plugs, clips and collimator use only translucent greyscale texels. The devices retain their original colours. [clear.py](clear.py) draws the jackets, A–D plugs and adapter materials. [clear_tips.py](clear_tips.py) draws E–H. To regenerate these previews, run the following from the design checkout.
+
+```sh
+sh docs/renders/fibre/render.sh --clear
+```
+
+The existing renderer draws oriented faces in the opaque pass. The clear preview compiles an isolated copy under the build directory that draws the fibre faces in the blended pass. An integrated version would need equivalent support for transparent cable faces. These studies leave the game unchanged.
+
+## Earlier colour studies
+
 [Moving laser-to-lens connection](bend.gif) · [Widths and plug choices](leads.png) · [Fitted adapters](devices.png) · [Separated parts](exploded.png) · [Collimator detail](collimator.png)
 
-This proposal replaces the fixed coil and black/clear adapter pair on the [earlier 6688 sheet](../6688/picks/selected.png). The collar, plug, flexible cable and device are separate models. A appears in the assembled examples for comparison. All four plug options remain open for selection.
+This proposal replaces the fixed coil and black/clear adapter pair on the [earlier 6688 sheet](../6688/picks/selected.png). The collar, plug, flexible cable and device are separate models. A appears in the assembled examples for comparison. The letters on these earlier sheets apply only to the colour studies.
 
-## Cable
+### Original jackets
 
 The square jacket can be 1, 2, 3 or 4 model pixels wide. Each width accepts the four plug treatments shown at 3 pixels. A uses a white body with a cyan collar, B a dark boot, C a translucent sleeve and D an ivory grip. The nickel tip is always 5 × 5 pixels and seats 2 pixels into the socket. A change in jacket width has no implied effect on optical power or core diameter.
 
@@ -26,11 +53,11 @@ Input and output describe the light path relative to the fibre. The mechanical p
 
 The [section diagram](collimator.png) shows the proposed optical principle for a matched, near-parallel beam. A focusing optic couples light into a fibre. In reverse, the collimator takes the spreading output and forms a nearly parallel beam. A clip on a broad lamp or LED collects only part of its light. Different sources can require different internal optics despite sharing a shell. The preview draws the packaging and centre ray. Optical efficiency, lens prescription, real fibre bend limits, torsion, gravity, dynamic collisions and electrical simulation remain outside this study.
 
-## Editable prototype
+## Shared prototype
 
 [links.py](links.py) solves the segment positions for these poses. [ports.py](ports.py) and [tips.py](tips.py) hold the plug and adapter artwork. [studies.py](studies.py) assembles the original devices, generates the cable faces and checks fit. [Fibre.java](Fibre.java) renders the diagrams, isolated alternatives and 48-frame loop.
 
-From the design checkout with JDK 21 and the display distribution available, run the following.
+Both render modes require JDK 21 and the display distribution. To regenerate the earlier colour studies, run the following.
 
 ```sh
 sh docs/renders/fibre/render.sh

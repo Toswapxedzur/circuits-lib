@@ -14,9 +14,11 @@ import javax.imageio.ImageIO;
 public final class Fibre extends Catalog {
     static final Path SRC=Path.of("display/build/fibre"), OUT=Path.of("docs/renders/fibre");
     final java.util.Map<String,java.util.List<float[]>> poses=new java.util.HashMap<>();
+    static boolean clear;
     final PartsStudy rig=new PartsStudy();
 
     public static void main(String[] args) throws IOException {
+        clear=args.length>0 && args[0].equals("--clear");
         CollectionPreview.writeSprites(SRC);
         var config=new Lwjgl3ApplicationConfiguration();
         config.setInitialVisible(false);
@@ -77,10 +79,48 @@ public final class Fibre extends Catalog {
         save(p,"leads");
     }
 
+    void colourless() throws IOException {
+        var names=Files.readAllLines(SRC.resolve("names.txt"));
+        var p=new Sensors.Sheet(1980,1368);
+        p.label("Clear optical fibre",50,70,47,Color.WHITE);
+        var soft=new Color(0xD4D4D4);
+        center(p,"3 px jacket     /     5 × 5 tip",1705,67,28,soft);
+        for(int i=0;i<8;i++){
+            int left=(i%2)*990, top=108+(i/2)*314;
+            if(i%2==0) {
+                p.g.setColor(new Color(0x505050));
+                p.g.drawLine(42,top,1938,top);
+            }
+            p.label(""+(char)('A'+i),left+50,top+55,37,Color.WHITE);
+            p.label(names.get(i),left+105,top+54,31,soft);
+            p.place(shot("lead"+i+"_3",10,0,114,100,12),left+349,top+182,664,246);
+            p.place(shot("end"+i,17,84,57,85,12),left+814,top+166,330,261);
+        }
+        save(p,"clear");
+
+        p=new Sensors.Sheet(1800,1152);
+        p.label("Plain sleeve",46,70,45,Color.WHITE);
+        center(p,"A    /    Jacket widths",1550,65,28,soft);
+        for(int i=0;i<4;i++){
+            int x=450+i%2*900, top=106+i/2*328;
+            if(i%2==0)p.rule(top);
+            p.place(shot("lead0_"+(i+1),12,0,114,100,12),x,top+144,849,273);
+            center(p,(i+1)+" px",x,top+302,30,soft);
+        }
+        p.rule(762);
+        p.label("Removable collimator",46,820,36,Color.WHITE);
+        for(int i=0;i<2;i++){
+            int x=450+i*900;
+            p.place(shot(i==0?"free6":"free0",19,-113,50,63,12),x,964,840,272);
+            center(p,i==0?"Separated":"Seated",x,1120,29,soft);
+        }
+        save(p,"clear-widths");
+    }
+
     void devices(boolean open) throws IOException {
         var p=new Sensors.Sheet(1800,1280);
         p.label(open?"How the adapters fit":"Device adapters",48,72,46,LIGHT);
-        center(p,open?"Separated parts":"Connected",1577,67,29,ACCENT);
+        center(p,open?"Separated parts":"Connected",1577,67,29,clear?Color.LIGHT_GRAY:ACCENT);
         String[] keys={"laser","led","spot","lamp","eye","tube"};
         String[] names={"Laser","LED","Spotlight","Lamp","Photodiode","Lens H"};
         String[] roles={"Input","Input","Input","Input","Output","Output"};
@@ -88,14 +128,14 @@ public final class Fibre extends Catalog {
             int x=j%3*600+300,top=110+j/3*580;
             if(j%3==0)p.rule(top);
             center(p,names[j],x,top+52,34,LIGHT);
-            center(p,roles[j],x,top+94,25,ACCENT);
+            center(p,roles[j],x,top+94,25,clear?Color.LIGHT_GRAY:ACCENT);
             boolean up=j==1||j==3||j==4;
             int scale=open?10:11;
             var img=shot((open?"fit5_":"fit0_")+keys[j],scale,up?28:91,up?52:85,up?100:66,16);
             if(img.getHeight()>476)throw new IllegalStateException(keys[j]+" too tall "+img.getHeight());
             p.place(img,x,top+330,568,476);
         }
-        save(p,open?"exploded":"devices");
+        save(p,clear?"clear-devices":open?"exploded":"devices");
     }
 
     void optics() throws IOException {
@@ -148,7 +188,7 @@ public final class Fibre extends Catalog {
         for(int k=0;k<n;k++){
             var p=new Sensors.Sheet(960,652);
             p.label("Laser to lens",32,53,33,LIGHT);
-            center(p,"20 segments    /    80 px",748,51,23,ACCENT);
+            center(p,"20 segments    /    80 px",748,51,23,clear?Color.LIGHT_GRAY:ACCENT);
             String id="live_"+k;
             try(var s=rig.new Stage(id,7,-150,174,87,new Vector3(0,11,4))) {
                 position(s,id);
@@ -170,7 +210,7 @@ public final class Fibre extends Catalog {
             frames[k]=p.page;
             p.g.dispose();
         }
-        PartsStudy.writeLoop(frames,OUT.resolve("bend.gif").toAbsolutePath().toString(),8);
+        PartsStudy.writeLoop(frames,OUT.resolve(clear?"clear-bend.gif":"bend.gif").toAbsolutePath().toString(),8);
     }
 
     @Override public void create() {
@@ -181,10 +221,13 @@ public final class Fibre extends Catalog {
                 for(int i=0;i<6;i++)row[i]=Float.parseFloat(data[i+1]);
                 poses.computeIfAbsent(data[0],k->new java.util.ArrayList<>()).add(row);
             }
-            leads();
+            if(clear) colourless();
+            else {
+                leads();
+                devices(true);
+                optics();
+            }
             devices(false);
-            devices(true);
-            optics();
             motion();
         } catch(IOException ex) {throw new IllegalStateException(ex);}
         Gdx.app.exit();
