@@ -4,6 +4,8 @@
 
 ## Selected parts and revisions
 
+The [segmented fibre and adapter designs](../fibre/README.md) replace the fixed coil and sleeve pair in the current design study. The earlier comparison sheets below preserve the original 6688 artwork.
+
 The owner chose **vibration switch B from round 3**, the black 11 × 3 × 3 capsule with silver end caps and angled leads. Its label is highlighted on both lineups. The series sheet includes the earlier sensor, instrument, generator and laser choices and both power states of lamp B and LED A. The sheets use different magnifications to keep small accessories readable.
 
 [Updated microphone, fan and tilt switch](picks/changes.png) shows the three parts from above and near board height. The upright microphone sits directly on the board with nine openings in its top grille. The fan pairs housing C with plain white A blades. The tilt switch keeps A’s end contacts and B’s proportions inside an opaque black housing.
