@@ -15,6 +15,23 @@ The [6688 collection](../6688/README.md), [magnetics](../magnetics/README.md), [
 | [Motion](motion.png) | 17 Servo (8), 18 Water pump (8), 19 Winch (8), 20 Conveyor (8) | [Servo and conveyor](motion.gif) · [First](motion-start.png) · [Second](motion-end.png) |
 | [Instruments](instruments.png) | 21 Oscilloscope (8), 22 Signal generator (8), 23 Pulse counter (4), 24 Compass (4) | [Needle deflection](instruments.gif) · [First](instruments-start.png) · [Second](instruments-end.png) |
 
+## Owner selections
+
+[Selected artwork](selected.png) · [Alternate positions](selected.gif) · [Editable selection](picks.py)
+
+| Group | Artwork retained |
+| --- | --- |
+| Controls | 01 C with D’s T-handle and C’s seven-unit contact spacing, 02 D, 03 B, 04 D |
+| Power | 05 B, 08 A. The 9 V battery (06) is deferred. USB input (07) has no selection. |
+| Electronics | 09 H, 10 F, 11 C with a solid centre, 12 B |
+| Sensors | 13 F, 14 C, 15 A, 16 D |
+| Motion | 17 B and F for different servo types or capacities, 18 H, 19 A. The conveyor (20) is deferred. |
+| Instruments | 21 A, 22 B, 23 A, 24 A |
+
+These are art choices. Some may never enter the game. Servo ratings and the assignment of B and F to capacities remain open. The current priority is [lighting and optics](../optics/README.md). The owner plans a complete kinetic system later, including trains and cars, with helicopters and planes if feasible. The movement studies here are examples for that future work. No vehicle or mechanism is required for this lighting pass.
+
+Run `sh docs/renders/expansion/render.sh picks` for the selection alone. It preserves the original drawings and comparison book.
+
 ## Drawing and verification
 
 [studies.py](studies.py) maps each number to a drawing module, board and camera. For example, the servo uses [servo_a.py](servo_a.py) for A–D and [servo_e.py](servo_e.py) for E–H. A smaller set uses one file such as [coin.py](coin.py). Each module defines the names, geometry and surface artwork. The board, studs and sockets reuse the existing library.

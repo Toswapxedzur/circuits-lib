@@ -71,7 +71,7 @@ def build(key, base, letter, artist, v):
         b = preview.Study(key+'_'+letter,base,11)
         b.data['id'] += str(active)
         first = len(b.data['elements'])
-        artist.draw(b, v, bool(active))
+        artist(b, v, bool(active))
         pieces = b.data['elements'][first:]
         for p in pieces:
             for edge in ('from','to'):
@@ -104,6 +104,10 @@ def build(key, base, letter, artist, v):
 def main():
     rows = []
     groups = sys.argv[1:] or GROUPS
+    if groups == ['picks']:
+        import picks
+        preview.write_preview(WORK,picks.render(GROUPS,EYE,PAIRS,build))
+        return
     for j,(group,specs) in enumerate(GROUPS.items()):
         if group not in groups:
             continue
@@ -113,7 +117,7 @@ def main():
                 suffix = ('_a' if n<4 else '_e') if count==8 else ''
                 artist = import_module(key+suffix)
                 assert len(artist.NAMES)==min(count,4)
-                form = build(key,base,letter,artist,n%4)
+                form = build(key,base,letter,artist.draw,n%4)
                 assert form not in seen,(key,letter)
                 seen.add(form)
                 names.append(artist.NAMES[n%4])

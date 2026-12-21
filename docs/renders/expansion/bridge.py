@@ -17,7 +17,7 @@ def marked(width, depth, positive):
     return ['.'*width]+rows+gap if positive else gap+rows+['.'*width]
 
 
-def draw(b, v, active):
+def draw(b, v, active, solid=False):
     if v == 3:
         for x in (-6, -2, 2, 6):
             b.box(x, 4, 0, 1, 4, 1, 'steel')
@@ -28,7 +28,15 @@ def draw(b, v, active):
         return
 
     if v == 2:
-        # The centre is drilled through the entire package for a mounting bolt.
+        if solid:
+            # Same package and terminal printing as C, without a bore or bevel.
+            for x in (-6,6):
+                for z in (-6,6):
+                    b.box(x,4,z,1,2,1,'steel')
+            rows = marked(17,7,True) + ['.'*17]*3 + marked(17,7,False)
+            b.box(0,6,0,17,6,17,'black',up=(rows,INK))
+            return
+        # The original option has a mounting bore.
         for x in (-6, 6):
             for z in (-6, 6):
                 b.box(x, 4, z, 1, 2, 1, 'steel')

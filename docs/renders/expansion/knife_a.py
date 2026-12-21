@@ -17,7 +17,7 @@ def tilt(b, pivot, degrees, *box, **faces):
         face['corners'] = [turn(*p) for p in face['corners']]
 
 
-def draw(b, v, active):
+def draw(b, v, active, grip=None):
     # Both forks straddle the single narrow blade. The hinge is marked
     # by a flush steel pin on the outer faces.
     x, y, catch, end, opening = (
@@ -51,6 +51,6 @@ def draw(b, v, active):
         tilt(b, pivot, angle, end-1.5, y+1, 0, 3, 1, 1, 'gold')
         tilt(b, pivot, angle, end-1.5, y+2, 0, 4, 2, 5, 'red')
     else:
-        length, depth = ((3,3), None, (4,5), (2,7))[v]
+        length, depth = ((3,3), None, (4,5), (2,7))[v if grip is None else grip]
         tilt(b, pivot, angle, end+direction*length/2, y-2, 0,
              length, 4, depth, 'red')

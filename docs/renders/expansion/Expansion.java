@@ -143,10 +143,40 @@ public final class Expansion extends Catalog {
         ImageIO.write(sheet,"png",OUT.resolve("overview.png").toFile());
     }
 
+    void picks(List<String> rows) throws IOException {
+        var frames=new BufferedImage[2];
+        int step=374;
+        for(int state=0;state<2;state++) {
+            var sheet=frames[state]=new BufferedImage(W,128+step*6,BufferedImage.TYPE_INT_RGB);
+            var g=header(sheet,"Expansion    /    Artwork choices","CIRCUITSLIB");
+            for(int i=0;i<rows.size();i++) {
+                String[] a=rows.get(i).split("\t");
+                int x=36+CELL*(i%4)+(i>=20?CELL:0), y=115+step*(i/4);
+                if(i%4==0)rule(g,y);
+                var first=Artwork.capture(loader.model(a[3]+"0"),11,BG,24,Integer.parseInt(a[4]),100,new ComponentEntity(),true);
+                var second=a[5].equals("0")?first:Artwork.capture(loader.model(a[3]+"1"),11,BG,24,Integer.parseInt(a[4]),100,new ComponentEntity(),true);
+                var pair=Pair.of(first,second);
+                if(pair.h()>321)throw new IllegalStateException(a[1]);
+                pair.place(g,x+CELL/2,y+161,state);
+                label(g,a[1],x+22,y+348,25,LIGHT,false);
+                label(g,a[2],x+CELL-65,y+348,25,ACCENT,true);
+            }
+            g.dispose();
+        }
+        ImageIO.write(frames[0],"png",OUT.resolve("selected.png").toFile());
+        PartsStudy.writeLoop(frames,OUT.resolve("selected.gif").toAbsolutePath().toString(),145);
+    }
+
     @Override public void create() {
         try {
             var groups=new LinkedHashMap<String,List<Family>>();
-            for(String line:Files.readAllLines(SRC.resolve("index.tsv"))) {
+            var rows=Files.readAllLines(SRC.resolve("index.tsv"));
+            if(rows.getFirst().startsWith("picks\t")) {
+                picks(rows);
+                Gdx.app.exit();
+                return;
+            }
+            for(String line:rows) {
                 String[] row=line.split("\t");
                 System.out.println("Render "+row[2]);
                 groups.computeIfAbsent(row[0],k->new ArrayList<>()).add(new Family(row));
