@@ -51,7 +51,7 @@ class Part(compose.Model):
         self.data['id'] = key
 
     def panel(self, kind, colour):
-        assert kind in ('panel','radio')
+        assert kind in ('panel','radio','corners')
         elements = self.data['elements']
         template = elements[5:10]
         del elements[3:]
@@ -59,8 +59,10 @@ class Part(compose.Model):
         bottom = [list('0'+'1'*31+'0')]+[list('1'+'2'*31+'1') for _ in range(19)]
         bottom.append(bottom[0][:])
         sites = [(-12,6),(0,6),(12,6)]
-        if kind == 'panel':
+        if kind in ('panel', 'corners'):
             sites += [(-12,-6),(12,-6)]
+        if kind == 'corners':
+            sites.remove((0,6))
         # Contact locations are illustrative. No simulation pinout is implied.
         self.data['connectors'] = []
         for x,z in sites:

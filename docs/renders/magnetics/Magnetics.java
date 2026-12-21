@@ -12,7 +12,8 @@ import javax.imageio.ImageIO;
 
 /** Framing is held constant for each pair of states, even if a plunger changes the silhouette. */
 public final class Magnetics extends Catalog {
-    static final Path SRC=Path.of("display/build/magnetics"), OUT=Path.of("docs/renders/magnetics");
+    static final String SERIES=System.getProperty("preview.series","magnetics");
+    static final Path SRC=Path.of("display/build",SERIES), OUT=Path.of("docs/renders",SERIES);
     static final Color WARM=new Color(0xFFBD7E);
     public static void main(String[] args) throws IOException {
         CollectionPreview.writeSprites(SRC);
@@ -43,11 +44,13 @@ public final class Magnetics extends Catalog {
 
     void proof(String[] row,boolean profile) throws IOException {
         String key=row[0];
-        boolean relay=key.equals("relay"), moving=!key.equals("magnet");
+        boolean relay=key.equals("relay"), moving=!key.equals("magnet") && !key.equals("transformer");
+        boolean power=SERIES.equals("power");
         int cols=profile?4:2, cell=profile?440:776, width=cell*cols+60;
         int scale=profile?10:18;
         int eyeY=profile?(relay?43:32):(relay?89:82);
-        int eyeX=profile?15:28;
+        if(power && profile) eyeY=key.equals("transformer")?40:56;
+        int eyeX=profile?15:(key.equals("transformer")?20:28);
         Frame[][] shots=new Frame[8][2];
         int tall=0;
         for(int i=0;i<8;i++) {
@@ -72,6 +75,7 @@ public final class Magnetics extends Catalog {
             g.fillRect(0,0,width,height);
             label(g,row[1],53,profile?67:81,profile?43:53,LIGHT,false);
             String mode=profile ? (moving?(state==0?"AT REST":"ENERGIZED"):"LOW VIEW") : "CIRCUITSLIB";
+            if(power && profile && moving) mode=row[12+state];
             label(g,mode,width-496,profile?63:77,25,state==0?ACCENT:WARM,true);
             label(g,row[2]+"     /     "+row[3],width-196,profile?63:77,26,SOFT,true);
             for(int i=0;i<8;i++) {
@@ -89,6 +93,7 @@ public final class Magnetics extends Catalog {
             }
             g.dispose();
             String suffix=profile?(state==0?"-side":"-active"):"";
+            if(power && profile && moving) suffix="-"+mode.toLowerCase(java.util.Locale.ROOT);
             ImageIO.write(page,"png",OUT.resolve(key+suffix+".png").toFile());
         }
         if(count==2) PartsStudy.writeLoop(pages,OUT.resolve(key+".gif").toAbsolutePath().toString(),130);

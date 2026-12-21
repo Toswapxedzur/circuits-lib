@@ -66,8 +66,8 @@ def geometry(b):
             [q['corners'] for q in b.data['quads']])
 
 
-def family(key):
-    title,base,size,snaps=FAMILIES[key]
+def family(key, spec, paired, study=Study):
+    title,base,size,snaps=spec
     names=[]
     silhouettes=set()
     for n,letter in enumerate('ABCDEFGH'):
@@ -76,8 +76,8 @@ def family(key):
         v=n%4
         names.append(module.NAMES[v])
         poses=[]
-        for state in (('rest',) if key=='magnet' else ('rest','active')):
-            b=Study(key+'_'+letter,base,11)
+        for state in (('rest','active') if paired else ('rest',)):
+            b=study(key+'_'+letter,base,11)
             b.data['id']=f'{key}_{letter}_{state}'
             first=len(b.data['elements'])
             module.draw(b,v,state=='active')
@@ -104,9 +104,19 @@ def family(key):
     return '\t'.join([key,title,size,snaps,*names])
 
 
+def write_preview(work, lines):
+    (work/'index.tsv').write_text('\n'.join(lines))
+    (work/'sprites.json').write_text(json.dumps({key:rows for rows,key in assemble.SPRITES.items()}))
+    src=Path('display/src/main/java/com/minecart/display/render/engine/InstancedShader.java').read_text()
+    find='texel.rgb * shade(N, v_worldPos, sf)'
+    assert src.count(find)==1
+    (work/'InstancedShader.java').write_text(src.replace(find,
+        'texel.rgb * shade(N, v_worldPos, mix(sf, 1.0, abs(N.y) < 0.5 ? 0.72 : 0.38))'))
+
+
 if __name__=='__main__':
     keys = sys.argv[1:] or [*FAMILIES, 'pivot']
-    lines = [family(key) for key in keys if key != 'pivot']
+    lines = [family(key, FAMILIES[key], key!='magnet') for key in keys if key != 'pivot']
     if 'pivot' in keys:
         import pivot
         lines.append(pivot.generate(Study, OUT))
@@ -115,10 +125,4 @@ if __name__=='__main__':
             b = Study(key+'_'+letter, FAMILIES[key][1], 11)
             import_module(module).draw(b, v, False)
             b.finish()
-    (WORK/'index.tsv').write_text('\n'.join(lines))
-    (WORK/'sprites.json').write_text(json.dumps({key:rows for rows,key in assemble.SPRITES.items()}))
-    src=Path('display/src/main/java/com/minecart/display/render/engine/InstancedShader.java').read_text()
-    find='texel.rgb * shade(N, v_worldPos, sf)'
-    assert src.count(find)==1
-    (WORK/'InstancedShader.java').write_text(src.replace(find,
-        'texel.rgb * shade(N, v_worldPos, mix(sf, 1.0, abs(N.y) < 0.5 ? 0.72 : 0.38))'))
+    write_preview(WORK, lines)
