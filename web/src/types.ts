@@ -38,8 +38,6 @@ export interface Part extends PhysicalPart {
   // World units, 12 per post, +Y up. turn = right handed positive quarter turns around Y.
   // control: 0..1 for adjustable parts and switch; params overrides the default physical params.
   control?: number
-  // Full spotlight cone angle in degrees.
-  beamWidth?: number
   focalLength?: number
   splitRatio?: number
   params?: number[]

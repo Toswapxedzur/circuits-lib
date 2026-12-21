@@ -40,6 +40,14 @@
   accent-color: var(--on);
   cursor: pointer;
 }
+.environment .env-option select {
+  width: 110px;
+  height: 32px;
+  padding-inline: 9px;
+}
+.environment .surface-controls {
+  margin: 6px 6px 0;
+}
 .environment .env-option input[type='color'] {
   width: 36px;
   height: 26px;

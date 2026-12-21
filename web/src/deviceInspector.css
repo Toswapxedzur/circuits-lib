@@ -9,12 +9,6 @@
 .inspector .stand-size {
   grid-template-columns: minmax(0, 1fr) 114px;
 }
-.inspector .physics-choice input[type='color'] {
-  margin: 0;
-  height: 32px;
-  padding: 3px;
-  cursor: pointer;
-}
 .inspector input[type='color']::-webkit-color-swatch {
   border: none;
   border-radius: 8px;

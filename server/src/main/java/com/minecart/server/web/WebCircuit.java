@@ -42,7 +42,7 @@ final class WebCircuit {
     private static final Set<String> FIBRE_TARGETS = Set.of("photodiode", "tube_6", "tube_8", "tube_10",
             "tube_12", "tube_16", "tube_20", "tube_24", "collimator");
     private static final Set<String> PART_KEYS = Set.of("id", "model", "x", "y", "z", "turn",
-            "control", "beamWidth", "focalLength", "splitRatio", "rigid", "locked", "oriented", "pivot", "angle", "ejected", "pins", "params");
+            "control", "focalLength", "splitRatio", "rigid", "locked", "oriented", "pivot", "angle", "ejected", "pins", "params");
     private static final Set<String> BOARD_KEYS = Set.of("title", "cols", "rows", "mode", "parts", "sun",
             "ambient", "gravity", "temperature");
     private static final Set<String> BOARD_FINISHES = Set.of("clear", "red", "orange", "yellow", "lime",
@@ -95,6 +95,11 @@ final class WebCircuit {
             require(mode.equals("3d"));
             switch (key) {
                 case "finish" -> require(BOARD_FINISHES.contains(string(board, key)));
+                case "air" -> require(Set.of("clear", "normal", "haze", "fog").contains(string(board, key)));
+                case "plateFilter" -> require(COLOR.matcher(string(board, key)).matches());
+                case "plateIndex" -> number(board.get(key), 1, 2.5);
+                case "plateReflectivity", "plateRoughness", "plateOpacity", "plateAbsorption" ->
+                        number(board.get(key), 0, 1);
                 case "wind", "flow" -> vector(board, key, 3, 100);
                 case "waterLevel" -> number(board.get(key), -20, 100);
                 case "showFields" -> bool(board, key);
@@ -128,10 +133,6 @@ final class WebCircuit {
             for (String key : new String[]{"x", "y", "z"}) number(part.get(key), -COORD_LIMIT, COORD_LIMIT);
             integer(part, "turn", 0, 3);
             if (part.has("control")) number(part.get("control"), 0, 1);
-            if (part.has("beamWidth")) {
-                require(model.model.equals("spotlight"));
-                number(part.get("beamWidth"), 16, 64);
-            }
             if (part.has("focalLength")) {
                 require(model.model.equals("lens"));
                 number(part.get("focalLength"), 12, 120);
@@ -167,6 +168,18 @@ final class WebCircuit {
         return part.has("loose") && bool(part, "loose");
     }
 
+    private record BeamRange(int min, int max) {}
+
+    private static BeamRange beamWidthRange(String model) {
+        return switch (model) {
+            case "lamp", "lamp_3v", "lamp_6v" -> new BeamRange(1, 360);
+            case "led", "led_green", "signal", "rgb" -> new BeamRange(1, 180);
+            case "laser" -> new BeamRange(0, 10);
+            case "spotlight" -> new BeamRange(16, 64);
+            default -> throw new IllegalArgumentException("Expected a light source");
+        };
+    }
+
     private static void physicalProperty(JsonObject part, String key) {
         JsonElement value = part.get(key);
         switch (key) {
@@ -174,7 +187,12 @@ final class WebCircuit {
             case "pan" -> number(value, -90, 90);
             case "tilt" -> number(value, -60, 60);
             case "color" -> require(COLOR.matcher(string(part, key)).matches());
-            case "reflectivity", "opacity" -> number(value, 0, 1);
+            case "reflectivity", "roughness", "opacity", "absorption" -> number(value, 0, 1);
+            case "beamWidth", "sourceSize" -> {
+                BeamRange range = beamWidthRange(string(part, "model"));
+                if (key.equals("beamWidth")) number(value, range.min, range.max);
+                else number(value, .1, 6);
+            }
             case "power" -> integer(part, key, -3, 3);
             case "fibre" -> {
                 JsonObject fibre = object(part, key);

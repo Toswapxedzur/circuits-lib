@@ -1,7 +1,8 @@
 import { t } from './i18n'
 import { invalidPlacementIndex, terminals } from './board'
 import { fibreRoute, isFibreSource, isFibreTarget, suggestedLinks } from './fibre'
-import { focalLength } from './opticalParts'
+import { filterLight, focalLength } from './opticalParts'
+import { surfaceOf } from './opticalMaterials'
 import { standAngles, standModel, standSpec, standWidths } from './stands'
 import type { Board, Part } from './types'
 import { label, replace } from './ui'
@@ -29,27 +30,30 @@ export function resizedStand(board: Board, p: Part, width: number) {
 const percent = (v: number) => +(v * 100).toFixed(1) + '%'
 const sizeNames = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL']
 
+// The saved focal length describes the curvature at n = 1.5.
+export function focusText(p: Part) {
+  const { refractiveIndex } = surfaceOf(p)
+  if (refractiveIndex === 1) return t('No focus', '不聚焦')
+  const focus = (0.5 * focalLength(p)) / (refractiveIndex - 1)
+  const units = p.model === 'lens' ? t('units', '单位') : 'px'
+  return `${t('Focal length', '焦距')} · ${+focus.toFixed(2)} ${units}`
+}
+
 export function StandControls({ scene, p, edit, notice }: Props) {
   const spec = standSpec(p.model)
   if (!spec) return null
   const { pan, tilt } = standAngles(p, scene)
-  const { reflectivity = 0, opacity = 0, power = 2 } = p
+  const power = p.power ?? 2
   const insert = spec.tube ? t('lens tube', '透镜筒') : t('glass', '玻璃板')
-  function slider(
-    key: 'pan' | 'tilt' | 'power' | 'reflectivity' | 'opacity',
-    title: string,
-    value: number,
-    max: number,
-  ) {
-    const fraction = max === 1
+  function slider(key: 'pan' | 'tilt' | 'power', title: string, value: number, max: number) {
     return (
       <label>
-        {title} · {fraction ? percent(value) : key === 'power' ? (value > 0 ? '+' : '') + value : value + '°'}
+        {title} · {key === 'power' ? (value > 0 ? '+' : '') + value : value + '°'}
         <input
           type="range"
-          min={fraction ? 0 : -max}
+          min={-max}
           max={max}
-          step={fraction ? 0.01 : 1}
+          step={1}
           value={value}
           onChange={(e) => edit({ ...p, [key]: e.target.valueAsNumber }, key + '-' + p.id)}
         />
@@ -100,29 +104,13 @@ export function StandControls({ scene, p, edit, notice }: Props) {
         (spec.tube ? (
           <>
             {slider('power', t('Lens power', '透镜强度'), power, 3)}
-            <p>
-              {power
-                ? `${t('Focal length', '焦距')} · ${focalLength(p)} px`
-                : t('Flat glass · no focus', '平面玻璃 · 不聚焦')}
-            </p>
+            <p>{power ? focusText(p) : t('Flat glass · no focus', '平面玻璃 · 不聚焦')}</p>
           </>
         ) : (
-          <>
-            <label className="physics-choice">
-              {t('Glass tint', '玻璃颜色')}
-              <input
-                type="color"
-                value={p.color ?? '#ffffff'}
-                onChange={(e) => edit({ ...p, color: e.target.value }, 'color-' + p.id)}
-              />
-            </label>
-            {slider('reflectivity', t('Reflectivity', '反射率'), reflectivity, 1)}
-            {slider('opacity', t('Opacity', '不透明度'), opacity, 1)}
-            <p>
-              {t('Transmission before tint ·', '着色前透射率 ·')}{' '}
-              {percent((1 - reflectivity) * (1 - opacity))}
-            </p>
-          </>
+          <p>
+            {t('Transmission before tint ·', '着色前透射率 ·')}{' '}
+            {percent(filterLight({ ...surfaceOf(p), color: undefined }, [1, 1, 1]).transmit)}
+          </p>
         ))}
       <button className="device-action" onClick={() => edit({ ...p, empty: !p.empty })}>
         {p.empty ? t('Insert ', '装入') : t('Remove ', '取下')}

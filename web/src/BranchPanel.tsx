@@ -33,6 +33,13 @@ const propertyNames: Record<string, string> = {
   cols: '列数',
   rows: '行数',
   sun: '阳光方向',
+  air: '空气',
+  plateReflectivity: '底板反射率',
+  plateRoughness: '底板粗糙度',
+  plateOpacity: '底板不透明度',
+  plateAbsorption: '底板吸收率',
+  plateIndex: '底板折射率',
+  plateFilter: '底板表面色调',
   ambient: '环境光',
   gravity: '重力',
   temperature: '温度',
@@ -43,6 +50,7 @@ const propertyNames: Record<string, string> = {
   turn: '旋转档位',
   control: '控制值',
   beamWidth: '光束宽度',
+  sourceSize: '光源半径',
   focalLength: '焦距',
   splitRatio: '分光比',
   params: '参数',
@@ -84,9 +92,28 @@ const propertyNames: Record<string, string> = {
   color: '颜色',
   opacity: '不透明度',
   reflectivity: '反射率',
+  roughness: '粗糙度',
+  absorption: '吸收率',
   fibre: '光纤',
 }
+const opticalNames: Record<string, string> = {
+  plateReflectivity: 'Board reflectivity',
+  plateRoughness: 'Board roughness',
+  plateOpacity: 'Board opacity',
+  plateAbsorption: 'Board absorption',
+  plateIndex: 'Board refractive index',
+  plateFilter: 'Board surface tint',
+  sourceSize: 'Source radius',
+  beamWidth: 'Beam width',
+  refractiveIndex: 'Refractive index',
+  roughness: 'Roughness',
+  absorption: 'Absorption',
+}
 const settingNames: Record<string, string> = {
+  clear: '清澈',
+  normal: '正常',
+  haze: '薄霾',
+  fog: '浓雾',
   plastic: '塑料',
   steel: '钢',
   rubber: '橡胶',
@@ -103,6 +130,10 @@ const settingNames: Record<string, string> = {
 }
 function describe(key: string, value: Value) {
   if (key === 'finish') return finishName(isBoardFinish(value) ? value : 'clear')
+  if (key === 'air') {
+    const air = typeof value === 'string' ? value : 'normal'
+    return t(air[0].toUpperCase() + air.slice(1), settingNames[air])
+  }
   if (value === undefined) return t('Default', '默认值')
   if (Array.isArray(value)) return value.join(', ')
   if (typeof value === 'boolean') return t(String(value), value ? '是' : '否')
@@ -111,7 +142,7 @@ function describe(key: string, value: Value) {
   const info = Object.entries(properties)
     .filter(([, v]) => v !== undefined)
     .map(([key, v]) => {
-      const name = t(key, propertyNames[key] ?? key)
+      const name = t(opticalNames[key] ?? key, propertyNames[key] ?? key)
       if (typeof v === 'object' && !Array.isArray(v))
         return name + ' ' + v.target + ' · ' + v.width + ' px · ' + v.links + t(' links', ' 节')
       if (typeof v === 'boolean') return name + ' ' + t(String(v), v ? '是' : '否')
@@ -126,7 +157,8 @@ function title(change: Change) {
   const { key, before, after } = change
   if (key === 'layout') return t('Incompatible layouts', '布局不兼容')
   if (key === 'finish') return t('Board color', '底板颜色')
-  if (!key.startsWith('part/')) return t(key[0].toUpperCase() + key.slice(1), propertyNames[key] ?? key)
+  if (!key.startsWith('part/'))
+    return t(opticalNames[key] ?? key[0].toUpperCase() + key.slice(1), propertyNames[key] ?? key)
   const verb =
     before === undefined
       ? t('Added', '新增')

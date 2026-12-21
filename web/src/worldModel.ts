@@ -1,6 +1,6 @@
 import { Matrix4, Quaternion, Vector3 } from 'three'
 import { isFibreSource, isFibreTarget } from './fibre'
-import { limits } from './dynamics'
+import { airOptions, beamWidthRange, limits } from './dynamics'
 import { initialBody, massProp } from './geometry/colliders'
 import type { Board, BodyState, Part, PhysicalState } from './types'
 
@@ -91,6 +91,7 @@ export function reconcile(board: Board, runtime?: PhysicalState, previous?: Boar
 const record = (value: unknown) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const bounded = (value: unknown, [lo, hi]: readonly number[]) =>
   typeof value === 'number' && Number.isFinite(value) && value >= lo && value <= hi
+const hexColor = (value: unknown) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
 const vector = (value: unknown, range: readonly number[], n = 3) =>
   Array.isArray(value) && value.length === n && value.every((v) => bounded(v, range))
 function check(valid: unknown, field: string): asserts valid {
@@ -107,6 +108,16 @@ const choices = {
 export function validateDynamics(board: Board) {
   check(board.runtime === undefined, 'state on design')
   const snap = board.mode === '3d'
+  if (board.air !== undefined) check(snap && airOptions.includes(board.air), 'air')
+  if (board.plateFilter !== undefined) check(snap && hexColor(board.plateFilter), 'plate filter')
+  for (const k of [
+    'plateReflectivity',
+    'plateRoughness',
+    'plateOpacity',
+    'plateAbsorption',
+    'plateIndex',
+  ] as const)
+    if (board[k] !== undefined) check(snap && bounded(board[k], limits[k]), k)
   for (const k of ['wind', 'flow'] as const)
     if (board[k] !== undefined) check(snap && vector(board[k], limits[k]), k)
   if (board.waterLevel !== undefined)
@@ -121,6 +132,8 @@ export function validateDynamics(board: Board) {
       'tilt',
       'opacity',
       'reflectivity',
+      'roughness',
+      'absorption',
       'power',
       'tripCurrent',
       'mass',
@@ -143,8 +156,13 @@ export function validateDynamics(board: Board) {
     for (const k of ['loose', 'motor', 'empty', 'reset'] as const)
       if (p[k] !== undefined) check(snap && typeof p[k] === 'boolean', k)
     if (p.power !== undefined) check(Number.isInteger(p.power), 'lens power')
-    if (p.color !== undefined)
-      check(snap && typeof p.color === 'string' && /^#[0-9a-f]{6}$/i.test(p.color), 'color')
+    if (p.color !== undefined) check(snap && hexColor(p.color), 'color')
+    if (p.beamWidth !== undefined || p.sourceSize !== undefined) {
+      const range = beamWidthRange(p.model)
+      check(snap && range, 'emitter')
+      if (p.beamWidth !== undefined) check(bounded(p.beamWidth, range), 'beam width')
+      if (p.sourceSize !== undefined) check(bounded(p.sourceSize, limits.sourceSize), 'source radius')
+    }
     if (p.fibre !== undefined) {
       check(snap && record(p.fibre) && Object.keys(p.fibre).length === 3 && isFibreSource(p.model), 'fibre')
       const { target, width, links } = p.fibre

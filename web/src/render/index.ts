@@ -1,4 +1,5 @@
-import { plateColors } from './baseboard'
+import { airOf } from '../illumination'
+import { updatePlate } from './baseboard'
 import { Finish } from './finish'
 import { Occlusion } from './occlusion'
 import { Volume } from './volume'
@@ -91,6 +92,7 @@ export async function createRenderer(
     atlas: { value: atlas },
     octant,
     sun: { value: sun },
+    extinction: { value: 0 },
     ambientLight: { value: 1 },
     shadows: { value: true },
     shadowDepth: { value: null as T.DepthTexture | null },
@@ -109,7 +111,12 @@ export async function createRenderer(
     return new T.ShaderMaterial({
       vertexShader: vertex,
       fragmentShader: fragment,
-      uniforms: { ...uniforms, opacity: { value: opacity }, tint: { value: new T.Color(1, 1, 1) } },
+      uniforms: {
+        ...uniforms,
+        optical: { value: new T.Vector4(0, 0, 0, 0) },
+        opacity: { value: opacity },
+        tint: { value: new T.Color(1, 1, 1) },
+      },
       transparent,
       depthWrite: !transparent,
     })
@@ -120,13 +127,11 @@ export async function createRenderer(
     plate = material(true)
   plate.defines = { BASEBOARD: 1 }
   const sheetSize = new T.Vector2()
-  const colors = plateColors('clear')
-  let tint = ''
   Object.assign(plate.uniforms, {
     sheetSize: { value: sheetSize },
     clouds: { value: clouds },
-    rim: { value: colors.rim },
-    face: { value: colors.face },
+    rim: { value: [] },
+    face: { value: [] },
   })
   plate.depthWrite = true
   const volume = new Volume(finish.depth, occlusion.texture)
@@ -168,17 +173,9 @@ export async function createRenderer(
       }
       gl.info.reset()
       sheetSize.set(board.cols * 12, board.rows * 12)
-      const finishId = board.finish ?? 'clear'
-      if (!lastBoard || finishId !== (lastBoard.finish ?? 'clear')) {
-        const palette = plateColors(finishId)
-        plate.uniforms.rim.value = palette.rim
-        plate.uniforms.face.value = palette.face
-      }
-      const nextTint = finishId === 'clear' ? graphics.plate : '#ffffff'
-      if (nextTint !== tint) {
-        tint = nextTint
-        plate.uniforms.tint.value.setStyle(tint, T.LinearSRGBColorSpace)
-      }
+      updatePlate(plate, board, graphics.plate)
+      const air = airOf(board)
+      uniforms.extinction.value = air.extinction
       const edited =
         board.parts !== lastBoard?.parts ||
         board.cols !== lastBoard.cols ||
@@ -223,8 +220,13 @@ export async function createRenderer(
         stats.shadowPasses++
       }
       occlusion.draw(gl, instances.scene, lights.casters, edited, moving)
-      finish.draw(instances.scene, camera)
-      if (graphics.volumes) volume.draw(gl, camera, lights.spots)
+      finish.draw(
+        instances.scene,
+        camera,
+        graphics.volumes && lights.volumes.length
+          ? () => volume.draw(gl, camera, lights.volumes, air, graphics.quality)
+          : undefined,
+      )
       previews.ghost(camera, ghost, valid, dt)
       stats.drawCalls = gl.info.render.calls
       stats.triangles = gl.info.render.triangles

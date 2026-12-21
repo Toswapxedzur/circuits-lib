@@ -5,7 +5,8 @@ import type { Session } from './sim/session'
 import type { viewport } from './viewport'
 import { Button, Panel } from './ui'
 import { VectorInput } from './PhysicsInputs'
-import { limits } from './dynamics'
+import { airOptions, limits } from './dynamics'
+import { resetPlate, SurfaceControls } from './SurfaceControls'
 import {
   camerasKey,
   defaults,
@@ -64,6 +65,12 @@ function Conditions({ session, notice }: { session: Session; notice: Notice }) {
   const { board, connection } = session.get()
   const { azimuth, altitude } = sunAngles(board.sun)
   const snap = board.mode === '3d'
+  const airNames = {
+    clear: t('Clear', '清澈'),
+    normal: t('Normal', '正常'),
+    haze: t('Haze', '薄霾'),
+    fog: t('Fog', '浓雾'),
+  }
   const change = (patch: Partial<typeof board>, key: string) =>
     session.change({ ...session.get().board, ...patch }, 'environment-' + key)
   return (
@@ -92,6 +99,22 @@ function Conditions({ session, notice }: { session: Session; notice: Notice }) {
             unit="°"
             change={(v) => change({ sun: sunDirection(azimuth, v) }, 'altitude')}
           />
+          <label className="env-option">
+            {t('Air', '空气')}
+            <select
+              value={board.air ?? 'normal'}
+              onChange={(e) =>
+                change({ air: airOptions.find((v) => v !== 'normal' && v === e.target.value) }, 'air')
+              }
+            >
+              {airOptions.map((v) => (
+                <option key={v} value={v}>
+                  {airNames[v]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <SurfaceControls board={board} change={change} notice={notice} />
           <Slider
             label={t('Gravity', '重力')}
             max={4}
@@ -195,6 +218,8 @@ function Conditions({ session, notice }: { session: Session; notice: Notice }) {
             snap
               ? {
                   ...board,
+                  ...resetPlate,
+                  air: undefined,
                   ambient: undefined,
                   gravity: undefined,
                   temperature: undefined,
@@ -257,7 +282,7 @@ function Display({ controls, notice }: { controls: Controls; notice: Notice }) {
         [
           ['contact', t('Contact shading', '接触阴影')],
           ['reflections', t('Reflections', '反射')],
-          ['volumes', t('Spotlight volumes', '聚光灯体积光')],
+          ['volumes', t('Volumetric lighting', '体积光')],
         ] as const
       ).map(([key, label]) => (
         <label className="env-option" key={key}>

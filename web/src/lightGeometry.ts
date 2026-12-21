@@ -4,6 +4,7 @@ import { animate, bind, type Binding } from './render/models'
 import { cellPose, poseOf, spinOf } from './worldModel'
 import { modelOf, angleOf } from './partState'
 import { bindStand, standBinding } from './stands'
+import { plateSurface, solidSurface } from './opticalMaterials'
 import geometry from './geometry/optical.json'
 
 const vec = () => new T.Vector3()
@@ -30,10 +31,12 @@ export type Aperture = {
   part: Part
   center: T.Vector3
   normal: T.Vector3
+  halfDepth: number
   right: T.Vector3
   up: T.Vector3
 }
 type Body = {
+  cell: boolean
   part: Part
   bounds: T.Box3
   pose: T.Matrix4
@@ -42,12 +45,15 @@ type Body = {
   aperture?: Aperture
 }
 export type Hit = {
+  cell?: boolean
   part?: Part
   distance: number
   point: T.Vector3
   surface: boolean
   aperture?: Aperture
   normal?: T.Vector3
+  thin?: boolean
+  exiting?: boolean
 }
 const size = 48
 const cell = (n: number) => Math.floor(n / size)
@@ -132,13 +138,16 @@ function boxNormal(box: T.Box3, point: T.Vector3, direction: T.Vector3) {
 // quads used by every component ray, virtual light and solar sample.
 export class LightGeometry {
   private bodies = new Grid<Body>()
-  private glass = new Map<Part, Body[]>()
+  private volumes = new Map<Part, Body[]>()
+  readonly plate: ReturnType<typeof plateSurface>
   private slab: T.Box3
   readonly apertures = new Grid<Aperture>()
   readonly bounds: T.Box3
   constructor(board: Board) {
+    this.plate = plateSurface(board)
     this.slab = new T.Box3(vec().set(-6, -2, -6), vec().set(board.cols * 12 - 6, 0, board.rows * 12 - 6))
     this.bounds = this.slab.clone()
+    this.bounds.max.y = 1
     for (const part of board.parts) {
       const cell = cellPose(board, part)
       const name = modelOf(board, part)
@@ -163,7 +172,14 @@ export class LightGeometry {
     if (shape.bounds.isEmpty()) return
     const bounds = shape.bounds.clone().applyMatrix4(pose)
     this.bounds.union(bounds)
-    const body: Body = { part, bounds, pose, inverse: pose.clone().invert(), shape }
+    const body: Body = {
+      cell: id === 'battery_cell' && !!part.ejected,
+      part,
+      bounds,
+      pose,
+      inverse: pose.clone().invert(),
+      shape,
+    }
     if (shape.panes.length) {
       const glass = new T.Box3()
       for (const pane of shape.panes) glass.union(pane)
@@ -172,6 +188,15 @@ export class LightGeometry {
       body.aperture = {
         part,
         center,
+        // The generated optical planes are flat. The rendered windows
+        // still occupy a thickness when setting the shadow near plane.
+        halfDepth: id.startsWith('tube_insert_')
+          ? shape.bounds.max.z
+          : id === '$lens'
+            ? 2.5
+            : id === 'collimator'
+              ? 3
+              : 0.5,
         normal: vec().setFromMatrixColumn(pose, 2).normalize(),
         right: vec()
           .setFromMatrixColumn(pose, 0)
@@ -183,16 +208,22 @@ export class LightGeometry {
       this.apertures.insert(body.aperture, center)
     }
     this.bodies.insert(body, bounds.min, bounds.max)
-    if (part.material === 'glass') {
-      if (!this.glass.has(part)) this.glass.set(part, [])
-      this.glass.get(part)!.push(body)
+    if (!body.cell && solidSurface(part).opacity < 1) {
+      if (!this.volumes.has(part)) this.volumes.set(part, [])
+      this.volumes.get(part)!.push(body)
     }
   }
-  // Test membership in the union, so shared faces between two blocks
-  // of the same glass do not create spurious air/glass interfaces.
-  inside(part: Part, point: T.Vector3) {
+  // The plate and all its studs form a single volume. The slab bounds
+  // also limit the nearest-grid-point test to posts on this board.
+  inside(part: Part | undefined, point: T.Vector3) {
+    if (!part) {
+      if (point.y <= 0) return this.slab.containsPoint(point)
+      const onPost = (v: number, end: number) =>
+        v >= -1.5 && v <= end - 4.5 && Math.abs(v - 12 * Math.round(v / 12)) <= 1.5
+      return point.y <= 1 && onPost(point.x, this.slab.max.x) && onPost(point.z, this.slab.max.z)
+    }
     return (
-      this.glass.get(part)?.some((body) => {
+      this.volumes.get(part)?.some((body) => {
         const local = point.clone().applyMatrix4(body.inverse)
         return body.shape.boxes.some((box) => box.containsPoint(local))
       }) ?? false
@@ -200,6 +231,35 @@ export class LightGeometry {
   }
 
   trace(origin: T.Vector3, direction: T.Vector3, range: number, source?: Part, target?: Part): Hit {
+    // Cross the internal seams of adjacent or overlapping boxes without
+    // charging another optical interface or consuming a transport bounce.
+    let offset = 0
+    let start = origin
+    for (;;) {
+      const hit = this.nearest(start, direction, range - offset, source, target)
+      hit.distance += offset
+      if (
+        !hit.surface ||
+        hit.aperture ||
+        hit.cell ||
+        hit.thin ||
+        (hit.part ? !this.volumes.has(hit.part) : this.plate.opacity === 1)
+      )
+        return hit
+      const before = this.inside(hit.part, hit.point.clone().addScaledVector(direction, -0.001))
+      const after = this.inside(hit.part, hit.point.clone().addScaledVector(direction, 0.001))
+      if (before !== after) {
+        hit.exiting = before
+        return hit
+      }
+      offset = hit.distance + 0.001
+      if (offset >= range)
+        return { distance: range, point: origin.clone().addScaledVector(direction, range), surface: false }
+      start = origin.clone().addScaledVector(direction, offset)
+    }
+  }
+
+  private nearest(origin: T.Vector3, direction: T.Vector3, range: number, source?: Part, target?: Part): Hit {
     const ray = new T.Ray(origin, direction)
     const point = ray.at(range, vec())
     const result: Hit = { distance: range, point, surface: false }
@@ -213,7 +273,9 @@ export class LightGeometry {
       if (distance < result.distance && distance > 0.001) {
         result.surface = true
         result.part = body?.part
+        result.cell = body?.cell
         result.aperture = aperture
+        result.thin = !!quad
         result.distance = distance
         ray.at(distance, point)
         const normal = quad

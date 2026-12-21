@@ -4,6 +4,8 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { drivers, PhysicsInspector } from '../src/PhysicsInspector'
 import { VectorInput } from '../src/PhysicsInputs'
+import { SurfaceControls, resetPlate } from '../src/SurfaceControls'
+import { chooseLanguage } from '../src/i18n'
 import { reconcile } from '../src/worldModel'
 import type { Board, Part } from '../src/types'
 
@@ -65,6 +67,63 @@ test('light and material controls follow each part’s optical role', () => {
   for (const model of ['photo', 'solar_panel', 'photodiode']) {
     assert.match(optic(model), /Color filter/)
     assert.doesNotMatch(optic(model), /Light tint|Brightness/)
+  }
+})
+
+test('emitter ranges, editable radius and tint follow the source type', () => {
+  for (const [models, min, max] of [
+    [['lamp', 'lamp_3v', 'lamp_6v'], 1, 360],
+    [['led', 'led_green', 'rgb', 'signal'], 1, 180],
+    [['laser'], 0, 10],
+    [['spotlight'], 16, 64],
+  ] as const) {
+    for (const model of models) {
+      const html = inspect({ ...drive, model, sourceSize: 1.7, beamWidth: min })
+      assert.match(
+        html,
+        new RegExp(`aria-label="Beam width"[^>]*min="${min}" max="${max}"[^>]*value="${min}"`),
+      )
+      assert.match(html, /aria-label="Source radius"[^>]*min="0.1" max="6"[^>]*value="1.7"/)
+      assert.match(html, /Reset light source/)
+      assert.equal(html.includes('Light tint'), model !== 'signal')
+    }
+  }
+  assert.doesNotMatch(inspect(drive), /Beam width|Source radius|Reset light source/)
+})
+
+test('part and board surfaces use their own defaults and only reset explicit overrides', () => {
+  const glass = inspect({ ...drive, material: 'glass' })
+  assert.match(glass, /aria-label="Opacity"[^>]*value="0"/)
+  assert.equal(glass.match(/aria-label="Refractive index"/g)?.length, 1)
+  assert.doesNotMatch(glass, /Reset surface/)
+  assert.doesNotMatch(inspect({ ...drive, model: 'splitter' }), /Reflectivity/)
+  assert.match(inspect({ ...drive, roughness: 0 }), /Reset surface/)
+  const board: Board = {
+    mode: '3d',
+    cols: 16,
+    rows: 16,
+    title: 'Optics',
+    parts: [drive],
+    air: 'fog',
+    plateFilter: '#001122',
+    plateAbsorption: 0.2,
+    plateIndex: 1.8,
+  }
+  const surface = (board: Board) =>
+    renderToStaticMarkup(createElement(SurfaceControls, { board, change: () => {}, notice: () => {} }))
+  assert.match(
+    surface(board),
+    /Board surface.*#001122.*Absorption.*20%.*Refractive index.*1.8.*Reset surface/,
+  )
+  const reset = { ...board, ...resetPlate }
+  assert.equal(reset.air, 'fog')
+  assert.doesNotMatch(surface(reset), /Reset surface|#001122/)
+  try {
+    chooseLanguage('zh-CN')
+    assert.match(surface(board), /底板表面.*表面色调.*反射率.*粗糙度.*不透明度.*吸收率.*折射率.*重置表面属性/)
+    assert.match(inspect({ ...drive, model: 'lamp' }), /光源颜色.*亮度.*光束宽度.*光源半径/)
+  } finally {
+    chooseLanguage('auto')
   }
 })
 

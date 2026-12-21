@@ -1,5 +1,8 @@
 import * as T from 'three'
 import { palettes, type BoardFinish } from '../baseboard'
+import { plateSurface } from '../opticalMaterials'
+import type { Board } from '../types'
+import { opticalChanged, opticalVector } from './surfaceAppearance'
 
 function rgba(color: string) {
   const [r, g, b, a = 255] = color.match(/../g)!.map((s) => parseInt(s, 16))
@@ -11,6 +14,50 @@ export function plateColors(finish: BoardFinish) {
   // The clear sheet uses the separate 30% face ramp from clouded A.
   const face = finish === 'clear' ? [rgba('F4FBFF4D'), rgba('5574904D')] : [rim[5], rim[1]]
   return { rim, face }
+}
+
+export function updatePlate(plate: T.ShaderMaterial, board: Board, displayTint: string) {
+  const finish = board.finish ?? 'clear'
+  const key = [
+    finish,
+    displayTint,
+    board.plateFilter,
+    board.plateOpacity,
+    board.plateReflectivity,
+    board.plateIndex,
+    board.plateRoughness,
+    board.plateAbsorption,
+  ].join(':')
+  if (plate.userData.palette === key) return
+  plate.userData.palette = key
+  const { rim, face } = plateColors(finish)
+  const s = plateSurface(board)
+  // Preserve the moulding's stronger edge highlights as the sheet clouds
+  // over, and fade the whole ramp together below the original coverage.
+  const original = face[0].w
+  const coverage = s.opacity + (1 - s.opacity) * s.absorption
+  for (const v of rim) {
+    v.w =
+      coverage <= original
+        ? v.w * (coverage / original)
+        : T.MathUtils.lerp(v.w, 1, (coverage - original) / (1 - original))
+  }
+  for (const v of face) v.w = coverage
+  const u = plate.uniforms
+  u.rim.value = rim
+  u.face.value = face
+  // A coloured plate already carries its pigment in the seven-step palette.
+  u.tint.value.setStyle(board.plateFilter ?? '#ffffff', T.LinearSRGBColorSpace)
+  if (finish === 'clear') u.tint.value.multiply(new T.Color().setStyle(displayTint, T.LinearSRGBColorSpace))
+  const initial = plateSurface({
+    ...board,
+    plateReflectivity: undefined,
+    plateRoughness: undefined,
+    plateIndex: undefined,
+    plateAbsorption: undefined,
+  })
+  u.optical.value.copy(opticalVector(opticalChanged(s, initial) ? s : undefined))
+  plate.depthWrite = coverage > 0
 }
 
 // The slab is stretched only in X/Z. Sample the baked sheet in model pixels

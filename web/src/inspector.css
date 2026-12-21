@@ -55,19 +55,6 @@
   margin-block: 0;
 }
 
-.inspector .physics-group {
-  margin-inline: 3px;
-  font-variant-numeric: tabular-nums;
-}
-.inspector .physics-group summary {
-  padding: 6px 0;
-  cursor: pointer;
-  color: var(--muted);
-}
-.inspector .physics-group summary:hover,
-.inspector .physics-group[open] summary {
-  color: inherit;
-}
 .inspector .physics-group > label,
 .inspector .physics-choice,
 .inspector .trip-current,

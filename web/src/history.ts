@@ -166,6 +166,13 @@ const settings = [
   'cols',
   'rows',
   'finish',
+  'plateReflectivity',
+  'plateRoughness',
+  'plateOpacity',
+  'plateAbsorption',
+  'plateIndex',
+  'plateFilter',
+  'air',
   'sun',
   'ambient',
   'gravity',
@@ -184,6 +191,7 @@ const partKeys: (keyof Part)[] = [
   'turn',
   'control',
   'beamWidth',
+  'sourceSize',
   'focalLength',
   'splitRatio',
   'params',
@@ -225,6 +233,8 @@ const partKeys: (keyof Part)[] = [
   'color',
   'opacity',
   'reflectivity',
+  'roughness',
+  'absorption',
   'fibre',
 ]
 
@@ -236,6 +246,7 @@ const comparisonKeys = [...partKeys, 'target', 'width', 'links']
 function equal(key: string, a: Value, b: Value) {
   // Resizing a legacy board can make its translucent default explicit.
   if (key === 'finish') return (a ?? 'clear') === (b ?? 'clear')
+  if (key === 'air') return (a ?? 'normal') === (b ?? 'normal')
   return a === b || JSON.stringify(a, comparisonKeys) === JSON.stringify(b, comparisonKeys)
 }
 
@@ -326,6 +337,13 @@ export function previewMerge(p: Project, name: string, choices: Choices = {}): M
     cols: setting('cols'),
     rows: setting('rows'),
     finish: setting('finish'),
+    plateReflectivity: setting('plateReflectivity'),
+    plateRoughness: setting('plateRoughness'),
+    plateOpacity: setting('plateOpacity'),
+    plateAbsorption: setting('plateAbsorption'),
+    plateIndex: setting('plateIndex'),
+    plateFilter: setting('plateFilter'),
+    air: setting('air'),
     sun: setting('sun'),
     parts: [],
     ambient: setting('ambient'),

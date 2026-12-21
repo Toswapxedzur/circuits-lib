@@ -28,7 +28,9 @@ export interface PhysicalPart {
   reset?: boolean
   color?: string
   reflectivity?: number
+  roughness?: number
   opacity?: number
+  absorption?: number
   power?: number
   fibre?: { target: string; width: 1 | 2 | 3 | 4; links: number }
   loose?: boolean
@@ -53,21 +55,58 @@ export interface PhysicalPart {
   filter?: 'red' | 'green' | 'blue'
   tint?: 'red' | 'green' | 'blue' | 'white'
   brightness?: number
+  beamWidth?: number // Full emission angle in degrees.
+  sourceSize?: number // Emitting radius in board units.
   refractiveIndex?: number
 }
+export const airOptions = ['clear', 'normal', 'haze', 'fog'] as const
 export interface PhysicalBoard {
   runtime?: PhysicalState
+  air?: (typeof airOptions)[number] // Omitted on legacy boards, equivalent to normal.
+  plateReflectivity?: number
+  plateRoughness?: number
+  plateOpacity?: number
+  plateAbsorption?: number
+  plateIndex?: number
+  plateFilter?: string
   wind?: V3
   waterLevel?: number
   flow?: V3
   showFields?: boolean
 }
 
+// Only emitters with a defined beam angle also accept a source radius.
+export function beamWidthRange(model: string): readonly [number, number] | undefined {
+  switch (model) {
+    case 'lamp':
+    case 'lamp_3v':
+    case 'lamp_6v':
+      return [1, 360]
+    case 'led':
+    case 'led_green':
+    case 'signal':
+    case 'rgb':
+      return [1, 180]
+    case 'laser':
+      return [0, 10]
+    case 'spotlight':
+      return [16, 64]
+  }
+}
+
 export const limits = {
   pan: [-90, 90],
   tilt: [-60, 60],
   reflectivity: [0, 1],
+  roughness: [0, 1],
   opacity: [0, 1],
+  absorption: [0, 1],
+  sourceSize: [0.1, 6],
+  plateReflectivity: [0, 1],
+  plateRoughness: [0, 1],
+  plateOpacity: [0, 1],
+  plateAbsorption: [0, 1],
+  plateIndex: [1, 2.5],
   power: [-3, 3],
   tripCurrent: [0.000001, 1000],
   mass: [0.05, 50],

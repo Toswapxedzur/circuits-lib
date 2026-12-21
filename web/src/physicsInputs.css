@@ -23,3 +23,53 @@
 .physics-vector input::-webkit-outer-spin-button {
   appearance: none;
 }
+.surface-controls,
+.inspector .physics-group {
+  margin-inline: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.surface-controls summary,
+.inspector .physics-group summary {
+  padding: 6px 0;
+  cursor: pointer;
+  color: var(--muted);
+}
+.surface-controls summary:hover,
+.surface-controls[open] summary,
+.inspector .physics-group summary:hover,
+.inspector .physics-group[open] summary {
+  color: inherit;
+}
+.panel .surface-controls label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 94px;
+  align-items: center;
+  gap: 5px;
+  margin: 6px 0;
+}
+.surface-controls label input:not([type='range']) {
+  margin: 0;
+  height: 32px;
+  padding-inline: 9px;
+}
+.surface-controls label input[type='color'] {
+  padding: 3px;
+  cursor: pointer;
+}
+.panel .surface-controls .surface-slider {
+  grid-template-columns: 74px minmax(0, 1fr) 44px;
+}
+.surface-controls .surface-slider input {
+  min-width: 0;
+  margin: 0;
+  height: 22px;
+}
+.surface-slider span {
+  text-align: right;
+}
+.surface-controls button {
+  width: 100%;
+  margin: 2px 0 9px;
+  height: 30px;
+  font-size: 13px;
+}

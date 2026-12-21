@@ -6,9 +6,11 @@ import com.minecart.registry.AllComponents;
 import com.minecart.registry.AllElementInfos;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -145,6 +147,79 @@ class WorldValidationTest {
         assertThrows(IllegalArgumentException.class, this::worker);
     }
 
+    @Test void opticalSettingsSurviveCloudStorageAndWorkerValidation(@TempDir Path root) throws Exception {
+        var publication = JsonParser.parseString("""
+                {"id":"optics","user":"author","visibility":"unlisted","permission":"view",
+                 "kind":"design","description":"","board":{"title":"Optics","mode":"3d","cols":10,"rows":8,
+                 "air":"fog","plateReflectivity":0,"plateRoughness":1,"plateOpacity":0.3,"plateAbsorption":0.1,
+                 "plateIndex":2.5,"plateFilter":"#22AaFF","parts":[{"id":"lamp","model":"lamp","x":24,"y":0,
+                 "z":12,"turn":0,"sourceSize":6,"beamWidth":360,"roughness":0.4,"absorption":0.5}]}}
+                """).getAsJsonObject();
+        var store = new DesignStore(root, 10);
+        var result = (Map<?, ?>) store.apply("publish", publication, "author");
+        var lookup = new JsonObject();
+        lookup.addProperty("token", (String) result.get("token"));
+        var stored = ((JsonObject) store.apply("get", lookup, null)).getAsJsonObject("board");
+        assertEquals(publication.get("board"), stored);
+        for (var key : stored.keySet()) if (key.startsWith("plate")) board.add(key, stored.get(key));
+        part(6).addProperty("sourceSize", 0.1);
+        part(6).addProperty("beamWidth", 360);
+        for (String air : new String[]{"clear", "normal", "haze", "fog"}) {
+            board.addProperty("air", air);
+            worker();
+        }
+        Map.of("air", "\"smoke\"", "plateFilter", "\"#123\"", "plateReflectivity", "-0.1",
+                "plateRoughness", "1.1", "plateOpacity", "false", "plateAbsorption", "\"0\"",
+                "plateIndex", "0.99").forEach((key, value) -> {
+            var copy = publication.deepCopy();
+            copy.getAsJsonObject("board").add(key, JsonParser.parseString(value));
+            assertThrows(IllegalArgumentException.class, () -> store.apply("publish", copy, "author"), key);
+        });
+    }
+
+    @Test void beamAndSurfaceControlsAreBoundedAndOnlyAvailableIn3d() {
+        var design = JsonParser.parseString("""
+                {"title":"Light","mode":"3d","cols":10,"rows":8,"parts":[
+                 {"id":"a","model":"lamp","x":12,"y":0,"z":12,"turn":0}]}
+                """).getAsJsonObject();
+        var source = design.getAsJsonArray("parts").get(0).getAsJsonObject();
+        source.addProperty("sourceSize", 0.1);
+        record Emitter(String model, int min, int max) {}
+        for (var spec : new Emitter[]{
+                new Emitter("lamp", 1, 360), new Emitter("lamp_3v", 1, 360), new Emitter("lamp_6v", 1, 360),
+                new Emitter("led", 1, 180), new Emitter("led_green", 1, 180), new Emitter("signal", 1, 180),
+                new Emitter("rgb", 1, 180), new Emitter("spotlight", 16, 64), new Emitter("laser", 0, 10)}) {
+            source.addProperty("model", spec.model());
+            for (double angle : new double[]{spec.min(), spec.max()}) {
+                source.addProperty("beamWidth", angle);
+                WebCircuit.validateBoard(design, 10);
+            }
+            for (double angle : new double[]{spec.min() - .01, spec.max() + .01}) {
+                source.addProperty("beamWidth", angle);
+                assertThrows(IllegalArgumentException.class, () -> WebCircuit.validateBoard(design, 10), spec.model());
+            }
+        }
+        source.remove("beamWidth");
+        source.addProperty("model", "photo");
+        assertThrows(IllegalArgumentException.class, () -> WebCircuit.validateBoard(design, 10));
+        source.addProperty("model", "lamp");
+        for (double radius : new double[]{0.09, 6.01}) {
+            source.addProperty("sourceSize", radius);
+            assertThrows(IllegalArgumentException.class, () -> WebCircuit.validateBoard(design, 10));
+        }
+        source.remove("sourceSize");
+        source.add("pins", JsonParser.parseString("[0,0,24,0]"));
+        design.addProperty("mode", "2d");
+        WebCircuit.validateBoard(design, 10);
+        for (String key : new String[]{"sourceSize", "beamWidth", "roughness", "absorption"}) {
+            source.addProperty(key, 1);
+            assertThrows(IllegalArgumentException.class, () -> WebCircuit.validateBoard(design, 10), key);
+            source.remove(key);
+        }
+        design.addProperty("air", "clear");
+        assertThrows(IllegalArgumentException.class, () -> WebCircuit.validateBoard(design, 10));
+    }
+
     @Test void opticalControlsRequireBoundedValuesAndDistinctCompatibleFibreEnds() {
         part(1).addProperty("model", "tube_24");
         part(1).addProperty("pan", -90);
@@ -153,6 +228,8 @@ class WorldValidationTest {
         part(1).addProperty("color", "#01afBC");
         part(1).addProperty("reflectivity", 0);
         part(1).addProperty("opacity", 1);
+        part(1).addProperty("roughness", 1);
+        part(1).addProperty("absorption", 0);
         part(1).addProperty("empty", false);
         part(1).addProperty("reset", true);
         JsonObject fibre = JsonParser.parseString("""
@@ -161,7 +238,7 @@ class WorldValidationTest {
         part(6).add("fibre", fibre);
         WebCircuit.validateBoard(board, 10);
         Map.of("pan", "91", "tilt", "-61", "color", "\"#abc\"", "reflectivity", "-1", "opacity", "1.1",
-                "power", "1.5", "reset", "1", "empty", "1").forEach((key, value) -> {
+                "roughness", "-0.1", "absorption", "1.1", "power", "1.5", "reset", "1", "empty", "1").forEach((key, value) -> {
             var original = part(1).get(key);
             part(1).add(key, JsonParser.parseString(value));
             assertThrows(IllegalArgumentException.class, () -> WebCircuit.validateBoard(board, 10), key);

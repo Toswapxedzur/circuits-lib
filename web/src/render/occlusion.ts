@@ -1,10 +1,9 @@
 import * as T from 'three'
-import { shadowSlots, type Caster } from './lights'
+import type { Caster } from './lights'
 
 // Six 90° views per local source, shared by surface and air scattering.
 // A projector only draws faces intersecting its emission cone.
-const tile = 224,
-  far = 256
+const far = 256
 const faceRadius = Math.acos(1 / Math.sqrt(3))
 const faces = [
   [1, 0, 0, 0, -1, 0],
@@ -16,8 +15,8 @@ const faces = [
 ]
 export class Occlusion {
   private camera = new T.PerspectiveCamera(90, 1, 4, far)
-  private atlas = new T.WebGLRenderTarget(tile * 6, tile * shadowSlots, {
-    depthTexture: new T.DepthTexture(tile * 6, tile * shadowSlots, T.UnsignedIntType),
+  private atlas = new T.WebGLRenderTarget(1, 1, {
+    depthTexture: new T.DepthTexture(1, 1, T.UnsignedIntType),
   })
   private depth = new T.MeshBasicMaterial({ colorWrite: false, side: T.DoubleSide })
   private previous: Caster[] = []
@@ -48,6 +47,10 @@ export class Occlusion {
     this.previous = sources.slice()
     this.nextMotion = now + 33
     const cam = this.camera
+    // Keep the atlas within a 2048 texture even on a crowded board.
+    const tile = sources.length <= 8 ? 224 : sources.length <= 16 ? 128 : 84
+    this.atlas.setSize(tile * 6, tile * sources.length)
+    this.atlas.viewport.set(0, 0, tile * 6, tile * sources.length)
     gl.setRenderTarget(this.atlas)
     gl.clear()
     scene.overrideMaterial = this.depth
@@ -98,10 +101,12 @@ float transmission(vec3 v, float slot, float clipNear) {
   vec2 uv=xy*(.5/z)+.5;
   float ref=(1.-clipNear/max(clipNear,z-.10-.007*z))*${far}./(${far}.-clipNear);
   float visible=0.;
+  vec2 dims=vec2(textureSize(localDepth,0));
+  float tile=dims.x/6.;
   for(int i=0;i<4;i++){
-    vec2 offset=(vec2(i%2,i/2)-.5)/${tile}.;
-    vec2 tc=tilePos+clamp(uv+offset,vec2(.5/${tile}.),vec2(1.-.5/${tile}.));
-    visible+=step(ref,texture2D(localDepth,tc/vec2(6.,${shadowSlots}.)).r);
+    vec2 offset=(vec2(i%2,i/2)-.5)/tile;
+    vec2 tc=tilePos+clamp(uv+offset,vec2(.5/tile),vec2(1.-.5/tile));
+    visible+=step(ref,texture2D(localDepth,tc/(dims/tile)).r);
   }
   return .25*visible;
 }

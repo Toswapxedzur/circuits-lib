@@ -1,8 +1,9 @@
 import * as T from 'three'
 import type { Board, Device, Part, Reading } from './types'
 import { elevation } from './render/models'
-import { focalLength, panelOutput, splitRatio } from './opticalParts'
-import { standSpec } from './stands'
+import { branches, interfaceRays, diffuseResponse, transmissive } from './opticalMaterials'
+import { airOf, beamWidth, sourceSize, attenuation } from './illumination'
+export { beamWidth, sourceSize, attenuation } from './illumination'
 import { signalColor } from './partState'
 import { acceptsFibreBeam, fibreRoute, type FibreRoute } from './fibre'
 import { Grid, LightGeometry, type Aperture, type Hit } from './lightGeometry'
@@ -73,10 +74,8 @@ function response(p: Part, color: number[]) {
 
 export const beamRange = 240
 export const spotRange = 120
-export const attenuation = { distance: 28, ledFloor: 0.76, ledKnee: 0.5 } as const
 export const lightRange = (p: Part) =>
   p.model === 'spotlight' ? spotRange : p.model === 'laser' ? 6 : p.model.startsWith('lamp') ? 100 : 68
-export const beamWidth = (p: Part) => p.beamWidth ?? 42
 function spread(half: number) {
   return { inner: Math.cos((half * 4) / 7), outer: Math.cos(half) }
 }
@@ -92,11 +91,13 @@ export interface Light {
   inner: number
   outer: number
   depth: number
+  clipNear?: number
 }
 type Path = { points: T.Vector3[]; color: number[] }
-export type Segment = Hit & Path & { origin: T.Vector3; power: number }
+export type Segment = Hit & Path & { origin: T.Vector3; power: number; startPower: number }
 export type Route = Path & { weight: number }
-type Projector = Light & Path & { origin: T.Vector3; axis: T.Vector3; via?: Part }
+type Projector = Light &
+  Path & { transmitted?: boolean; extinction: number; origin: T.Vector3; axis: T.Vector3; via?: Part }
 type Transport = { lights: Projector[]; segments: Segment[] }
 const vec = () => new T.Vector3()
 const forward = new T.Vector3(0, 0, 1)
@@ -111,43 +112,15 @@ function oriented(point: T.Vector3, axis: T.Vector3) {
 function incident(light: Projector, axis: T.Vector3, d: number) {
   const { kind, range, power, inner, outer } = light
   if (d >= range || d < 0.001) return 0
-  const edge = power * (1 - (d / range) ** 2) ** 2
+  const edge = power * (1 - (d / range) ** 2) ** 2 * Math.exp(-light.extinction * d)
   const cosine = light.axis.dot(axis)
-  if (kind === 'spot') return edge * T.MathUtils.smoothstep(cosine, outer, inner)
-  const { distance, ledFloor, ledKnee } = attenuation
+  const angular = outer <= -1 ? 1 : T.MathUtils.smoothstep(cosine, outer, inner)
+  if (kind === 'spot') return edge * angular
+  const { distance, ledFloor } = attenuation
   const falloff = edge / (1 + (d / distance) ** 2)
-  if (kind === 'led')
-    return falloff * (ledFloor + (1 - ledFloor) * T.MathUtils.smoothstep(cosine, -1, ledKnee))
-  return kind === 'bounce' ? falloff * Math.max(0, cosine) : falloff
-}
-
-type Branch = { axis: T.Vector3; efficiency: number; color?: number[] }
-function branches(pane: Aperture, point: T.Vector3, incoming: T.Vector3, color: number[]): Branch[] {
-  const { part, normal, center } = pane
-  const stand = standSpec(part.model)
-  if (part.model === 'lens' || stand?.tube) {
-    // Paraxial lensmaker equation. The control gives focal length for glass
-    // of index 1.5. Keep its curvature fixed as the optical density changes.
-    const n = stand ? 1.5 : (part.refractiveIndex ?? 1.5)
-    const bend = (Math.abs(incoming.dot(normal)) * (n - 1)) / (0.5 * focalLength(part))
-    const axis = incoming.clone().addScaledVector(point.clone().sub(center), -bend).normalize()
-    return [{ axis, efficiency: 0.94 }]
-  }
-  const axis = incoming.clone().reflect(normal)
-  if (stand) {
-    const output = panelOutput(part, color)
-    return [
-      { axis, efficiency: output.reflect, color: output.color },
-      { axis: incoming, efficiency: output.transmit, color: output.color },
-    ]
-  }
-  if (part.model === 'collimator') return []
-  if (part.model === 'mirror') return [{ axis, efficiency: 0.92 }]
-  const ratio = splitRatio(part)
-  return [
-    { axis, efficiency: 0.9 * ratio },
-    { axis: incoming, efficiency: 0.9 * (1 - ratio) },
-  ]
+  // Diffusion through the LED package also exposes nearby side-facing cells.
+  if (kind === 'led') return falloff * (angular + (1 - angular) * ledFloor * Math.min(1, (1 - outer) * 2))
+  return kind === 'bounce' ? falloff * Math.max(0, cosine) : falloff * angular
 }
 
 function detector(model: string) {
@@ -166,40 +139,9 @@ const lobes = [
   [0, -1],
 ]
 const samples = [[0, 0], ...lobes]
-const reflectance = { plastic: 0.22, wood: 0.16, rubber: 0.06, steel: 0.12, glass: 0.04 }
 const threshold = 0.001
 const maxLights = 13
 const epsilon = 0.003
-
-// Reflect a polished face or split at a glass interface. Normals always
-// point back into the incident medium. Use Snell's law for the direction
-// and Schlick's approximation for the reflected share of the incident flux.
-function interfaceRays(geometry: LightGeometry, hit: Hit, incoming: T.Vector3): Branch[] {
-  const { part, normal, point } = hit
-  if (!part || !normal || detector(part.model)) return []
-  if (part.material === 'steel') return [{ axis: incoming.clone().reflect(normal), efficiency: 0.68 }]
-  if (part.material !== 'glass') return []
-  const before = geometry.inside(part, point.clone().addScaledVector(incoming, -epsilon))
-  const after = geometry.inside(part, point.clone().addScaledVector(incoming, epsilon))
-  const index = part.refractiveIndex ?? 1.5
-  if (before === after || index === 1) return [{ axis: incoming, efficiency: 1 }]
-  const reflected = incoming.clone().reflect(normal)
-  const eta = before ? index : 1 / index
-  const cosine = -incoming.dot(normal)
-  const k = 1 - eta * eta * (1 - cosine * cosine)
-  if (k < 0) return [{ axis: reflected, efficiency: 1 }]
-  const axis = incoming
-    .clone()
-    .multiplyScalar(eta)
-    .addScaledVector(normal, eta * cosine - Math.sqrt(k))
-    .normalize()
-  const f0 = ((index - 1) / (index + 1)) ** 2
-  const f = f0 + (1 - f0) * (1 - Math.min(cosine, Math.sqrt(k))) ** 5
-  return [
-    { axis, efficiency: 1 - f },
-    { axis: reflected, efficiency: f },
-  ]
-}
 
 class Paths {
   private geometry: LightGeometry
@@ -263,6 +205,7 @@ class Paths {
       points: [...light.points, ...fibre.points, origin],
       depth: light.depth + 1,
       via: fibre.target,
+      clipNear: undefined,
       ...spread(0.06),
     }
   }
@@ -305,10 +248,11 @@ class Paths {
             power *= through.efficiency
             color = through.color ?? color
             axis = through.axis
-          } else if (hit.part?.material === 'glass' && !hit.aperture) {
-            const through = interfaceRays(this.geometry, hit, axis)[0]
+          } else if (transmissive(this.geometry, hit)) {
+            const through = interfaceRays(this.geometry, hit, axis, color)[0]
             if (!through || through.axis.dot(hit.normal!) >= 0) break
             axis = through.axis
+            color = through.color ?? color
             power *= through.efficiency
           } else break
           hit = this.onward(hit.point, axis, remaining)
@@ -344,7 +288,7 @@ class Paths {
           : part.model.startsWith('lamp')
             ? 'bulb'
             : 'led'
-    const axis = vec().setFromMatrixColumn(pose, kind === 'led' ? 1 : 2)
+    const axis = vec().setFromMatrixColumn(pose, kind === 'led' || kind === 'bulb' ? 1 : 2)
     const lens = part.model === 'signal' && signalColor(this.board, part)
     const strength = lens ? (this.board.runtime?.instruments?.[part.id]?.[lens] ?? 0) : 1
     const power = strength * brightness(part) * (kind === 'spot' ? 1.65 : kind === 'led' ? 0.7 : 1)
@@ -359,7 +303,8 @@ class Paths {
       origin,
       axis,
       points: [origin],
-      ...(kind === 'spot' ? cone(part) : { outer: -1, inner: -1 }),
+      extinction: airOf(this.board).extinction,
+      ...cone(part),
     }
     const fibre = this.fibres.get(part)
     const primary = fibre ? this.redirect(emitter, fibre, true) : emitter
@@ -380,12 +325,26 @@ class Paths {
         lights.push(...next.slice(0, maxLights - lights.length))
       }
     }
-    patches.sort((a, b) => b.power - a.power)
-    const limit = Math.min(maxLights, lights.length + 3)
+    // Reserve independent slots for transmission and diffuse return. A thin
+    // slab has two closely spaced, opposing faces that should never merge.
+    patches.sort((a, b) => Number(!!a.transmitted) - Number(!!b.transmitted) || b.power - a.power)
+    let diffuse = 0,
+      transmitted = 0
     for (const patch of patches) {
-      if (lights.length >= limit) break
-      if (!lights.some((l) => l.kind === 'bounce' && l.origin.distanceToSquared(patch.origin) < 36))
+      if (lights.length >= maxLights) break
+      if (patch.transmitted ? transmitted >= 3 : diffuse >= 3) continue
+      if (
+        !lights.some(
+          (l) =>
+            l.kind === 'bounce' &&
+            l.axis.dot(patch.axis) > 0 &&
+            l.origin.distanceToSquared(patch.origin) < 36,
+        )
+      ) {
         lights.push(patch)
+        if (patch.transmitted) transmitted++
+        else diffuse++
+      }
     }
     return result
   }
@@ -397,27 +356,45 @@ class Paths {
     return hit
   }
   private laser(source: Projector, segments: Segment[], patches: Projector[]) {
-    const rays = [{ ...source, range: beamRange }]
+    // Divide flux over the pupil for wide or divergent laser settings.
+    // The calibrated pencil beam retains its exact center-line intersections.
+    const rays: Projector[] = []
+    const divergence = source.depth ? 0 : Math.tan((beamWidth(source.part) * Math.PI) / 360)
+    const radius = source.depth ? 0 : Math.max(0, sourceSize(source.part) - 0.5)
+    const pupil = divergence || radius ? samples : [[0, 0]]
+    for (const [x, y] of pupil) {
+      const side = vec().set(x, y, 0).applyMatrix3(new T.Matrix3().setFromMatrix4(source.pose))
+      const origin = source.origin.clone().addScaledVector(side, radius)
+      rays.push({
+        ...source,
+        origin,
+        points: source.depth ? source.points : [origin],
+        axis: source.axis.clone().addScaledVector(side, divergence).normalize(),
+        power: source.power / pupil.length,
+        range: beamRange,
+      })
+    }
     for (let i = 0; i < rays.length && i < 64; i++) {
       const ray = rays[i]
-      const { origin, axis, color, power, depth } = ray
+      const { origin, axis, color, depth } = ray
       const hit = depth
         ? this.onward(origin, axis, ray.range)
         : this.geometry.trace(origin, axis, ray.range, source.part)
       const points = [...ray.points, hit.point]
-      segments.push({ ...hit, origin, power, color, points })
+      const power = ray.power * Math.exp(-ray.extinction * hit.distance)
+      segments.push({ ...hit, origin, power, color, points, startPower: ray.power })
       const range = ray.range - hit.distance
       if (!hit.surface || range <= epsilon) continue
       const fibre = hit.part && this.fibres.get(hit.part)
       if (fibre && acceptsFibreBeam(this.board, hit.part!, hit.point, axis)) {
-        const output = this.redirect({ ...ray, points }, fibre, true)
+        const output = this.redirect({ ...ray, power, points }, fibre, true)
         if (output.power >= threshold) rays.push({ ...output, range: beamRange })
         continue
       }
-      if (!hit.aperture && hit.part?.material !== 'glass') this.diffuse(ray, hit, axis, power, patches)
+      this.diffuse(ray, hit, axis, power, patches)
       const outputs = hit.aperture
         ? branches(hit.aperture, hit.point, axis, color)
-        : interfaceRays(this.geometry, hit, axis)
+        : interfaceRays(this.geometry, hit, axis, color)
       for (const branch of outputs) {
         const outgoing = power * branch.efficiency
         if (outgoing >= threshold)
@@ -465,13 +442,13 @@ class Paths {
       return output.power >= threshold ? [output] : []
     }
     const result: Projector[] = []
-    for (const [i, { axis, efficiency, color }] of chief.outputs.entries()) {
+    for (const [i, { axis, efficiency, color, roughness = 0 }] of chief.outputs.entries()) {
       const power = flux * efficiency
       const range = light.range - chief.d - 0.2
       if (power < threshold || range <= 0) continue
       const angle = Math.max(...visible.map((s) => s.outputs[i].axis.angleTo(axis)))
       const half = T.MathUtils.clamp(
-        Math.atan(1.35 * Math.tan(Math.min(angle, Math.PI / 3))),
+        Math.atan(1.35 * Math.tan(Math.min(angle, Math.PI / 3))) + roughness * 0.35,
         0.06,
         Math.PI / 4,
       )
@@ -486,6 +463,9 @@ class Paths {
         range,
         pose: oriented(origin, axis),
         via: pane.part,
+        // Optical inserts are thin planes in transport and have modeled
+        // thickness in the shadow atlas. Start beyond their own exit face.
+        clipNear: (pane.halfDepth - 0.2 + 0.05) / Math.max(0.1, Math.abs(axis.dot(pane.normal))),
         points: [...light.points, chief.target],
         depth: light.depth + 1,
         ...spread(half),
@@ -513,26 +493,33 @@ class Paths {
     }
     for (const axis of dirs) {
       const hit = this.geometry.trace(light.origin, axis, light.range, light.depth ? undefined : light.part)
-      if (!hit.surface || hit.aperture) continue
+      if (!hit.surface) continue
       const flux = incident(light, axis, hit.distance) / dirs.length
-      if (hit.part?.material !== 'glass') this.diffuse(light, hit, axis, flux, patches)
-      if (flux < threshold || light.depth >= 6) continue
-      for (const out of interfaceRays(this.geometry, hit, axis)) {
+      this.diffuse(light, hit, axis, flux, patches)
+      if (hit.aperture || flux < threshold || light.depth >= 6) continue
+      for (const out of interfaceRays(this.geometry, hit, axis, light.color)) {
         // Follow the main transmitted ray to the far side of the solid.
         // Do not create a cone or shadow map inside a piece of glass.
         const points = [...light.points, hit.point]
         let last = hit,
           direction = out.axis,
+          color = out.color ?? light.color,
           power = flux * out.efficiency,
           range = light.range - hit.distance
         for (let i = 0; i < 12 && range > epsilon && power >= threshold; i++) {
           const origin = last.point.clone().addScaledVector(direction, 0.1)
-          if (!this.geometry.inside(hit.part!, last.point.clone().addScaledVector(direction, epsilon))) {
+          if (
+            hit.thin ||
+            !this.geometry.inside(hit.part, last.point.clone().addScaledVector(direction, epsilon))
+          ) {
             if (range > 0.1)
-              secondary.push({
+              (out.roughness === 1 ? patches : secondary).push({
                 ...light,
-                kind: 'spot',
+                transmitted: out.roughness === 1,
+                kind: out.roughness === 1 ? 'bounce' : 'spot',
+                clipNear: undefined,
                 axis: direction,
+                color,
                 power,
                 origin,
                 range: range - 0.1,
@@ -540,17 +527,21 @@ class Paths {
                 via: hit.part,
                 depth: light.depth + 1,
                 points,
-                ...spread(light.kind === 'spot' ? Math.acos(light.outer) * 0.45 : 0.35),
+                ...spread(
+                  (light.kind === 'spot' ? Math.acos(light.outer) * 0.45 : 0.35) +
+                    (out.roughness ?? 0) * 0.35,
+                ),
               })
             break
           }
           last = this.onward(last.point, direction, range)
           if (last.part !== hit.part || last.aperture) break
-          const next = interfaceRays(this.geometry, last, direction)[0]
+          const next = interfaceRays(this.geometry, last, direction, color)[0]
           if (!next) break
           points.push(last.point)
           range -= last.distance
           power *= next.efficiency
+          color = next.color ?? color
           direction = next.axis
         }
       }
@@ -564,13 +555,15 @@ class Paths {
     // straight back into it as a secondary source.
     if (hit.part && detector(hit.part.model)) return
     const range = Math.min(36, light.range - hit.distance - 0.1)
-    const rho = hit.part ? reflectance[hit.part.material ?? 'plastic'] : 0.35
-    const power = -axis.dot(incoming) * flux * rho
+    const { efficiency, color } = diffuseResponse(this.geometry, hit, light.color)
+    const power = -axis.dot(incoming) * flux * efficiency
     if (power < threshold || range < 0.2) return
     const origin = hit.point.clone().addScaledVector(axis, 0.1)
     patches.push({
       ...light,
       kind: 'bounce',
+      color,
+      clipNear: undefined,
       axis,
       power,
       origin,
@@ -582,6 +575,32 @@ class Paths {
       inner: -1,
       outer: -1,
     })
+  }
+
+  // Integrate visibility across a disk facing the receiver. Each sample
+  // tests the same geometry as the optical path overlay. Secondary cones
+  // already integrate a pupil, so use their exit point directly.
+  private visibility(light: Projector, receiver: Part, center: T.Vector3, axis: T.Vector3, d: number) {
+    const blocked = (at: T.Vector3, dir: T.Vector3, range: number) =>
+      this.geometry.trace(at, dir, range, light.depth ? undefined : light.part, receiver).surface
+    const visible = blocked(light.origin, axis, d) ? 0 : 1
+    if (light.depth) return visible
+    const radius = sourceSize(light.part) * 0.75
+    const right = vec()
+      .crossVectors(axis, Math.abs(axis.y) < 0.9 ? vec().setY(1) : forward)
+      .normalize()
+    const up = vec().crossVectors(axis, right)
+    let sum = visible
+    for (const [x, y] of lobes) {
+      const at = light.origin
+        .clone()
+        .addScaledVector(right, radius * x)
+        .addScaledVector(up, radius * y)
+      const dir = center.clone().sub(at)
+      const distance = dir.length()
+      if (!blocked(at, dir.normalize(), distance)) sum++
+    }
+    return sum / samples.length
   }
 
   private measure(part: Part) {
@@ -611,12 +630,10 @@ class Paths {
           incident(light, delta, d) *
           response(part, light.color) *
           (solar ? 0.3 * Math.max(0, -delta.dot(normal)) : 1)
-        if (
-          weight <= 0.0001 ||
-          this.geometry.trace(light.origin, delta, d, light.depth ? undefined : source, part).surface
-        )
-          continue
-        routes.push({ points: [...light.points, center], color: light.color, weight })
+        if (weight <= 0.0001) continue
+        const received = weight * this.visibility(light, part, center, delta, d)
+        if (received <= 0.0001) continue
+        routes.push({ points: [...light.points, center], color: light.color, weight: received })
       }
       if (routes.length) result.set(lightSourceId(this.board, source), routes)
     }

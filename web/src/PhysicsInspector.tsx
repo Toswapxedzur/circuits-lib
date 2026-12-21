@@ -1,14 +1,15 @@
 import { t, language } from './i18n'
 import { useMemo } from 'react'
 import { RotateCcw } from 'lucide-react'
-import { emission, brightness } from './lightPaths'
+import { beamWidth, brightness, sourceSize } from './lightPaths'
 import { inertia } from './mechanics'
 import { coilTurns } from './fields'
 import { builtIn, frictionOf, massOf, restitutionOf } from './worldModel'
 import { label } from './ui'
 import { measure } from './flat/symbol'
 import { Numeric, VectorInput } from './PhysicsInputs'
-import { limits } from './dynamics'
+import { beamWidthRange, limits } from './dynamics'
+import { SurfaceControls } from './SurfaceControls'
 import type { EditorProps, Part, PhysicalPart } from './types'
 
 type Props = {
@@ -122,6 +123,34 @@ export function PhysicsInspector({ p, editor, update }: Props) {
   const body = runtime?.bodies[p.id]
   const spring = p.joint === 'spring'
   const material = p.material ?? (p.model === 'battery_cell' ? 'steel' : 'plastic')
+  const width = beamWidthRange(p.model)
+  function source(
+    key: 'brightness' | 'beamWidth' | 'sourceSize',
+    title: string,
+    value: number,
+    range: readonly [number, number],
+    step: number,
+  ) {
+    const text =
+      key === 'brightness'
+        ? Math.round(value * 100) + '%'
+        : value + (key === 'beamWidth' ? '°' : t(' units', ' 单位'))
+    return (
+      <label>
+        {title} · {text}
+        <input
+          aria-label={title}
+          aria-valuetext={text}
+          type="range"
+          min={range[0]}
+          max={range[1]}
+          step={step}
+          value={value}
+          onChange={(e) => update({ [key]: e.target.valueAsNumber }, key + '-' + p.id)}
+        />
+      </label>
+    )
+  }
   function number(
     name: Exclude<keyof PhysicalPart & keyof typeof limits, 'impulse'>,
     title: string,
@@ -143,26 +172,41 @@ export function PhysicsInspector({ p, editor, update }: Props) {
 
   return (
     <>
-      {emission(p) && (
+      {width && (
         <>
-          <Choice
-            title={t('Light tint', '光源颜色')}
-            empty={t('Original', '原色')}
-            values={['red', 'green', 'blue', 'white'] as const}
-            value={p.tint}
-            change={(tint) => update({ tint })}
-          />
-          <label>
-            {t('Brightness ·', '亮度 ·')} {Math.round(brightness(p) * 100)}%
-            <input
-              type="range"
-              min={limits.brightness[0]}
-              max={limits.brightness[1]}
-              step={0.01}
-              value={brightness(p)}
-              onChange={(e) => update({ brightness: e.target.valueAsNumber }, 'brightness-' + p.id)}
+          {p.model !== 'signal' && (
+            <Choice
+              title={t('Light tint', '光源颜色')}
+              empty={t('Original', '原色')}
+              values={['red', 'green', 'blue', 'white'] as const}
+              value={p.tint}
+              change={(tint) => update({ tint })}
             />
-          </label>
+          )}
+          {source('brightness', t('Brightness', '亮度'), brightness(p), limits.brightness, 0.01)}
+          {source(
+            'beamWidth',
+            t('Beam width', '光束宽度'),
+            beamWidth(p),
+            width,
+            p.model === 'laser' ? 0.1 : 1,
+          )}
+          {source('sourceSize', t('Source radius', '光源半径'), sourceSize(p), limits.sourceSize, 0.05)}
+          {[p.tint, p.brightness, p.beamWidth, p.sourceSize].some((v) => v !== undefined) && (
+            <button
+              className="meter-reset"
+              onClick={() =>
+                update({
+                  tint: undefined,
+                  brightness: undefined,
+                  beamWidth: undefined,
+                  sourceSize: undefined,
+                })
+              }
+            >
+              <RotateCcw /> {t('Reset light source', '重置光源')}
+            </button>
+          )}
         </>
       )}
       {['photo', 'photodiode', 'solar_panel'].includes(p.model) && (
@@ -174,7 +218,9 @@ export function PhysicsInspector({ p, editor, update }: Props) {
           change={(filter) => update({ filter })}
         />
       )}
-      {p.model === 'lens' && number('refractiveIndex', t('Refractive index', '折射率'), 1.5)}
+      {!p.empty && !['photo', 'photodiode', 'solar_panel', 'collimator'].includes(p.model) && (
+        <SurfaceControls p={p} update={update} notice={notice} />
+      )}
       {builtin && !fixedDrive && (
         <label
           className="motor-enable"
@@ -276,9 +322,6 @@ export function PhysicsInspector({ p, editor, update }: Props) {
           value={material}
           change={(material) => update({ material })}
         />
-        {material === 'glass' &&
-          p.model !== 'lens' &&
-          number('refractiveIndex', t('Refractive index', '折射率'), 1.5)}
         {number('mass', t('Mass', '质量'), massOf(p))}
         {number('friction', t('Friction', '摩擦系数'), frictionOf(p))}
         {number('restitution', t('Restitution', '恢复系数'), restitutionOf(p))}

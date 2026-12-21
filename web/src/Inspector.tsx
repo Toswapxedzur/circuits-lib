@@ -10,14 +10,14 @@ import { neighbors } from './modules'
 import { focalLength, isOptic, opticYaw, splitRatio } from './opticalParts'
 import { PhysicsInspector } from './PhysicsInspector'
 import { DeviceControls, PinMap, deviceAdjustment, toggleLabel } from './DeviceInspector'
-import { StandControls, FibreControls } from './OpticsInspector'
+import { StandControls, FibreControls, focusText } from './OpticsInspector'
 import { pinLabels } from './expansion'
 import { Numeric } from './PhysicsInputs'
 import { motorResistance } from './mechanics'
 import './physicsInputs.css'
 import './inspector.css'
 import './deviceInspector.css'
-import { paths, powered, beamWidth } from './lightPaths'
+import { paths, powered } from './lightPaths'
 
 const fields: Record<string, [string, string][]> = {
   RESISTOR: [['Resistance (Ω)', '电阻 (Ω)']],
@@ -89,7 +89,7 @@ const description: Record<string, [string, string]> = {
     '将准直器放在单扣导线上可抬高光束。用开口端接收或发射光线。',
   ],
   mirror: ['Drag the mirror to steer a beam.', '拖动反射镜可改变光束方向。'],
-  splitter: ['The remaining light passes straight through.', '其余光线沿原方向透过。'],
+  splitter: ['The split ratio applies after absorption.', '分光比按吸收后的剩余光强计算。'],
   lens: ['One post spacing equals 12 units.', '相邻接线柱间距为 12 个单位。'],
   varres_tee: [
     'The stem is the wiper. Readings are for the first leg.',
@@ -268,7 +268,7 @@ export function Inspector({
       )}
       {p.model === 'lens' && (
         <label>
-          {t('Focal length ·', '焦距 ·')} {focalLength(p)} {t('units', '单位')}
+          {t('Focal length at n=1.5 ·', '焦距 (n=1.5) ·')} {focalLength(p)} {t('units', '单位')}
           <input
             type="range"
             min={12}
@@ -279,9 +279,10 @@ export function Inspector({
           />
         </label>
       )}
+      {p.model === 'lens' && (p.refractiveIndex ?? 1.5) !== 1.5 && <p>{focusText(p)}</p>}
       {p.model === 'splitter' && (
         <label>
-          {t('Reflected light ·', '反射光 ·')} {Math.round(splitRatio(p) * 100)}%
+          {t('Reflection ratio ·', '反射比例 ·')} {Math.round(splitRatio(p) * 100)}%
           <input
             type="range"
             min={0}
@@ -289,19 +290,6 @@ export function Inspector({
             step={0.01}
             value={splitRatio(p)}
             onChange={(e) => update({ splitRatio: e.target.valueAsNumber }, 'split-' + p.id)}
-          />
-        </label>
-      )}
-      {p.model === 'spotlight' && (
-        <label>
-          {t('Beam width ·', '光束宽度 ·')} {beamWidth(p)}°
-          <input
-            type="range"
-            min={16}
-            max={64}
-            step={1}
-            value={beamWidth(p)}
-            onChange={(e) => update({ beamWidth: e.target.valueAsNumber }, 'beam-width-' + p.id)}
           />
         </label>
       )}

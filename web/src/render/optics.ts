@@ -1,3 +1,4 @@
+import { airOf, sourceSize } from '../illumination'
 import * as T from 'three'
 import type { Board, Part, Reading, Readings } from '../types'
 import { brightness, onDetector, powered, paths, type Light } from '../lightPaths'
@@ -61,6 +62,7 @@ export function detectorColor(board: Board, part: Part, readings: Readings) {
 // No rays, quads or light volumes enter the physical or selectable scene.
 function material(beam: boolean) {
   return new T.ShaderMaterial({
+    uniforms: { scattering: { value: 0.007 }, extinction: { value: 0 } },
     defines: beam ? { BEAM: 1 } : {},
     transparent: true,
     depthWrite: false,
@@ -71,20 +73,26 @@ function material(beam: boolean) {
       varying vec2 coord;
       varying vec3 colorOut;
       varying float marker;
+      varying float travel;
+      uniform float scattering;
+      uniform float extinction;
       void main() {
         colorOut = instanceColor;
         marker = length(instanceMatrix[0].xyz);
+        float radius=length(instanceMatrix[1].xyz);
+        travel=0.;
         vec4 view = viewMatrix * instanceMatrix[3];
         #ifdef BEAM
           vec3 dir = mat3(viewMatrix) * instanceMatrix[2].xyz;
           vec3 across = cross(dir, view.xyz);
           across /= max(length(across), 1.e-5);
           coord = vec2(position.x, (position.y + 1.) * .5);
-          view.xyz += dir * coord.y + across * (2. * coord.x);
+          travel=length(dir)*coord.y;
+          view.xyz += dir * coord.y + across * ((1.+radius*2.) * coord.x);
         #else
           coord = position.xy * 6.;
-          view.xy += coord;
-          view.z += marker > 1.5 ? .4 : 3.;
+          view.xy += coord * (marker>1.5 ? 1. : .85+radius*.38);
+          view.z += marker > 1.5 ? .4 : max(2.,radius+1.);
         #endif
         gl_Position = projectionMatrix * view;
       }
@@ -93,16 +101,20 @@ function material(beam: boolean) {
       varying vec2 coord;
       varying vec3 colorOut;
       varying float marker;
+      varying float travel;
+      uniform float scattering;
+      uniform float extinction;
       void main() {
         #ifdef BEAM
           float core = 1. - smoothstep(.17, .29, abs(coord.x));
           float fade = marker > 1.5 ? 1. : 1. - smoothstep(.58, 1., coord.y);
           vec3 color = colorOut * (1. + .22 * (1. - smoothstep(0., .58, coord.y)));
-          vec3 light = (color * core + colorOut * .5 * exp(-5. * coord.x * coord.x)) * fade;
+          vec3 light = (color * core + colorOut * (scattering*70.) * exp(-5. * coord.x * coord.x))
+            * fade * exp(-extinction*travel);
         #else
           float d = dot(coord, coord);
           float k = (.42 * exp(-d/11.5) + .19 * exp(-d/23.)) * (1. - smoothstep(10.,32.,d));
-          vec3 light = colorOut * k;
+          vec3 light = (1.-exp(-colorOut)) * k * (.72+scattering*16.);
           if (marker > 1.5) light = colorOut * exp(-d/7.) + colorOut * exp(-d/1.2);
         #endif
         gl_FragColor = vec4(light * ${exposure}, 1.);
@@ -150,6 +162,11 @@ export class Optics {
     const active = activeSources(board, readings)
     if (active === this.previous) return
     this.previous = active
+    const air = airOf(board)
+    for (const { uniforms } of [this.glow, this.ray]) {
+      uniforms.scattering.value = air.scattering
+      uniforms.extinction.value = air.extinction
+    }
     const lit = active.map((lights) => lights[0])
     const lasers = lit.filter((s) => s.kind === 'laser')
     const guide = this.trace && lasers.length ? paths(board) : undefined
@@ -157,7 +174,8 @@ export class Optics {
     this.halo = this.batch(this.halo, lit.length + count, this.glow)
     this.beam = this.batch(this.beam, count, this.ray)
     for (const source of lit) {
-      this.pose.copy(source.pose)
+      const size = sourceSize(source.part)
+      this.pose.copy(source.pose).scale(this.span.set(1, size, 1))
       this.color.fromArray(source.color).multiplyScalar(source.power)
       this.halo!.setColorAt(this.halo!.count, this.color)
       this.halo!.setMatrixAt(this.halo!.count++, this.pose)
@@ -174,11 +192,13 @@ export class Optics {
         this.span.subVectors(hit.point, hit.origin)
         this.pose.identity().setPosition(hit.origin)
         this.pose.elements[0] = hit.surface ? 2 : 1
+        this.pose.elements[5] = size
         this.span.toArray(this.pose.elements, 8)
-        this.color.fromArray(hit.color).multiplyScalar(hit.power)
+        this.color.fromArray(hit.color).multiplyScalar(hit.startPower)
         this.beam!.setColorAt(this.beam!.count, this.color)
         this.beam!.setMatrixAt(this.beam!.count++, this.pose)
         if (hit.surface) {
+          this.color.fromArray(hit.color).multiplyScalar(hit.power)
           this.halo!.setColorAt(this.halo!.count, this.color)
           this.halo!.setMatrixAt(this.halo!.count++, this.pose.setPosition(hit.point))
         }

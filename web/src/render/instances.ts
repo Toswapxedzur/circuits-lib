@@ -1,5 +1,7 @@
 import * as T from 'three'
 import { modelOf, angleOf } from '../partState'
+import { surfaceOf } from '../opticalMaterials'
+import { opticalChanged, opticalVector } from './surfaceAppearance'
 import { standSpec, standBinding, bindStand } from '../stands'
 import { fanSpeed } from '../fields'
 import type { Board, Part, Readings } from '../types'
@@ -99,30 +101,82 @@ export class Instances {
   private animated: Instance[] = []
   private detectors: Instance[] = []
   private ejected: Instance[] = []
-  private panels = new Map<string, T.ShaderMaterial>()
+  private variants = new Map<string, T.ShaderMaterial>()
 
-  private panel(p: Part) {
-    if (!(this.glass instanceof T.ShaderMaterial)) return this.glass
-    const color = p.color ?? '#ffffff'
-    // Preserve the artist's edge highlights even on fully transmitting glass.
-    const opacity = 1 - 0.68 * (1 - (p.opacity ?? 0)) * (1 - (p.reflectivity ?? 0))
-    const key = color + ':' + opacity
-    let pane = this.panels.get(key)
-    if (!pane) {
-      pane = new T.ShaderMaterial({
-        vertexShader: this.glass.vertexShader,
-        fragmentShader: this.glass.fragmentShader,
+  private material(item: Instance, name: string, translucent: boolean) {
+    const p = item.part
+    if (sensors.has(p.model)) return translucent ? this.glass : this.solid
+    const base = translucent ? this.glass : p.material === 'glass' && !item.cell ? this.clear : this.solid
+    if (item.cell || !(base instanceof T.ShaderMaterial)) return base
+    const panel = name.startsWith('panel_insert_')
+    // The optics controls target the insert. Leave the stand and its moving
+    // frame, as well as the separate metal cell in an opened holder, alone.
+    const optic = panes.has(p.model) || !!standSpec(p.model)
+    if (optic && !(translucent || name === '$mirror')) return base
+    if (
+      !panel &&
+      p.opacity === undefined &&
+      p.reflectivity === undefined &&
+      p.roughness === undefined &&
+      p.absorption === undefined &&
+      p.refractiveIndex === undefined &&
+      p.color === undefined &&
+      p.splitRatio === undefined
+    )
+      return base
+
+    const s = surfaceOf(p)
+    const initial = surfaceOf({
+      ...p,
+      opacity: undefined,
+      reflectivity: undefined,
+      roughness: undefined,
+      absorption: undefined,
+      refractiveIndex: undefined,
+      color: undefined,
+      splitRatio: undefined,
+    })
+    const custom = opticalChanged(s, initial)
+    if (!panel && !custom && s.opacity === initial.opacity && s.color === initial.color) return base
+    const window = optic && translucent && !panel
+    const transparentBase = panel || p.material === 'glass' ? 0.32 : 0
+    const key = [
+      base.id,
+      transparentBase,
+      window,
+      custom,
+      s.color,
+      s.opacity,
+      s.reflectivity,
+      s.roughness,
+      s.absorption,
+      s.refractiveIndex,
+    ].join(':')
+    let variant = this.variants.get(key)
+    if (!variant) {
+      // Retain the artist's edge highlights on clear glass. An actual lens
+      // already has a translucent atlas, so increase its coverage in GLSL.
+      const transmitted = (1 - s.opacity) * (1 - s.reflectivity) * (1 - s.absorption)
+      const opacity = window ? 1 : 1 - (1 - transparentBase) * transmitted
+      const transparent = translucent || opacity < 1
+      const coverage = 1 - (1 - s.opacity) * (1 - s.absorption)
+      variant = new T.ShaderMaterial({
+        vertexShader: base.vertexShader,
+        fragmentShader: base.fragmentShader,
+        defines: window ? { OPTIC_WINDOW: 1 } : {},
         uniforms: {
-          ...this.glass.uniforms,
+          ...base.uniforms,
           opacity: { value: opacity },
-          tint: { value: new T.Color().setStyle(color, T.LinearSRGBColorSpace) },
+          tint: { value: new T.Color().setStyle(s.color, T.LinearSRGBColorSpace) },
+          optical: { value: opticalVector(custom ? s : undefined) },
+          ...(window && { windowCoverage: { value: coverage } }),
         },
-        transparent: true,
-        depthWrite: false,
+        transparent,
+        depthWrite: !transparent,
       })
-      this.panels.set(key, pane)
+      this.variants.set(key, variant)
     }
-    return pane
+    return variant
   }
 
   constructor(
@@ -189,20 +243,14 @@ export class Instances {
       for (const g of [model.solid, model.glass]) {
         if (!g) continue
         if (sensors.has(instance.part.model)) detectorMask(g, instance.part.model)
-        // Glass overrides only the opaque shell. Keep the original translucent
-        // artwork and the separate metal cell in an opened holder intact.
-        const clear = instance.part.material === 'glass' && !instance.cell
-        const material =
-          g === model.glass
-            ? name.startsWith('panel_insert_')
-              ? this.panel(instance.part)
-              : this.glass
-            : clear
-              ? this.clear
-              : this.solid
+        const material = this.material(instance, name, g === model.glass)
         const key = batchKey(g, material)
         if (!pending.has(key)) {
-          const casts = g === model.solid || panes.has(instance.part.model)
+          const casts =
+            g === model.solid ||
+            panes.has(instance.part.model) ||
+            instance.binding?.channel === 'standInsert' ||
+            name === 'collimator'
           pending.set(key, { geometry: g, material, casts, instances: [] })
         }
         pending.get(key)!.instances.push(instance)
@@ -250,10 +298,10 @@ export class Instances {
       }
     }
     const used = new Set(Array.from(pending.values(), (g) => g.material))
-    for (const [key, m] of this.panels)
+    for (const [key, m] of this.variants)
       if (!used.has(m)) {
         m.dispose()
-        this.panels.delete(key)
+        this.variants.delete(key)
       }
     this.pickable = []
     for (const [key, { geometry, material, casts, instances }] of pending) {
@@ -261,7 +309,7 @@ export class Instances {
       let group = this.groups.get(key)
       if (!group) {
         const mesh = new T.InstancedMesh(geometry, material, T.MathUtils.ceilPowerOfTwo(size))
-        if (material !== this.solid) mesh.renderOrder = 2
+        if (material.transparent) mesh.renderOrder = 2
         if (casts) mesh.layers.enable(1)
         mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
         mesh.instanceMatrix.onUpload(() => mesh.instanceMatrix.clearUpdateRanges())
@@ -428,8 +476,8 @@ export class Instances {
 
   dispose() {
     for (const { mesh } of this.groups.values()) mesh.dispose()
-    for (const m of this.panels.values()) m.dispose()
-    this.panels.clear()
+    for (const m of this.variants.values()) m.dispose()
+    this.variants.clear()
     this.selected.dispose()
     this.posts?.dispose()
     this.scene.clear()

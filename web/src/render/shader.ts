@@ -1,3 +1,4 @@
+import { opticalResponse } from './surfaceAppearance'
 import { baseboardSurface } from './baseboard'
 import { localShadow } from './occlusion'
 import { attenuation } from '../lightPaths'
@@ -82,8 +83,14 @@ float rangeWeight(float d2, float radius) {
   float edge=max(0.,1.-d2/(radius*radius));
   return edge*edge;
 }
-float coneWeight(float cosine, float inner, float outer) {
-  return smoothstep(outer,inner,cosine);
+uniform float extinction;
+float intensity(float d2, float radius, float cosine, int kind, float inner, float outer) {
+  float edge=rangeWeight(d2,radius)*exp(-extinction*sqrt(d2));
+  float angular=outer<=-1. ? 1. : smoothstep(outer,inner,cosine);
+  if(kind==${profile.spot}) return edge*angular;
+  float falloff=edge/(1.+d2/${(attenuation.distance ** 2).toFixed(6)});
+  if(kind==${profile.led}) angular=mix(angular,1.,${attenuation.ledFloor}*min(1.,2.*(1.-outer)));
+  return falloff*(kind==${profile.bounce}?max(0.,cosine):angular);
 }
 `
 
@@ -91,6 +98,7 @@ export const fragment =
   surface +
   `
 ${baseboardSurface}
+${opticalResponse}
 ${localShadow}
 ${falloff}
 uniform vec4 axes[${direct}];
@@ -104,28 +112,27 @@ void illuminate(vec3 n, vec4 source, vec3 color, vec4 axis, vec4 profile,
   if (d2>=source.w*source.w) return;
   color *= ${exposure};
   int kind=int(profile.x);
-  bool directSource=profile.w==0.;
+  bool directSource=profile.w>0.;
   bool spot=kind==${profile.spot};
   if (directSource) {
     float peak=max(color.r,max(color.g,color.b));
-    core+=(color+.12*peak)*(.70*(1.-smoothstep(3.,14.,d2)));
+    float size=max(.5,profile.w);
+    core+=(color+.12*peak)*(.70*(1.-smoothstep(.32*size*size,2.*size*size+6.,d2)));
   }
   // A laser only has a luminous aperture. Its ray and surface hits are
   // separate instanced quads drawn from the complete set of traced segments.
   if (kind==${profile.laser}) return;
   vec3 dir=delta*inversesqrt(max(.0001,d2));
   float cosine=dot(dir,axis.xyz);
-  float power=rangeWeight(d2,source.w);
-  if (spot) power*=coneWeight(cosine,profile.y,profile.z);
-  else {
-    power/=1.+d2/${(attenuation.distance ** 2).toFixed(6)};
-    if (kind==${profile.led}) power*=mix(${attenuation.ledFloor},1.,smoothstep(-1.,${attenuation.ledKnee},cosine));
-    if (kind==${profile.bounce}) power*=max(0.,cosine);
-  }
+  float power=intensity(d2,source.w,cosine,kind,profile.y,profile.z);
   if (power<=0.) return;
-  float clipNear=directSource && !spot ? ${nearPlane.package}. : ${nearPlane.surface};
-  power*=transmission(delta+n*.22,axis.w,clipNear);
+  float clipNear=directSource ? (spot ? ${nearPlane.surface} : ${nearPlane.package}.) : -profile.w;
   float ndl=dot(n,-dir);
+  // Bias grazing lookups by the projected shadow texel footprint. A fixed
+  // offset causes alternating dark bands on the floor of a reflected cone.
+  float texel=12.*max(abs(delta.x),max(abs(delta.y),abs(delta.z)))/float(textureSize(localDepth,0).x);
+  float bias=.18+texel*sqrt(max(0.,1.-ndl*ndl));
+  power*=transmission(delta+n*bias,axis.w,clipNear);
   // The translucent plate scatters grazing light more than molded plastic.
   float diffuse=max(0.,ndl);
   float wrap=mix(diffuse,.5+.5*ndl,.5*smoothstep(49.,400.,d2));
@@ -179,6 +186,7 @@ void main() {
     }
   }
   vec3 surface=texel.rgb*tint*light;
+  applyOptics(surface,n,light,texel.a);
   float peak=max(surface.r,max(surface.g,surface.b));
   if (peak>.78) surface*=(.78+.2*(1.-exp(-5.*(peak-.78))))/peak;
   vec3 c=surface+core;

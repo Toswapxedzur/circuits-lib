@@ -161,8 +161,6 @@ export function validate(b: Board) {
         (p.model !== 'lens' || !legal(p.focalLength) || p.focalLength < 12 || p.focalLength > 120)) ||
       (p.splitRatio !== undefined &&
         (p.model !== 'splitter' || !legal(p.splitRatio) || p.splitRatio < 0 || p.splitRatio > 1)) ||
-      (p.beamWidth !== undefined &&
-        (p.model !== 'spotlight' || !legal(p.beamWidth) || p.beamWidth < 16 || p.beamWidth > 64)) ||
       (p.ejected !== undefined &&
         (typeof p.ejected !== 'boolean' || !isHolder(p.model) || b.mode !== '3d')) ||
       (p.angle !== undefined && (!legal(p.angle) || b.mode !== '2d')) ||

@@ -14,9 +14,13 @@ export const focalLength = (p: Part) =>
   standSpec(p.model)?.tube ? 96 / (p.power ?? 2) : (p.focalLength ?? 48)
 export const splitRatio = (p: Part) => p.splitRatio ?? 0.5
 
-export function panelOutput(p: Part, incoming: number[]) {
-  const reflect = p.reflectivity ?? 0
-  const transmit = (1 - reflect) * (1 - (p.opacity ?? 0))
+export function filterLight(
+  p: Pick<Part, 'reflectivity' | 'opacity' | 'color' | 'absorption'>,
+  incoming: number[],
+) {
+  const available = 1 - (p.absorption ?? 0)
+  const reflect = available * (p.reflectivity ?? 0)
+  const transmit = (available - reflect) * (1 - (p.opacity ?? 0))
   if (!p.color || p.color.toLowerCase() === '#ffffff') return { color: incoming, reflect, transmit }
   // Tint changes the spectrum and the total flux. Keep the peak channel
   // normalized for display, since the light power already includes losses.

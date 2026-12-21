@@ -1,12 +1,12 @@
 import * as T from 'three'
 import type { Board, Part, Readings } from '../types'
-import { brightness, emission, lightSourceId, paths, powered, type Light } from '../lightPaths'
+import { brightness, emission, sourceSize, lightSourceId, paths, powered, type Light } from '../lightPaths'
 
 // Camera exposure is applied in the display shaders only. Transport, source
 // thresholds, detector readings and light selection all use unscaled power.
 export const exposure = 1.6
 export const ambientResponse = 0.47
-export const shadowSlots = 8
+export const shadowSlots = 24
 export const nearPlane = { package: 4, surface: 0.05 }
 export const profile = { bulb: 0, led: 1, spot: 2, bounce: 3, laser: 4 }
 export type Caster = { origin: T.Vector3; near: number; axis: T.Vector3; outer: number }
@@ -41,6 +41,7 @@ export class Lights {
   readonly axes = { value: new Float32Array(direct * 4) }
   readonly directions = { value: new T.DataTexture(new Float32Array(4), 1, 1, T.RGBAFormat, T.FloatType) }
   readonly casters: Caster[] = []
+  readonly volumes: Projector[] = []
   readonly spots: Projector[] = []
   readonly profiles = { value: new Float32Array(direct * 4) }
   readonly posRange = { value: new Float32Array(direct * 4) }
@@ -81,9 +82,19 @@ export class Lights {
     // Reserve shadow maps first for directional paths. Keep faint diffuse
     // bounces behind direct sources when the whole board is lit.
     const all = projectors.concat(bulbs, bounces)
+    // Allocate slots separately from array packing: every powered emitter
+    // precedes secondary images, then use remaining maps on the brightest.
+    const slots = new Map<Light, number>()
+    const ranked = all
+      .filter((l) => l.kind !== 'laser')
+      .sort(
+        (a, b) =>
+          Number(a.kind === 'bounce') - Number(b.kind === 'bounce') || a.depth - b.depth || b.power - a.power,
+      )
+    for (const [i, l] of ranked.slice(0, shadowSlots).entries()) slots.set(l, i + 1)
     const n = (this.lightCount.value = all.length)
     if (this.sources.length < n * 8) this.sources = new Float32Array(n * 8)
-    this.casters.length = this.spots.length = 0
+    this.volumes.length = this.casters.length = this.spots.length = 0
     if (n > direct) {
       const rows = Math.ceil(n / 256)
       if (this.directions.value.image.height !== rows || this.directions.value.image.width !== 512) {
@@ -108,20 +119,21 @@ export class Lights {
       )
       // Skip the filament and LED package only for direct emitters. Secondary
       // sources start on surfaces and must see obstructions right beside them.
-      const near = depth > 0 || kind === 'spot' ? nearPlane.surface : nearPlane.package
-      const slot =
-        kind !== 'laser' && this.casters.length < shadowSlots
-          ? this.casters.push({
-              origin: new T.Vector3().setFromMatrixPosition(pose),
-              near,
-              axis: new T.Vector3().setFromMatrixColumn(pose, 2),
-              outer: kind === 'spot' ? outer : kind === 'bounce' ? 0 : -1,
-            })
-          : 0
+      const near = light.clipNear ?? (depth > 0 || kind === 'spot' ? nearPlane.surface : nearPlane.package)
+      const col = kind === 'led' || kind === 'bulb' ? 4 : 8
+      const slot = slots.get(light) ?? 0
+      if (slot) {
+        this.casters[slot - 1] = {
+          origin: new T.Vector3().setFromMatrixPosition(pose),
+          near,
+          axis: new T.Vector3().setFromMatrixColumn(pose, col / 4),
+          outer: kind === 'spot' ? outer : kind === 'bounce' ? 0 : -1,
+        }
+        this.volumes.push({ ...light, slot })
+      }
       if (kind === 'spot') this.spots.push({ ...light, slot })
-      const col = kind === 'led' ? 4 : 8
       const axis = [pos[col], pos[col + 1], pos[col + 2], slot]
-      const shape = [profile[kind], inner, outer, depth]
+      const shape = [profile[kind], inner, outer, depth ? -near : sourceSize(light.part)]
       if (n <= direct) {
         this.axes.value.set(axis, 4 * i)
         this.profiles.value.set(shape, 4 * i)

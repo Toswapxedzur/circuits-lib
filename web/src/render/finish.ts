@@ -5,6 +5,13 @@ import { defaults, type Graphics } from '../viewSettings'
 // the scene and the final copy in that space, including the offscreen clear.
 const fragment = `
 uniform sampler2D colorMap;
+uniform sampler2D airMap;
+uniform bool hasAir;
+vec3 sceneColor(vec2 uv) {
+  vec3 base=texture2D(colorMap,uv).rgb;
+  if(hasAir) base+=(1.-base)*texture2D(airMap,uv).rgb;
+  return base;
+}
 uniform highp sampler2D depthMap;
 uniform mat4 projectionMatrix;
 uniform bool contactShading;
@@ -67,7 +74,7 @@ vec3 reflection(vec3 p, vec3 r, float footprint) {
     float confidence = (1. - smoothstep(1., 3., gap))
       * smoothstep(0., .045, min(edge.x, edge.y))
       * (1. - smoothstep(7., 17., travel));
-    return mix(fallback, texture2D(colorMap, uv).rgb, confidence);
+    return mix(fallback, sceneColor(uv), confidence);
   }
   return fallback;
 }
@@ -75,7 +82,7 @@ vec3 reflection(vec3 p, vec3 r, float footprint) {
 void main() {
   ivec2 coord = ivec2(gl_FragCoord.xy);
   float depth = texelFetch(depthMap, coord, 0).r;
-  vec3 base = texelFetch(colorMap, coord, 0).rgb;
+  vec3 base = sceneColor(gl_FragCoord.xy/vec2(textureSize(colorMap,0)));
   // Restore the depth for the placement preview and subsequent light passes.
   gl_FragDepth = depth;
   gl_FragColor = vec4(base, 1.);
@@ -122,10 +129,13 @@ export class Finish {
     samples: 4,
     depthTexture: new T.DepthTexture(1, 1),
   })
+  private air = new T.WebGLRenderTarget(1, 1, { depthBuffer: false })
   private screen = new T.Mesh(
     new T.PlaneGeometry(2, 2),
     new T.ShaderMaterial({
       uniforms: {
+        hasAir: { value: false },
+        airMap: { value: this.air.texture },
         colorMap: { value: this.frame.texture },
         depthMap: { value: this.depth },
         contactShading: { value: true },
@@ -153,7 +163,7 @@ export class Finish {
     this.screen.material.uniforms.reflections.value = options.reflections
   }
 
-  draw(scene: T.Scene, camera: T.PerspectiveCamera) {
+  draw(scene: T.Scene, camera: T.PerspectiveCamera, scatter?: () => void) {
     const { gl, frame } = this
     gl.getDrawingBufferSize(this.size)
     frame.setSize(this.size.x, this.size.y)
@@ -161,6 +171,17 @@ export class Finish {
     gl.setClearColor(this.background)
     gl.clear()
     gl.render(scene, camera)
+    // Resolve depth before sampling it; never sample an attached texture.
+    // The final pass and reflection queries read the same combined image.
+    this.screen.material.uniforms.hasAir.value = !!scatter
+    if (scatter) {
+      this.air.setSize(Math.ceil(this.size.x / 2), Math.ceil(this.size.y / 2))
+      gl.setRenderTarget(this.air)
+      gl.setClearColor(0)
+      gl.clear()
+      scatter()
+      gl.setClearColor(this.background)
+    }
     gl.setRenderTarget(null)
     gl.render(this.screen, camera)
   }
@@ -168,6 +189,7 @@ export class Finish {
   dispose() {
     this.screen.material.dispose()
     this.screen.geometry.dispose()
+    this.air.dispose()
     this.frame.dispose()
   }
 }

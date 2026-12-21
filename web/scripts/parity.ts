@@ -7,6 +7,7 @@ import { showcase } from '../src/showcase'
 import { demo, clientDevices } from '../src/board'
 import { flatDemo } from '../src/flat/circuit'
 import { bench, transitions } from '../tests/expansionFixture'
+import { illuminationFixture } from '../tests/illuminationFixture'
 import { sweep } from '../tests/motionFixture'
 import { Live } from '../src/sim/live'
 import { createSolver } from '../src/sim/spice'
@@ -33,6 +34,24 @@ blocked.parts.find((p) => p.model === 'spotlight')!.beamWidth = 56
 Object.assign(blocked.parts.find((p) => p.model === 'speaker')!, { x: 24, z: 48 })
 const warm = { ...opticsLab(), title: 'Warm sensor', gravity: 0, ambient: 0.5, temperature: 77 }
 warm.parts.find((p) => p.model === 'photo')!.control = 0.5
+const fog: Board = {
+  ...opticsLab(),
+  title: 'Scattering',
+  air: 'fog',
+  plateFilter: '#99ccff',
+  plateOpacity: 0.6,
+  plateIndex: 1.4,
+  plateReflectivity: 0.2,
+  plateAbsorption: 0.02,
+  plateRoughness: 0.45,
+}
+Object.assign(fog.parts.find((p) => p.model === 'spotlight')!, {
+  sourceSize: 3.5,
+  beamWidth: 52,
+  reflectivity: 0.4,
+  absorption: 0.1,
+  roughness: 0.5,
+})
 const stopped = sweep()
 stopped.title = 'Overload disconnect'
 stopped.parts.find((p) => p.model === 'slowmotor')!.tripCurrent = 0.08
@@ -43,6 +62,10 @@ const cases: [Board, number][] = [
   [stopped, 3],
   [opticsLab(), 3],
   [warm, 3],
+  [fog, 3],
+  [illuminationFixture('normal'), 2],
+  [illuminationFixture('haze'), 2],
+  [illuminationFixture('fog'), 2],
   [blocked, 3],
   [demo(), 1],
   [showcase(), 1],

@@ -102,3 +102,23 @@ Use the [web editor](../../web/README.md) on an empty development origin with Ch
 ## Baseboards
 
 Use the [board controls](../../web/src/BoardFields.tsx) with the [clouded plate](../../web/art/README.md#clouded-baseboard) in the Chinese web editor at device scale 1. At 1360 × 850 choose 新建设计 and select [16 × 9 in azure](board-new.png). Create the design and capture the [assembled slab](board-azure.png). In the design menu open 底板 and apply [24 × 14 in translucent plastic](board-clear.png). Return to 16 × 9 azure, then at 390 × 844 preview [13 × 10 in teal](board-phone.png) before applying. Verify that undo and redo restore the size and finish together.
+
+## Unified light transport
+
+[Clear](lighting/unified-clear.png) · [Normal](lighting/unified-normal.png) · [Haze](lighting/unified-haze.png) · [Fog](lighting/unified-fog.png) · [Surface controls](lighting/unified-controls.png)
+
+The [test fixture](../../web/tests/illuminationFixture.ts) powers a spotlight aimed at a mirror, a lamp, a green LED and a laser aimed at a splitter. The reflected laser hits a photodiode. The fixture stays outside the library. To regenerate, run the following in `web/` with dependencies installed.
+
+```sh
+node --import tsx --input-type=module <<'JS'
+import { writeFileSync } from 'node:fs'
+import { illuminationFixture } from './tests/illuminationFixture.ts'
+for (const air of ['clear','normal','haze','fog']) {
+  const board = illuminationFixture(air)
+  writeFileSync('build/'+air+'.json', JSON.stringify({format:'circuitslib-1', board, charges:{}, tick:0, running:false}))
+}
+JS
+npm run dev
+```
+
+In the Chinese web editor at 1360 × 850 and device scale 1, keep Fine quality and the default camera. Import each file, step 50 ms once, and capture the editor. For the last image start with Fog, expand Environment → World → Board surface, set the tint to `#c8ecff`, reflectivity to 78% and roughness to 12%. Reset the simulation and step once. The reference PNGs are converted from Browser MCP JPEG captures.
