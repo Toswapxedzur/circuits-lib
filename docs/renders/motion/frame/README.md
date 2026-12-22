@@ -1,6 +1,8 @@
 # Structural supports
 
-Eight alternatives per family, ready for design review. The blue mount denotes a structural part. Shafts, wheels and bearings keep their [orange mechanical mounts](../octagon/README.md). The metal on loose posts stays exposed. Each surface uses one texel per model pixel.
+The owner selected **pillar and beam A, board foot F, elbow B, fixed T-joint D and swivelling T-joint E** from `fac3790`. [View the five selected designs](selected.png). The comparison sheets retain all eight alternatives in each family.
+
+The blue mount denotes a structural part. Shafts, wheels and bearings keep their [orange mechanical mounts](../octagon/README.md). The metal on loose posts stays exposed. Each surface uses one texel per model pixel.
 
 | Sheet | Design decision | Physical reference |
 | --- | --- | --- |
@@ -14,8 +16,8 @@ The square sockets and the vertical swivel arrangement are CircuitsLib proposals
 
 ## Assembly and movement
 
-- The [rigid frame](span.png) uses feet B, uprights B, elbow joints C and beam D on the selected [clouded baseboard](../../baseboard/README.md). The support centres are 36 pixels apart, or three stud pitches.
-- The [fixed and swivelling examples](swing.gif) use feet C, pillars A and beam F. Compare fixed A on the left with swivel E on the right. The [eight moving joints](pivots.gif) show the rotating section in isolation. The illustrated sweep is a viewing choice. The joint permits a full turn when the attached beam has room.
+- The [rigid frame](span.png) uses feet F, uprights A, elbow joints B and beam A on the selected [clouded baseboard](../../baseboard/README.md). The support centres are 36 pixels apart, or three stud pitches.
+- The [fixed and swivelling examples](swing.gif) use feet F, pillars A and beam A. Compare fixed D on the left with swivel E on the right. The [eight moving joints](pivots.gif) show the rotating section in isolation. The illustrated sweep is a viewing choice. The joint permits a full turn when the attached beam has room.
 - A post is 24 pixels long. Each end seats 4 pixels into a 6 × 6 socket. The exposed span is 16 pixels. Each joint centre is 6 pixels from the end of a seated post. These structural posts are distinct from the 4 × 4 square drive shafts.
 - The previews demonstrate rigid connections and a single rotation axis. The lock lever and pin are visual alternatives. Physical latching, load limits, game connectors and collisions with nearby builds remain outside this artwork study.
 

@@ -20,6 +20,8 @@ FAMILIES={
     'tee':('Fixed T-joints',joints.TEE),
     'pivot':('Swivelling T-joints',joints.PIVOT),
 }
+# Owner's choices from fac3790, in comparison sheet order.
+PICKS={'column':'A','foot':'F','elbow':'B','tee':'D','pivot':'E'}
 SPLITS={}
 
 
@@ -107,39 +109,40 @@ def pivot_studies(models):
         body.finish()
 
 
-def frame(models):
+def frame(selected):
     # Mirrored elbow orientations over two feet, 36 px apart.
     b=Study('gantry')
     plain.tile(b,6,3,False,-36,-18,'cloud')
     parts=b.data['elements']
     for s in (-1,1):
-        parts+=place(models['foot',1],s*18,7,origin=0)
-        parts+=place(models['column',1],s*18,29)
-        parts+=place(models['elbow',2],s*18,47,-1 if s<0 else 2)
-    parts+=place(models['column',3],0,47,-1)
+        parts+=place(selected['foot'],s*18,7,origin=0)
+        parts+=place(selected['column'],s*18,29)
+        parts+=place(selected['elbow'],s*18,47,-1 if s<0 else 2)
+    parts+=place(selected['column'],0,47,-1)
     b.finish()
 
 
-def arm(models,moving):
+def arm(selected,moving):
     b=Study('swivel' if moving else 'fixed')
     plain.tile(b,3,3,False,-18,-18,'cloud')
     parts=b.data['elements']
-    parts+=place(models['foot',2],0,7,origin=0)
-    parts+=place(models['column',0],0,29)
-    parts+=place(models['column',0],0,65)
+    parts+=place(selected['foot'],0,7,origin=0)
+    parts+=place(selected['column'],0,29)
+    parts+=place(selected['column'],0,65)
     if moving:
-        joint=models['pivot',4]
-        parts+=place(joint[:SPLITS[4]],0,47)
+        joint=selected['pivot']
+        cut=SPLITS[ord(PICKS['pivot'])-65]
+        parts+=place(joint[:cut],0,47)
         rotor=Study('swing')
-        rotor.data['elements']=place(joint[SPLITS[4]:],0,47)
-        rotor.data['elements']+=place(models['column',5],18,47,-1)
+        rotor.data['elements']=place(joint[cut:],0,47)
+        rotor.data['elements']+=place(selected['column'],18,47,-1)
         assert connected(rotor.data['elements']) and separate(parts,rotor.data['elements'])
         rotor.finish()
         b.data['movables'].append(dict(part='swing',at=[0,0,0],bindingType='rotate',
                 axis=[0,1,0],channel='spin',pivot=[0,47,0],degPerUnit=1))
     else:
-        parts+=place(models['tee',0],0,47)
-        parts+=place(models['column',5],18,47,-1)
+        parts+=place(selected['tee'],0,47)
+        parts+=place(selected['column'],18,47,-1)
     b.finish()
 
 
@@ -147,7 +150,9 @@ if __name__=='__main__':
     models={(k,i):make(k,i) for k in FAMILIES for i in range(8)}
     verify(models)
     pivot_studies(models)
-    frame(models)
-    arm(models,False)
-    arm(models,True)
+    selected={key:models[key,ord(letter)-65] for key,letter in PICKS.items()}
+    (WORK/'picks.tsv').write_text(''.join(f'{k}\t{v}\n' for k,v in PICKS.items()))
+    frame(selected)
+    arm(selected,False)
+    arm(selected,True)
     preview.write_preview(WORK,['\t'.join([key,title,*names]) for key,(title,names) in FAMILIES.items()])

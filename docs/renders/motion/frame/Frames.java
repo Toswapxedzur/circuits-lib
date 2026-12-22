@@ -77,11 +77,26 @@ public final class Frames extends ApplicationAdapter {
         }
     }
 
+    void selected() throws IOException {
+        var s=new Sensors.Sheet(1750,475);
+        String[] names={"Pillar","Board foot","Elbow","Fixed tee","Swivel"};
+        var rows=Files.readAllLines(SRC.resolve("picks.tsv"));
+        int[] centres={145,535,936,1250,1570};
+        for(int i=0;i<rows.size();i++){
+            var fields=rows.get(i).split("\t");
+            int j=fields[1].charAt(0)-'A';
+            var part=pic(fields[0]+"_"+j,13,54,65,i==0?-100:100);
+            s.place(part,centres[i],199,i==1?460:315,375);
+            center(s,names[i]+"   /   "+fields[1],centres[i],433,31,LIGHT);
+        }
+        save(s,"selected");
+    }
+
     void span() throws IOException {
         var s=new Sensors.Sheet(1080,836);
         center(s,"Rigid frame",540,64,40,LIGHT);
         s.place(pic("gantry",9,41,40,100),540,430,958,670);
-        center(s,"Foot B    /    Uprights B    /    Elbows C    /    Beam D",540,798,28,MUTED);
+        center(s,"Foot F    /    Pillars and beam A    /    Elbows B",540,798,28,MUTED);
         save(s,"span");
     }
 
@@ -122,7 +137,7 @@ public final class Frames extends ApplicationAdapter {
             PartsStudy.trim(still);
             for(int i=0;i<frames.length;i++){
                 var page=new Sensors.Sheet(1120,726);
-                center(page,"Fixed tee   /   A",280,58,32,LIGHT);
+                center(page,"Fixed tee   /   D",280,58,32,LIGHT);
                 center(page,"Swivel   /   E",840,58,32,LIGHT);
                 var angle=(float)(-15-65*Math.sin(2*Math.PI*i/frames.length));
                 var image=free.frame(angle).getSubimage(200,38,560,640);
@@ -137,7 +152,7 @@ public final class Frames extends ApplicationAdapter {
     }
 
     @Override public void create(){
-        try {compare(); span(); if(animate){motion(); pivots();}}
+        try {compare(); selected(); span(); if(animate){motion(); pivots();}}
         catch(IOException ex){throw new IllegalStateException(ex);}
         Gdx.app.exit();
     }
