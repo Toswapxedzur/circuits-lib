@@ -1,6 +1,28 @@
 # Gear, pulley and belt studies
 
-Choose each letter independently. The [size comparison](sizes.png) illustrates gear C, pulley C and belt F. All 24 options have three generated sizes. The original comparison sheets below show the smallest examples. No letter or size has been selected yet.
+## Selected designs
+
+[Gear E with eight spokes](selected-gears.png) · [Pulley A and flat rubber belt A](selected-belts.png) · [Motion preview](selected.gif) · [Editable drawings](selected.py)
+
+The five sizes count teeth for gears and measure the distance between opposite drum flats for pulleys. All use the same 4 × 4 square shaft. Each gear has eight straight rectangular spokes spaced 45° apart. The pixel grid turns with each spoke, so the diagonal edges stay straight. The gear pitch radius is 1.5 pixels per tooth. Add the two pitch radii to find the shaft spacing.
+
+The pulley guides rise 3 px above the drum on either side of a 5 px lane. The 8 px pulley has a narrow orange sleeve to clear the belt. The rubber cross section is 5 × 2 px throughout. These examples pair equal pulleys on parallel shafts.
+
+| Gear teeth | Pitch radius | Pulley drum | Shaft spacing for belt | Resting inside length | Fitted inside length |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 | 12 px | 8 px | 2 studs | 74 px | 74.51 px |
+| 16 | 24 px | 16 px | 3 studs | 124 px | 125.02 px |
+| 24 | 36 px | 24 px | 4 studs | 174 px | 175.53 px |
+| 32 | 48 px | 32 px | 5 studs | 226 px | 226.04 px |
+| 40 | 60 px | 40 px | 6 studs | 276 px | 276.55 px |
+
+Use **2 px increments** for the resting inside length. For equal octagonal drums turning in phase, two straight runs and eight flats give a fitted length of `2C + 8D(√2 − 1)`, where C is shaft spacing and D is drum diameter in pixels. Round down to the nearest even pixel for a snug fit. Each example stretches less than 1%. One more stud between shafts adds 12 px to each run, or 24 px to the loop.
+
+All 15 gear pairs were checked for clearance over one tooth pitch. All five belt paths were checked at 25 angles. The preview drives a 16-tooth gear against a 24-tooth gear and shows a 174 px belt on two 24 px pulleys. Rotation is prescribed. Tooth contact, belt tension, slip and unequal pulley pairs remain open for physics work.
+
+## Earlier comparisons
+
+The [size comparison](sizes.png) illustrates gear C, pulley C and belt F. The original sheets below show the smallest examples from the three-size study. Gear E here has the original six spokes.
 
 | Part | Differences | Editable models |
 | --- | --- | --- |
@@ -44,6 +66,6 @@ The orange [mechanical socket](socket_art.py) has a 4 × 4 opening for [shaft A]
 
 ## Rebuild and checks
 
-Run `sh docs/renders/motion/transmission/render.sh` in the design checkout with JDK 21 and the display distribution installed. Append `still` to skip both GIFs. Intermediate assets live under `display/build/transmission`.
+Run `sh docs/renders/motion/transmission/render.sh selected` in the design checkout with JDK 21 and the display distribution installed. Omit `selected` to regenerate the earlier comparisons or replace it with `still` to skip their GIFs. Intermediate assets live under `display/build/transmission`.
 
 [models.py](models.py) checks distinct geometry, shaft fit, bearing placement, lane widths and tooth separation across one repeating pitch. [belt.py](belt.py) checks the supporting tangents and loop length at each displayed angle. [Transmission.java](Transmission.java) renders the comparison sheets and the 48-frame and 72-frame motion loops using the project renderer.

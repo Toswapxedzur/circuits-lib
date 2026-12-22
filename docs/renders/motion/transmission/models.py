@@ -41,7 +41,7 @@ def mesh(left_size=1,right_size=1):
         right=[rect(spacing,(pi/8-a+i*pi/4)/v,v) for i in range(8*v)]
         for f in left:
             for g in right:
-                if g[0][0]-f[0][0]<7: minimum=min(minimum,gap(f,g))
+                if g[0][0]-f[0][0]<9: minimum=min(minimum,gap(f,g))
     assert minimum>.03
     print(u*8,v*8,'minimum sampled tooth clearance',round(minimum,3))
 

@@ -15,10 +15,11 @@ public final class Transmission extends ApplicationAdapter {
     static final Color LIGHT=new Color(0xF2F6FF), MUTED=new Color(0xC3D2E4), CLASS=new Color(0xFFAC59);
     final ModelLoader loader=new ModelLoader();
 
-    static boolean animate;
+    static boolean animate,selected;
 
     public static void main(String[] args) throws IOException {
         CollectionPreview.writeSprites(SRC);
+        selected=args.length>0 && args[0].equals("selected");
         animate=args.length==0;
         var c=new Lwjgl3ApplicationConfiguration();
         c.setInitialVisible(false);
@@ -280,8 +281,102 @@ public final class Transmission extends ApplicationAdapter {
         PartsStudy.writeLoop(frames,OUT.resolve("drive.gif").toAbsolutePath().toString(),7);
     }
 
+    final class ChosenPair extends Stage {
+        final EngineRenderer.DynamicEntity[] moving=new EngineRenderer.DynamicEntity[2];
+        final boolean gear;
+        ChosenPair(boolean gear,int frame){
+            this.gear=gear;
+            if(!gear){
+                String id=frame==0?"rubber_24":"wrap_selected_"+frame;
+                engine.add(new ComponentInstance(loader.model(id),new com.badlogic.gdx.math.Matrix4()));
+            }
+            for(int i=0;i<2;i++){
+                String id=gear?(i==0?"spoke_16":"spoke_24"):"drum_24";
+                moving[i]=new EngineRenderer.DynamicEntity(loader.model(id));
+                engine.addEntity(moving[i]);
+            }
+            if(gear)setup(5,new Vector3(0,20,0),10,12,100);
+            else setup(8,new Vector3(0,20,0),18,48,100);
+        }
+
+        BufferedImage pose(int frame) {
+            float turn=(float)(90*(1-Math.cos(frame*Math.PI/24)));
+            for(int i=0;i<2;i++){
+                float x=gear?60*i-36:48*i-24;
+                float angle=gear && i==1?7.5f-turn*2/3:turn;
+                moving[i].pose.idt().translate(x,20,0).rotate(Vector3.Z,angle).translate(0,-20,0);
+            }
+            var art=capture().getSubimage(140,158,680,404);
+            PartsStudy.trim(art);
+            return art;
+        }
+    }
+
+    void selectedMotion() throws IOException {
+        var frames=new BufferedImage[48];
+        try(var gears=new ChosenPair(true,0)){
+            for(int f=0;f<=24;f++){
+                var s=new Sensors.Sheet(1400,488);
+                center(s,"16 and 24 teeth",350,45,30,LIGHT);
+                center(s,"24 px drums    /    174 px belt",1050,45,30,LIGHT);
+                try(var pair=new ChosenPair(false,f)){
+                    s.g.drawImage(gears.pose(f),10,66,null);
+                    s.g.drawImage(pair.pose(f),710,66,null);
+                }
+                s.g.dispose();
+                frames[f]=s.page;
+                if(f>0&&f<24)frames[48-f]=s.page;
+            }
+        }
+        PartsStudy.writeLoop(frames,OUT.resolve("selected.gif").toAbsolutePath().toString(),7);
+    }
+
+    void choices() throws IOException {
+        var gears=new Sensors.Sheet(2290,852);
+        var loops=new Sensors.Sheet(2290,1142);
+        gears.label("Eight-spoke gears",45,71,48,LIGHT);
+        center(gears,"E    /    4 × 4 square bore",1960,67,32,CLASS);
+        gears.rule(104);
+        loops.label("Double-flange pulleys",45,71,48,LIGHT);
+        center(loops,"A    /    Drum diameter",1960,67,32,CLASS);
+        loops.rule(104);
+        loops.label("Flat rubber belts",45,733,48,LIGHT);
+        center(loops,"A    /    Resting length and shaft spacing",1840,728,32,CLASS);
+        loops.rule(763);
+        int[] gx={160,460,835,1320,1930};
+        int[] px={186,540,930,1390,1955};
+        int[] bx={167,478,868,1350,1940};
+        int i=0;
+        for(String line:Files.readAllLines(SRC.resolve("index.tsv"))) {
+            var parts=line.split("\t");
+            int n=Integer.parseInt(parts[0]), pitch=12*Integer.parseInt(parts[1]);
+            var gear=pic("spoke_"+n,5,18,15,100);
+            gears.place(gear,gx[i],445,640,652);
+            center(gears,n+" teeth",gx[i],806,37,LIGHT);
+            var drum=pic("drum_"+n,9,63,33,100);
+            loops.place(drum,px[i],350,540,478);
+            center(loops,n+" px",px[i],637,37,LIGHT);
+            try(var stage=new Stage()){
+                for(int sign:new int[]{-1,1})
+                    stage.engine.add(new ComponentInstance(loader.model("drum_"+n),
+                            new com.badlogic.gdx.math.Matrix4().translate(sign*pitch/2f,0,0)));
+                stage.engine.add(new ComponentInstance(loader.model("rubber_"+n),new com.badlogic.gdx.math.Matrix4()));
+                stage.setup(5,new Vector3(0,20,0),17,42,100);
+                var fitted=PartsStudy.trim(stage.capture());
+                loops.place(fitted,bx[i],924,610,300);
+            }
+            center(loops,parts[2]+" px  ·  "+parts[1]+" studs",bx[i],1100,30,LIGHT);
+            i++;
+        }
+        save(gears,"selected-gears");
+        save(loops,"selected-belts");
+    }
+
     @Override public void create(){
-        try {compare(); profiles(); fit(); sizes(); if(animate){motion(); ratios();}}
+        try {
+            if(selected){choices(); selectedMotion();}
+            else {compare(); profiles(); fit(); sizes(); if(animate){motion(); ratios();}}
+        }
         catch(IOException ex){throw new IllegalStateException(ex);}
         Gdx.app.exit();
     }

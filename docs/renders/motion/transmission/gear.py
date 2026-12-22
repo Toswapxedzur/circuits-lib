@@ -12,9 +12,9 @@ def root(size):
     return 11*size-1
 
 
-def tooth(b,i,mat,depth,size):
+def tooth(b,i,mat,depth,size,*,start=None):
     k=round(i/size)%8
-    low,high=root(size),12*size+1
+    low,high=root(size) if start is None else start,12*size+1
     height=high-low
     light=(3,5,5,5,4,2,1,2)[k]
     back,front=-depth/2,depth/2
