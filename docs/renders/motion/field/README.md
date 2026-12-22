@@ -1,6 +1,10 @@
 # Environmental sensors and servos
 
-Eight options per part. Choose one letter in each row independently. All 48 use the same 3 × 2 board footprint and preview scale. Teal marks sensors and orange marks mechanisms, following the [mount colours](../README.md). The larger wind rotors need free space around the board.
+The owner selected **light colour A, optical distance A, wind speed F, air pressure A, compact servo B and heavy-duty servo F** from `828fb98`. [View the selected set](selected.png) · [Watch the wind rotor and both servo arms](selected.gif)
+
+The colour receiver faces up. The rangefinder and wind rotor face forward. Pressure A uses the metal lid with a central vent. The owner found the compact servo variants visually similar and chose B. The white nylon twin link identifies the compact unit and the gold twin arm identifies the larger one.
+
+The original comparisons retain eight options per part. All 48 use the same 3 × 2 board footprint and preview scale. Teal marks sensors and orange marks mechanisms, following the [mount colours](../README.md). The larger wind rotors need free space around the board.
 
 | Part | What changes | Editable drawing |
 | --- | --- | --- |
@@ -11,7 +15,7 @@ Eight options per part. Choose one letter in each row independently. All 48 use 
 | 5 · [Compact servo](compact.png) | The blue case carries a light nylon arm. The holes and slot go through the arm. B retains the earlier twin link. | [compact.py](compact.py) |
 | 6 · [Heavy-duty servo](torque.png) | The larger gearbox carries a metal arm. C has a 4 × 4 drive socket for the [selected square shaft](../octagon/README.md). F keeps the earlier gold twin arm on a wider case. | [torque.py](torque.py) |
 
-[Watch both servo sizes turn](servos.gif). The two sizes extend the [earlier B and F selections](../../expansion/README.md). Their capacity assignments are proposals. Each output shaft turns with its arm through a quarter turn and back. The arm moves above the case and the three contacts stay fixed. A linked rod, load and travel stops would need separate clearance checks.
+[Watch both servo sizes turn](servos.gif). The two sizes extend the [earlier B and F selections](../../expansion/README.md). The two case sizes are selected. Exact torque ratings remain open. Each output shaft turns with its arm through a quarter turn and back. The arm moves above the case and the three contacts stay fixed. A linked rod, load and travel stops would need separate clearance checks.
 
 ## Proposed connections
 
@@ -35,6 +39,6 @@ The snaps show the proposed connections for a game module with independent scala
 
 ## Regeneration
 
-From the design checkout with JDK 21 and the display distribution installed, run `sh docs/renders/motion/field/render.sh`. Append `still` to skip the two animations. The intermediate models and atlas are in `display/build/field`.
+From the design checkout with JDK 21 and the display distribution installed, run `sh docs/renders/motion/field/render.sh`. Append `still` to skip all animations. The intermediate models and atlas are in `display/build/field`.
 
-[models.py](models.py) checks eight distinct shapes per part, contact count, pixel alignment, face connectivity, box overlap and texture dimensions. It compares each servo endpoint with a rigid 90° rotation. It fits shaft A into heavy-duty C at both endpoints, checking contact at the four walls and the flange. For all 24 rotating assemblies it checks the swept radius against the fixed parts at overlapping heights or depths. [Field.java](Field.java) renders the six sheets and two 36-frame loops with the same upper-left light.
+[models.py](models.py) checks eight distinct shapes per part, contact count, pixel alignment, face connectivity, box overlap and texture dimensions. It compares each servo endpoint with a rigid 90° rotation. It fits shaft A into heavy-duty C at both endpoints, checking contact at the four walls and the flange. For all 24 rotating assemblies it checks the swept radius against the fixed parts at overlapping heights or depths. [Field.java](Field.java) renders the comparison sheets, the selected set and three 36-frame loops with the same upper-left light.

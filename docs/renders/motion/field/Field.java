@@ -15,6 +15,14 @@ public final class Field extends ApplicationAdapter {
     static final Color LIGHT=new Color(0xF2F6FF), MUTED=new Color(0xC3D2E4), TEAL=new Color(0x6AEBDB), ORANGE=new Color(0xFFB55C);
     final ModelLoader loader=new ModelLoader();
 
+    record Pick(String key,char letter) {
+        int index(){return letter-'A';}
+        String model(){return key+"_"+index();}
+    }
+    static final Pick[] PICKS={
+        new Pick("colour",'A'), new Pick("rangefinder",'A'), new Pick("wind",'F'),
+        new Pick("pressure",'A'), new Pick("compact",'B'), new Pick("torque",'F')
+    };
     static boolean animate;
 
     public static void main(String[] args) throws IOException {
@@ -77,7 +85,10 @@ public final class Field extends ApplicationAdapter {
         final EngineRenderer.DynamicEntity rotor;
         final com.badlogic.gdx.graphics.OrthographicCamera camera;
         final Vector3 pin,axis;
-        Stage(String id, String pivot) {
+        final int width,height;
+        Stage(String id, String pivot, int scale) {
+            width=42*scale;
+            height=50*scale;
             var coords=pivot.split(",");
             pin=new Vector3(Float.parseFloat(coords[0]),Float.parseFloat(coords[1]),Float.parseFloat(coords[2]));
             axis=coords[3].equals("Y")?Vector3.Y:Vector3.Z;
@@ -88,7 +99,7 @@ public final class Field extends ApplicationAdapter {
             engine.addEntity(rotor);
             engine.build();
             engine.setLightDir(-.63f,1.1f,-.38f);
-            camera=new com.badlogic.gdx.graphics.OrthographicCamera(960f/6,720f/6);
+            camera=new com.badlogic.gdx.graphics.OrthographicCamera(960f/scale,720f/scale);
             camera.position.set(36,85,100).add(centre);
             camera.lookAt(centre);
             camera.far=300;
@@ -103,8 +114,8 @@ public final class Field extends ApplicationAdapter {
             Gdx.gl.glClear(com.badlogic.gdx.graphics.GL20.GL_COLOR_BUFFER_BIT |
                            com.badlogic.gdx.graphics.GL20.GL_DEPTH_BUFFER_BIT);
             engine.render(camera);
-            var bytes=com.badlogic.gdx.utils.ScreenUtils.getFrameBufferPixels(354,210,252,300,true);
-            var image=new BufferedImage(252,300,BufferedImage.TYPE_INT_RGB);
+            var bytes=com.badlogic.gdx.utils.ScreenUtils.getFrameBufferPixels(480-width/2,360-height/2,width,height,true);
+            var image=new BufferedImage(width,height,BufferedImage.TYPE_INT_RGB);
             int[] pixels=((java.awt.image.DataBufferInt)image.getRaster().getDataBuffer()).getData();
             for(int i=0,k=0;i<pixels.length;i++,k+=4)
                 pixels[i]=((bytes[k]&255)<<16)|((bytes[k+1]&255)<<8)|(bytes[k+2]&255);
@@ -133,10 +144,9 @@ public final class Field extends ApplicationAdapter {
                 sheet.rule(top+49);
             }
             for(int i=0;i<8;i++) {
-                try(var stage=new Stage(row[0]+"_"+i,row[11+i])){
+                try(var stage=new Stage(row[0]+"_"+i,row[11+i],6)){
                     for(int f=0;f<pages.length;f++) {
-                        double phase=2*Math.PI*f/pages.length;
-                        float angle=wind?360f*f/pages.length:(float)(45*(1-Math.cos(phase)));
+                        float angle=angle(wind,f,pages.length);
                         var sheet=pages[f];
                         int x=135+270*(i%4), y=top+202+330*(i/4);
                         sheet.place(stage.frame(angle),x,y,252,300);
@@ -149,6 +159,52 @@ public final class Field extends ApplicationAdapter {
         PartsStudy.writeLoop(frames,OUT.resolve(id+".gif").toAbsolutePath().toString(),7);
     }
 
+    void selected(java.util.Map<String,String[]> groups) throws IOException {
+        var sheet=new Sensors.Sheet(1680,1100);
+        sheet.label("Environmental sensors and servos",40,68,44,LIGHT);
+        center(sheet,"Selected designs",1460,65,30,MUTED);
+        var pages=new Sensors.Sheet[animate?36:0];
+        var frames=new BufferedImage[pages.length];
+        for(int f=0;f<pages.length;f++){
+            pages[f]=new Sensors.Sheet(1200,502);
+            frames[f]=pages[f].page;
+        }
+        int column=0;
+        for(int i=0;i<PICKS.length;i++){
+            Pick p=PICKS[i];
+            String[] row=groups.get(p.key());
+            boolean wind=p.key().equals("wind");
+            boolean servo=row.length>11 && !wind;
+            Color ink=servo?ORANGE:TEAL;
+            int x=280+560*(i%3), y=96+495*(i/3);
+            if(i%3==0)sheet.rule(y);
+            int eye=wind||p.key().equals("rangefinder")?70:95;
+            var art=pic(p.model(),12,36,eye,100);
+            sheet.place(art,x,y+218,524,424);
+            center(sheet,row[1]+"   "+p.letter(),x,y+469,34,ink);
+            if(animate && (wind||servo)){
+                int cx=200+400*column++;
+                try(var stage=new Stage(p.model(),row[11+p.index()],9)){
+                    for(int f=0;f<pages.length;f++){
+                        var page=pages[f];
+                        page.place(stage.frame(angle(wind,f,pages.length)),cx,226,378,450);
+                        center(page,row[1]+"   "+p.letter(),cx,474,27,ink);
+                    }
+                }
+            }
+        }
+        save(sheet,"selected");
+        if(animate){
+            for(var page:pages)page.g.dispose();
+            PartsStudy.writeLoop(frames,OUT.resolve("selected.gif").toAbsolutePath().toString(),7);
+        }
+    }
+
+    static float angle(boolean wind,int frame,int count) {
+        double phase=2*Math.PI*frame/count;
+        return wind?360f*frame/count:(float)(45*(1-Math.cos(phase)));
+    }
+
     @Override public void create(){
         try {
             var rows=Files.readAllLines(SRC.resolve("index.tsv"));
@@ -158,6 +214,7 @@ public final class Field extends ApplicationAdapter {
                 compare(row);
                 groups.put(row[0],row);
             }
+            selected(groups);
             if(animate) {
                 motion("anemometers",groups.get("wind"));
                 motion("servos",groups.get("compact"),groups.get("torque"));
