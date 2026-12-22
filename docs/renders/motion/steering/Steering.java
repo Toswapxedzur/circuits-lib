@@ -120,7 +120,11 @@ public final class Steering extends ApplicationAdapter {
         final EngineRenderer.DynamicEntity[] joints=new EngineRenderer.DynamicEntity[2],
             stubs=joints.clone(), tyres=joints.clone(), links=joints.clone();
         Rig(){
-            fixed("deck",0,9,0,0);
+            this("deck",0);
+            stage.setup(6,new Vector3(0,23,1),0,132,100);
+        }
+        Rig(String board,float deckZ){
+            fixed(board,0,9,deckZ,0);
             fixed("strip_0",0,16,0,90);
             fixed("tower",0,0,0,0);
             for(int i=0;i<2;i++){
@@ -131,9 +135,8 @@ public final class Steering extends ApplicationAdapter {
                 tyres[i]=moving("road_B");
                 links[i]=moving("tie_A");
             }
-            stage.setup(6,new Vector3(0,23,1),0,132,100);
         }
-        BufferedImage pose(String row){
+        void turn(String row){
             var f=row.split("\t");
             float angle=Float.parseFloat(f[0]);
             column.pose.idt().rotate(Vector3.Y,angle);
@@ -149,6 +152,9 @@ public final class Steering extends ApplicationAdapter {
                 links[i].pose.idt().translate(Float.parseFloat(f[k+1]),31,Float.parseFloat(f[k+2]))
                     .rotate(Vector3.Y,Float.parseFloat(f[k+3])).rotate(Vector3.X,-90).translate(0,-20,0);
             }
+        }
+        BufferedImage pose(String row){
+            turn(row);
             var frame=new BufferedImage(960,464,BufferedImage.TYPE_INT_RGB);
             var g=frame.createGraphics();
             g.drawImage(stage.capture(),0,-128,null);
