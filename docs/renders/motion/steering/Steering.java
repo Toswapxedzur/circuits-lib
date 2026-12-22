@@ -43,7 +43,7 @@ public final class Steering extends ApplicationAdapter {
         return Artwork.capture(loader.model(id),scale,Sensors.BG,x,y,z,new ComponentEntity(),true);
     }
 
-    static final int WHEEL=0, ARM=1, KNUCKLE=0;
+    static final int WHEEL=1, ARM=6, KNUCKLE=5;
     final Transmission view=new Transmission();
 
     class Scene implements AutoCloseable {
@@ -78,6 +78,9 @@ public final class Steering extends ApplicationAdapter {
 
     void comparisons() throws IOException {
         int group=0;
+        int[] picks={WHEEL,ARM,KNUCKLE};
+        String[] titles={"Steering wheel","Steering arm","Steering knuckle"};
+        var selected=new Sensors.Sheet(1500,570);
         for(String line:Files.readAllLines(SRC.resolve("index.tsv"))){
             var f=line.split("\t");
             int height=new int[]{478,450,510}[group];
@@ -96,12 +99,19 @@ public final class Steering extends ApplicationAdapter {
                 if(img.getWidth()>478 || img.getHeight()>height-58)
                     throw new IllegalStateException(f[0]+i+" "+img.getWidth()+" x "+img.getHeight());
                 page.place(img,x,y+(height-56)/2,478,height-58);
+                if(i==picks[group]){
+                    int cx=250+group*500;
+                    center(selected,titles[group],cx,58,36,LIGHT);
+                    selected.place(img,cx,290,478,438);
+                    center(selected,(char)('A'+i)+"   /   "+f[2+i],cx,540,31,ORANGE);
+                }
                 page.label(""+(char)('A'+i),x-195,y+height-23,36,ORANGE);
                 page.label(f[2+i],x-140,y+height-24,32,LIGHT);
             }
             save(page,f[0]);
             group++;
         }
+        save(selected,"selected");
     }
 
     class Rig extends Scene {

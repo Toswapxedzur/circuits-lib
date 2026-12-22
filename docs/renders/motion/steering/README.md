@@ -1,8 +1,8 @@
 # Front steering for a wheeled board
 
-[Turn the wheels](motion.gif) · [Inspect a turn](assembly.png) · [Previous E/A/F linkage](../linkage/README.md)
+[Selected parts](selected.png) · [Turn the wheels](motion.gif) · [Inspect a turn](assembly.png) · [Previous E/A/F linkage](../linkage/README.md)
 
-Choose a letter independently in each row. The example uses wheel A, arm B and knuckle A. The three strips fasten to a [7 × 3 board](../../baseboard/README.md). The orange mounts are mechanical. No electric terminals are needed.
+The owner selected **wheel B (two spokes), arm G (high yoke) and knuckle F (narrow neck)** from `9607e42`. The assembly and motion preview use these choices. The three strips fasten to a [7 × 3 board](../../baseboard/README.md). The orange mounts are mechanical. No electric terminals are needed.
 
 | Part | What changes | Editable model |
 | --- | --- | --- |
