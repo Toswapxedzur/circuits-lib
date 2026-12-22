@@ -18,6 +18,8 @@ the **capacitor** — from scratch.
 
 ## Drawing real components
 
+Before drawing, check a real counterpart for each part. Record the reference and the features that explain what the part does. Use the same mount colour for every member of a functional class, across variants and sizes. Preserve the material colours of working surfaces and any functional markings. Record exceptions alongside the artwork. See the [proposed class colours and first mechanical studies](renders/motion/README.md).
+
 Start with the simplest familiar form of the real part. Apply this to **every option** and include it in briefs for independent artists. Keep the features a player needs to recognize the part, connect it and see what changes. Check that the part still reads at board scale with its name hidden.
 
 - Prefer a compact rectangular body, exposed terminals and a clear working feature. Use a flat face or zero-thickness lead where it reads clearly. Add a support, rim, screw or grille only when it explains the construction or the function.
