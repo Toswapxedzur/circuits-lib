@@ -4,6 +4,7 @@ import { useMemo } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { apertureLimit } from './illumination'
 import { beamWidth, brightness, sourceSize } from './lightPaths'
+import { interfaces } from './interfaces'
 import { inertia } from './mechanics'
 import { coilTurns } from './fields'
 import { builtIn, frictionOf, massOf, restitutionOf } from './worldModel'
@@ -120,7 +121,8 @@ export function PhysicsInspector({ p, editor, update, section }: Props) {
   const { board, notice, runtime } = editor
   const builtin = builtIn(p)
   const fixedDrive = ['winch', 'servo_b', 'servo_f', 'servo_compact', 'servo_heavy'].includes(p.model)
-  const linked = rotary(p) || board.parts.some((q) => q.driver === p.id && rotary(q))
+  const engaged = interfaces(board.parts).seats.has(p.id)
+  const linked = engaged || rotary(p) || board.parts.some((q) => q.driver === p.id && rotary(q))
   const rotating = linked || fixedDrive || (builtin && p.motor)
   const rotor = runtime?.rotors[p.id]
   const body = runtime?.bodies[p.id]
@@ -232,6 +234,7 @@ export function PhysicsInspector({ p, editor, update, section }: Props) {
           {!p.empty && !['photo', 'photodiode', 'solar_panel', 'color_sensor', 'collimator'].includes(p.model) && (
             <SurfaceControls p={p} update={update} notice={notice} />
           )}
+          {engaged && <p>{t('Square shaft engaged', '方轴已接合')}</p>}
           {builtin && !fixedDrive && (
             <label
               className="motor-enable"
@@ -294,6 +297,11 @@ export function PhysicsInspector({ p, editor, update, section }: Props) {
                 })
               }
             />
+            {p.model === 'rotor' && !p.joint && p.axis && p.axis !== 'y' && (
+              <button className="meter-reset" onClick={() => update({ axis: undefined })}>
+                <RotateCcw /> {t('Restore square shaft axis', '恢复方轴方向')}
+              </button>
+            )}
             {p.joint && <Driver p={p} editor={editor} update={update} />}
             {rotary(p) &&
               p.driver &&
@@ -309,7 +317,7 @@ export function PhysicsInspector({ p, editor, update, section }: Props) {
             {p.joint === 'hinge' && number('stiffness', t('Return (N·m/rad)', '复位刚度 (N·m/rad)'), 0.01)}
             {rotating && (
               <>
-                {!builtin && (
+                {!builtin && !engaged && (
                   <Choice
                     title={t('Axis', '旋转轴')}
                     values={['x', 'y', 'z'] as const}

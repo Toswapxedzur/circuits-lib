@@ -1,5 +1,6 @@
 import { fitsStuds, cableDevices, flexible, validLeads } from './cables'
 import { standSpec } from './stands'
+import { shaftSeat } from './interfaces'
 import { expanded } from './expansion'
 import metadata from './geometry/metadata.json'
 import ratings from './geometry/ratings.json'
@@ -283,6 +284,12 @@ export function snap(
       }
     }
   }
+  if (model === 'rotor')
+    for (const q of board.parts) {
+      if (q.x !== part.x || q.z !== part.z) continue
+      const seat = shaftSeat(q, part)
+      if (seat !== undefined) part.y = Math.max(part.y, seat)
+    }
   const reason = obstacle(board, part)
   return { part, valid: !reason, reason }
 }

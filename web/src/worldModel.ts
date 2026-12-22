@@ -1,3 +1,4 @@
+import { interfaces } from './interfaces'
 import { Matrix4, Quaternion, Vector3 } from 'three'
 import { isFibreSource, isFibreTarget } from './fibre'
 import { airOptions, beamWidthRange, limits } from './dynamics'
@@ -61,7 +62,7 @@ export function spinOf(board: Board, p: Part) {
 export function reconcile(board: Board, runtime?: PhysicalState, previous?: Board): PhysicalState {
   const next: PhysicalState = { bodies: {}, rotors: {}, reeds: {} }
   const old = previous && new Map(previous.parts.map((p) => [p.id, p]))
-  const drivers = new Set(board.parts.filter((p) => p.joint && p.joint !== 'spring').map((p) => p.driver))
+  const rig = interfaces(board.parts)
   for (const p of board.parts) {
     const q = old?.get(p.id)
     const same =
@@ -80,7 +81,7 @@ export function reconcile(board: Board, runtime?: PhysicalState, previous?: Boar
       const keep = !old || (p.ejected ? q?.ejected : same && q?.loose)
       next.bodies[p.id] = (keep && runtime?.bodies[p.id]) || initialBody(board, p)
     }
-    if (builtIn(p) || (p.joint && p.joint !== 'spring') || drivers.has(p.id))
+    if (builtIn(p) || rig.members.has(p.id))
       next.rotors[p.id] = (same && runtime?.rotors[p.id]) || { angle: 0, speed: 0, torque: 0 }
     if (
       p.tripCurrent &&
@@ -91,6 +92,14 @@ export function reconcile(board: Board, runtime?: PhysicalState, previous?: Boar
     if (p.model === 'reed' && same && runtime?.reeds[p.id] !== undefined)
       next.reeds[p.id] = runtime.reeds[p.id]
   }
+  // A newly seated keyed hub inherits the shaft phase. Disengaging removes
+  // the derived rotor without persisting an invisible driver reference.
+  for (const edge of rig.edges)
+    if (edge.kind === 'shaft') {
+      const shaft = next.rotors[edge.a.id]
+      const hub = next.rotors[edge.b.id]
+      next.rotors[edge.b.id] = { ...hub, angle: shaft.angle * edge.ratio, speed: shaft.speed * edge.ratio }
+    }
   return next
 }
 const record = (value: unknown) => value !== null && typeof value === 'object' && !Array.isArray(value)

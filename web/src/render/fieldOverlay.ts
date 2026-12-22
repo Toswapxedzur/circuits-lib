@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { sampleFields } from '../fields'
 import { initialBody } from '../geometry/colliders'
+import { interfaces } from '../interfaces'
 import { driveAxis } from '../mechanics'
 import type { Board, Part, Readings, V3 } from '../types'
 import { cellPose, poseOf } from '../worldModel'
@@ -95,6 +96,12 @@ export function fieldGlyphs(board: Board, readings: Readings) {
     }
   }
 
+  for (const { a, b, kind } of interfaces(board.parts).edges) {
+    if (kind === 'link') continue
+    const origin = new T.Vector3(a.x, a.y, a.z)
+    const span = new T.Vector3(b.x, b.y, b.z).sub(origin)
+    out.push({ kind, origin, span, color: drive })
+  }
   const byId = new Map(board.parts.map((p) => [p.id, p]))
   for (const p of board.parts) {
     if (!p.joint) continue

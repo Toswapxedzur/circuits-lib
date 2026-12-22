@@ -361,9 +361,23 @@ final class WebCircuit {
         String mode = string(board, "mode");
         if (board.has("temperature")) world.setTemperatureCelsius(board.get("temperature").getAsDouble());
         double ambient = mode.equals("3d") && board.has("ambient") ? board.get("ambient").getAsDouble() : 1;
+        // Match the browser's keyed seat in mounting coordinates. A rotor
+        // without a manual joint switches the engaged motor to back EMF.
+        record Seat(double x, double y, double z) {
+            Seat(JsonObject p, double offset) {
+                this(p.get("x").getAsDouble() + 0., p.get("y").getAsDouble() + offset, p.get("z").getAsDouble() + 0.);
+            }
+        }
+        Set<Seat> hubs = new HashSet<>();
+        if (mode.equals("3d")) for (JsonObject p : byId.values()) {
+            if (string(p, "model").equals("rotor") && !loose(p) && !p.has("joint") && !p.has("driver")
+                    && (!p.has("axis") || string(p, "axis").equals("y"))) hubs.add(new Seat(p, 3.5));
+        }
         Set<String> driven = new HashSet<>();
         byId.forEach((id, part) -> {
             if (part.has("motor") && bool(part, "motor")) driven.add(id);
+            if (!hubs.isEmpty() && string(part, "model").equals("slowmotor") && !loose(part)
+                    && hubs.contains(new Seat(part, 15.5))) driven.add(id);
             if (part.has("joint") && !string(part, "joint").equals("spring")) {
                 driven.add(id);
                 if (part.has("driver")) driven.add(string(part, "driver"));

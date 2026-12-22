@@ -23,6 +23,7 @@ interface Request {
 const rooms = new Map<string, PhysicalWorld>()
 // Each request decodes a fresh board. Keep only the last compiled netlist
 // per room, never a retained ray scene. Reuse requires identical inputs.
+const layouts = new WeakMap<PhysicalWorld, { key: string; parts: Board['parts'] }>()
 const plans = new WeakMap<PhysicalWorld, { key: string; devices: ReturnType<typeof devices> }>()
 let ready: ReturnType<typeof loadBullet> | undefined
 const bullet = () =>
@@ -40,9 +41,15 @@ async function compute(request: Request) {
   validateDynamics(board)
   if (board.parts.some((p) => !fitsStuds(board, p))) throw Error('Invalid stud position')
   validateRuntime(previous ?? board, request.runtime)
-  let runtime = reconcile(board, request.runtime, previous)
   let world = rooms.get(room)
   if (!world) rooms.set(room, (world = new PhysicalWorld(bullet)))
+  // Validation runs on every request. Only reuse immutable geometry after
+  // an exact value match so layout indexes survive JSON round trips.
+  const layout = layouts.get(world)
+  const layoutKey = JSON.stringify(board.parts)
+  if (layout?.key === layoutKey) board.parts = layout.parts
+  else layouts.set(world, { key: layoutKey, parts: board.parts })
+  let runtime = reconcile(board, request.runtime, previous)
   if (request.sample && readings) runtime = finishSample(board, runtime, readings)
   else if (readings || physics) runtime = await world.advance(board, runtime, readings ?? {}, physics)
   validateRuntime(board, runtime)

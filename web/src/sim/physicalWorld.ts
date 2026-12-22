@@ -1,9 +1,12 @@
 import { isExpansion } from '../board'
 import { stepInstruments } from '../expansion'
+import { constrainBodies, reactToContacts, solveBelts } from '../constraints'
+import { interfaces } from '../interfaces'
+import { stopAtContacts } from '../shaftContacts'
 import { fields } from '../fields'
 import { mechanicalForces, stepRotors } from '../mechanics'
 import { BoardPhysics, loadBullet } from '../render/physics'
-import type { Board, PhysicalState, Readings } from '../types'
+import type { Board, Part, PhysicalState, Readings } from '../types'
 import { validateRuntime } from '../worldModel'
 
 const dt = 1 / 60
@@ -46,14 +49,22 @@ export class PhysicalWorld {
     const switches = board.parts.some((p) => p.model === 'reed')
     if (!mobile && (paused || (!rotary && !switches))) return state
     if (mobile) this.physics ??= new BoardPhysics(await this.bullet())
+    const rig = interfaces(board.parts)
     let runtime = state
     for (let i = 0; i < 3; i++) {
       const scene = { ...board, runtime }
       const { forces, loads, reeds } = fields(scene, readings)
-      const rotors = paused || !rotary ? runtime.rotors : stepRotors(scene, readings, dt, loads)
+      const rotors = paused || !rotary ? runtime.rotors : stepRotors(scene, readings, dt, loads, rig)
+      if (rotary && !paused) {
+        solveBelts(rig, rotors, dt)
+        stopAtContacts(scene, rig, rotors, dt, readings, loads)
+      }
       const driven = { ...scene, runtime: { ...runtime, rotors, reeds } }
       if (mobile) mechanicalForces(driven, forces)
-      const bodies = this.physics?.advance(driven, dt, forces) ?? runtime.bodies
+      const impulses = mobile && rotary && !paused ? new Map<Part, number>() : undefined
+      const bodies = this.physics?.advance(driven, dt, forces, impulses) ?? runtime.bodies
+      if (impulses?.size) reactToContacts(rig, rotors, impulses)
+      if (mobile) constrainBodies(rig, bodies, rotors, board.gravity ?? 1, paused ? 0 : dt)
       runtime = { ...driven.runtime, bodies }
     }
     if (switches) runtime = { ...runtime, reeds: fields({ ...board, runtime }, readings).reeds }

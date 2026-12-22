@@ -1,4 +1,5 @@
 import { anchorPoints, contacts, invalidPlacementIndex, released } from './board'
+import { interfaces } from './interfaces'
 import { contact } from './flat/physics'
 import { physical, schematic } from './kit'
 import type { Board, Part } from './types'
@@ -67,21 +68,23 @@ export function removeItem(id: string) {
 
 // The graph is mechanical contact, independent of a switch's state or the
 // solver's readings. Include intermediate studs on long snap wires.
-function pins(p: Part) {
+function pins(board: Board, p: Part) {
   const coords = contacts(p, true).concat(studPins(p))
   const keys: string[] = ['part:' + p.id]
+  const seat = interfaces(board.parts).seats.get(p.id)
+  if (seat) keys.push('shaft:' + seat)
   for (const end of p.lead?.ends ?? []) if (end.target) keys.push('part:' + end.target)
   for (let i = 0; i < coords.length; i += 2) keys.push(contact([coords[i], coords[i + 1]]))
   return keys
 }
 export function neighbors(board: Board, selected: Part) {
-  const keys = new Set(pins(selected))
+  const keys = new Set(pins(board, selected))
   return board.parts.filter(
     (p) =>
       p.id !== selected.id &&
       (selected.lead?.ends.some((e) => e.target === p.id) ||
         p.lead?.ends.some((e) => e.target === selected.id) ||
-        pins(p).some((k) => !k.startsWith('part:') && keys.has(k))),
+        pins(board, p).some((k) => !k.startsWith('part:') && keys.has(k))),
   )
 }
 
@@ -90,13 +93,13 @@ export function connected(board: Board, ids: Set<string>) {
   const queue = board.parts.filter((p) => ids.has(p.id))
   const result = new Set(queue.map((p) => p.id))
   for (const p of board.parts) {
-    for (const key of pins(p)) {
+    for (const key of pins(board, p)) {
       if (!byPin.has(key)) byPin.set(key, [])
       byPin.get(key)!.push(p)
     }
   }
   for (const p of queue) {
-    for (const key of pins(p)) {
+    for (const key of pins(board, p)) {
       for (const next of byPin.get(key) ?? []) {
         if (!result.has(next.id)) {
           result.add(next.id)

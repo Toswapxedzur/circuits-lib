@@ -1,3 +1,4 @@
+import { interfaces } from './interfaces'
 import { Matrix4, Vector3 } from 'three'
 import { massProp } from './geometry/colliders'
 import { inertia, inertiaScale, motorResistance } from './mechanics'
@@ -329,7 +330,7 @@ export function fields(board: Board, readings: Readings) {
   const dipoles = new Set(samples.magnets.map((m) => m.id))
   const steel: Source[] = []
   const moving = new Set<string>()
-  const shafts = new Set(board.parts.flatMap((p) => (p.driver && p.joint !== 'spring' ? [p.driver] : [])))
+  const shafts = interfaces(board.parts).members
 
   function apply(id: string, force: Vector3, torque: Vector3) {
     const wrench = (forces[id] ??= { force: [0, 0, 0], torque: [0, 0, 0] })

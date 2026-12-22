@@ -1,3 +1,4 @@
+import { interfaces, type Train } from './interfaces'
 import { Vector3 } from 'three'
 import { initialBody, massProp } from './geometry/colliders'
 import { builtIn, massOf, poseOf } from './worldModel'
@@ -6,7 +7,7 @@ import type { Board, Part, Readings, RotorState, V3, Wrench } from './types'
 const bounded = (x: number, limit = 1e6) => Math.max(-limit, Math.min(limit, x))
 const rotary = (p: Part) => p.joint === 'shaft' || p.joint === 'gear' || p.joint === 'hinge'
 const compact = (p: Part) => p.model === 'servo_b' || p.model === 'servo_compact'
-const servo = (p: Part) => compact(p) || p.model === 'servo_f' || p.model === 'servo_heavy'
+export const servo = (p: Part) => compact(p) || p.model === 'servo_f' || p.model === 'servo_heavy'
 
 // The winch drum lies across the strip. The two horns have opposite
 // positive quarter turns in their baked drawings.
@@ -24,27 +25,11 @@ function constant(p: Part) {
 function winding(p: Part) {
   return Math.max(0.1, p.model === 'generator' ? (p.params?.[1] ?? 1) : (p.params?.[0] ?? 100) / 4)
 }
-// Design edits replace the parts array. Reuse its index across the three
-// mechanical substeps, the electrical pass and any field previews.
-const connections = new WeakMap<Part[], Map<string, Part[]>>()
-function followers(parts: Part[]) {
-  const cached = connections.get(parts)
-  if (cached) return cached
-  const children = new Map<string, Part[]>()
-  for (const p of parts) {
-    if (!rotary(p) || !p.driver) continue
-    const list = children.get(p.driver) ?? []
-    list.push(p)
-    children.set(p.driver, list)
-  }
-  connections.set(parts, children)
-  return children
-}
-function enabled(board: Board, p: Part) {
+export function enabled(board: Board, p: Part) {
   return (
     board.mode === '3d' &&
     builtIn(p) &&
-    (p.model === 'winch' || servo(p) || p.motor || rotary(p) || followers(board.parts).has(p.id))
+    (p.model === 'winch' || servo(p) || p.motor || rotary(p) || interfaces(board.parts).members.has(p.id))
   )
 }
 
@@ -56,10 +41,6 @@ export function motorEmf(board: Board, p: Part) {
   return !servo(p) && enabled(board, p)
     ? bounded(constant(p) * (board.runtime?.rotors[p.id]?.speed ?? 0))
     : undefined
-}
-
-function multiplier(p: Part) {
-  return (p.joint === 'gear' ? -1 : 1) * (p.ratio ?? 1)
 }
 
 function axisIndex(p: Part) {
@@ -181,16 +162,20 @@ export function stepRotors(
   readings: Readings,
   dt: number,
   loads: Record<string, number>,
+  rig = interfaces(board.parts),
 ): Record<string, RotorState> {
   const result: Record<string, RotorState> = {}
   if (board.mode !== '3d') return result
   if (dt <= 0) return board.runtime?.rotors ?? result
-  const children = followers(board.parts)
+  const stepped = new Set<string>()
 
   // A rigid tree has one degree of freedom. Reflect inertia by r² and torques
   // by r so every branch loads its driver and every mesh conserves power.
-  for (const root of board.parts) {
-    if (!(rotary(root) || enabled(board, root) || children.has(root.id))) {
+  for (const candidate of board.parts) {
+    if (stepped.has(candidate.id)) continue
+    const train = rig.members.get(candidate.id)
+    const root = train?.members[0].part ?? candidate
+    if (!(train || enabled(board, root))) {
       // Preserve legacy electrical ratings while making even an unloaded,
       // unlinked drive cast shadows and collide at its displayed phase.
       if (builtIn(root)) {
@@ -204,7 +189,6 @@ export function stepRotors(
       }
       continue
     }
-    if (rotary(root) && root.driver) continue
     const shafts: Shaft[] = []
     let momentum = 0,
       moment = 0,
@@ -232,21 +216,19 @@ export function stepRotors(
         maxSpeed = Math.min(maxSpeed, Math.max(a, b, 0))
       }
     }
-    // Index children breadth-first. Bounding the composed ratio prevents
-    // overflow when an imported train has hundreds of multiplicative stages.
-    append(root, 1)
-    for (const { part, ratio } of shafts) {
-      for (const child of children.get(part.id) ?? []) {
-        append(child, bounded(ratio * multiplier(child), 1e50))
+    if (train)
+      for (const { part, ratio } of train.members) {
+        stepped.add(part.id)
+        append(part, ratio)
       }
-    }
+    else append(root, 1)
 
     // Backward Euler for bearing drag and torsion. Apply a dry brake as a
     // bounded impulse so opposing loads can stall a shaft without reversing it.
     const impulse = momentum + effort * dt
     const friction = Math.sign(impulse) * Math.min(Math.abs(impulse), brake * dt)
     // Apply the speed limit once at the fastest shaft to preserve ratios.
-    const free = bounded((impulse - friction) / (moment + drag * dt), 500 / maxRatio)
+    const free = train?.jammed ? 0 : bounded((impulse - friction) / (moment + drag * dt), 500 / maxRatio)
     const speed = Math.max(minSpeed, Math.min(maxSpeed, free))
     const fraction = brake > 0 ? friction / (brake * dt) : 0
     const reactions = new Map<string, number>()
@@ -264,9 +246,11 @@ export function stepRotors(
         s.brake * fraction * Math.sign(ratio) -
         s.external +
         (reactions.get(part.id) ?? 0)
-      if (i && part.driver) {
-        const reaction = (torque - s.motor) * multiplier(part)
-        reactions.set(part.driver, bounded((reactions.get(part.driver) ?? 0) + reaction, 1e50))
+      const member = train?.members[i]
+      if (member?.parent) {
+        const reaction = (torque - s.motor) * member.factor
+        const parent = member.parent.id
+        reactions.set(parent, bounded((reactions.get(parent) ?? 0) + reaction, 1e50))
       }
       // At the drive, report applied motor + hand torque. A follower
       // reports torque transmitted across the joint in its own direction.
@@ -279,6 +263,40 @@ export function stepRotors(
     }
   }
   return result
+}
+
+// A mounted stop removes the remaining degree of freedom. Recompute
+// the load across each joint, including the reaction at the blocked part.
+// With multiple contacts the earliest hit takes the stopping impulse.
+export function stoppedTorques(
+  board: Board,
+  train: Train,
+  stop: Part,
+  readings: Readings,
+  loads: Record<string, number>,
+  dt: number,
+  next: Record<string, RotorState>,
+) {
+  const required = train.members.map(({ part, ratio }) => {
+    const s = shaftAt(board, part, ratio, readings, loads)
+    // The trial motion overcame dry friction before reaching the stop.
+    // Account for that load before assigning the remaining reaction.
+    const r = next[part.id]
+    const brake = s.brake * Math.sign(r.speed)
+    r.speed = 0
+    if (builtIn(part)) r.torque = bounded(s.motor)
+    return (-s.moment * s.speed) / dt + s.spring * r.angle + brake - s.external - s.motor
+  })
+  const index = train.members.findIndex((m) => m.part === stop)
+  const total = required.reduce((sum, t, i) => sum + t * train.members[i].ratio, 0)
+  required[index] -= total / train.members[index].ratio
+  const reactions = new Map<Part, number>()
+  for (let i = train.members.length - 1; i > 0; i--) {
+    const { part, parent, factor } = train.members[i]
+    const torque = required[i] + (reactions.get(part) ?? 0)
+    if (!builtIn(part)) next[part.id].torque = bounded(torque)
+    if (parent) reactions.set(parent, bounded((reactions.get(parent) ?? 0) + torque * factor, 1e50))
+  }
 }
 
 export function mechanicalForces(board: Board, forces: Record<string, Wrench>) {

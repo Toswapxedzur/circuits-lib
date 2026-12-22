@@ -1,6 +1,8 @@
 import { flexible, cablePieces } from '../cables'
 import type Ammo from 'ammojs3'
 import * as T from 'three'
+import { enabled, inertiaScale, servo } from '../mechanics'
+import { interfaces } from '../interfaces'
 import { visualBounds } from '../board'
 import { bindings, colliders, initialBody, massProp, skin } from '../geometry/colliders'
 import { angleOf, modelOf } from '../partState'
@@ -55,6 +57,7 @@ export function createEntityWorld(a: Bullet) {
   const start = new a.btTransform()
   const q = new T.Quaternion()
   const bodies = new Set<Body>()
+  let index = 0
   world.setGravity(vector)
   function setGravity(scale: number) {
     for (const body of bodies) if (!body.rigid.isStaticObject()) body.rigid.activate(true)
@@ -90,6 +93,7 @@ export function createEntityWorld(a: Bullet) {
     const info = new a.btRigidBodyConstructionInfo(mass, motion, shape, vector)
     const rigid = new a.btRigidBody(info)
     a.destroy(info)
+    rigid.setUserIndex(++index)
     rigid.setFriction(0.9)
     if (kinematic) {
       rigid.setCollisionFlags(2) // CF_KINEMATIC_OBJECT
@@ -283,13 +287,37 @@ export function createEntityWorld(a: Bullet) {
     q.set(rotation.x(), rotation.y(), rotation.z(), rotation.w()).normalize()
     return out.makeRotationFromQuaternion(q).setPosition(v.x(), v.y(), v.z())
   }
-  function step(dt: number, beforeTick?: () => void) {
+  function contacts(
+    collect: (id: number, point: Ammo.btVector3, normal: Ammo.btVector3, impulse: number) => void,
+  ) {
+    for (let i = 0; i < dispatcher.getNumManifolds(); i++) {
+      const m = dispatcher.getManifoldByIndexInternal(i)
+      for (let j = 0; j < m.getNumContacts(); j++) {
+        const point = m.getContactPoint(j)
+        const impulse = point.getAppliedImpulse()
+        if (!impulse) continue
+        const normal = point.get_m_normalWorldOnB()
+        collect(m.getBody0().getUserIndex(), point.getPositionWorldOnA(), normal, impulse)
+        collect(m.getBody1().getUserIndex(), point.getPositionWorldOnB(), normal, -impulse)
+      }
+    }
+  }
+  function step(dt: number, beforeTick?: (half?: number) => void, afterTick?: () => void) {
     fraction += T.MathUtils.clamp(dt * 60, 0, 5)
     const ticks = Math.floor(fraction)
     fraction -= ticks
     for (let i = 0; i < ticks; i++) {
-      beforeTick?.()
-      world.stepSimulation(1 / 60, 5, 1 / 120)
+      if (afterTick) {
+        // A brief impact can end before the second contact manifold.
+        for (let half = 0; half < 2; half++) {
+          beforeTick?.(half)
+          world.stepSimulation(1 / 120, 1, 1 / 120)
+          afterTick()
+        }
+      } else {
+        beforeTick?.()
+        world.stepSimulation(1 / 60, 5, 1 / 120)
+      }
     }
     return ticks
   }
@@ -315,6 +343,7 @@ export function createEntityWorld(a: Bullet) {
   }
   return {
     addBox,
+    contacts,
     tray,
     mount,
     move,
@@ -591,13 +620,78 @@ export class BoardPhysics {
     this.previous = board
   }
 
-  advance(board: Board, dt: number, forces: Record<string, Wrench> = {}): Record<string, BodyState> {
+  // Convert the solver's normal impulse at the contact point into a signed
+  // angular impulse at the actual pivot, including counter-rotating pinions.
+  private reactions(board: Board, impulses: Map<Part, number>) {
+    const shafts = new Map<number, { part: Part; pivot: T.Vector3; axis: T.Vector3 }>()
+    const rig = interfaces(board.parts)
+    for (const p of board.parts) {
+      const entries = this.fixed.get(p.id)
+      if (!entries || !board.runtime?.rotors[p.id] || (!rig.members.has(p.id) && !enabled(board, p))) continue
+      const root = entries[0].pose
+      if (!builtIn(p)) {
+        const pivot = new T.Vector3().setFromMatrixPosition(root)
+        const axis = axes[p.axis ?? 'y'].clone().transformDirection(root)
+        for (const e of entries) shafts.set(e.body.rigid.getUserIndex(), { part: p, pivot, axis })
+      } else
+        bindings(modelOf(board, p), p.empty).forEach((m, i) => {
+          if (m.channel !== 'spin' || !m.pivot || !m.axis) return
+          const pivot = new T.Vector3(...m.at).add(new T.Vector3(...m.pivot)).applyMatrix4(root)
+          const axis = new T.Vector3(...m.axis)
+            .transformDirection(root)
+            .multiplyScalar(m.degPerUnit / (servo(p) ? 1 : 360))
+          shafts.set(entries[i + 1].body.rigid.getUserIndex(), { part: p, pivot, axis })
+        })
+    }
+    if (!shafts.size) return
+    return () =>
+      this.world.contacts((id, point, normal, impulse) => {
+        const joint = shafts.get(id)
+        if (!joint) return
+        const arm = new T.Vector3(...components(point)).sub(joint.pivot)
+        const torque = arm.cross(new T.Vector3(...components(normal))).dot(joint.axis)
+        impulses.set(joint.part, (impulses.get(joint.part) ?? 0) + torque * impulse * inertiaScale)
+      })
+  }
+
+  advance(
+    board: Board,
+    dt: number,
+    forces: Record<string, Wrench> = {},
+    impulses?: Map<Part, number>,
+  ): Record<string, BodyState> {
+    const starts = new Map<Mounted, T.Matrix4>()
+    if (impulses)
+      for (const entries of this.fixed.values())
+        for (const entry of entries) if (entry.moving) starts.set(entry, entry.pose)
     if (board !== this.previous) this.sync(board)
     if (!this.loose.size) return {}
-    const ticks = this.world.step(dt, () => {
-      for (const [id, { body }] of this.loose)
-        if (Object.hasOwn(forces, id)) this.world.apply(body, forces[id])
-    })
+    const collect = impulses ? this.reactions(board, impulses) : undefined
+    // Splitting Bullet steps requires interpolating kinematic transforms
+    // too. Reaching the final pose on step one would double impact speed.
+    const midpoints = new Map<Mounted, T.Matrix4>()
+    if (collect)
+      for (const entries of this.fixed.values())
+        for (const entry of entries) {
+          const from = starts.get(entry)
+          if (!from || from === entry.pose) continue
+          const q = new T.Quaternion()
+            .setFromRotationMatrix(from)
+            .slerp(new T.Quaternion().setFromRotationMatrix(entry.pose), 0.5)
+          const at = new T.Vector3()
+            .setFromMatrixPosition(from)
+            .lerp(new T.Vector3().setFromMatrixPosition(entry.pose), 0.5)
+          midpoints.set(entry, new T.Matrix4().makeRotationFromQuaternion(q).setPosition(at))
+        }
+    const ticks = this.world.step(
+      dt,
+      (half) => {
+        for (const [entry, mid] of midpoints) this.world.move(entry.body, half === 0 ? mid : entry.pose)
+        for (const [id, { body }] of this.loose)
+          if (Object.hasOwn(forces, id)) this.world.apply(body, forces[id])
+      },
+      collect,
+    )
     // A very wide accessory can push a shared wall past the edge of the
     // slab. Keep smaller pieces over the floor on just those widened axes.
     const travel = { x: this.wallX > board.cols * 6, z: this.wallZ > board.rows * 6 }

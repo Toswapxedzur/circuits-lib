@@ -1,3 +1,7 @@
+import { readFileSync } from 'node:fs'
+import { PhysicalWorld } from '../src/sim/physicalWorld'
+import { loadBullet } from '../src/render/physics'
+import { hybridFixture, impactFixture } from '../tests/hybridFixture'
 import { fieldFixture } from '../tests/fieldFixture'
 import { rotateEnd } from '../src/cables'
 import { studFixture, cableFixture } from '../tests/cableFixture'
@@ -64,6 +68,7 @@ turned.parts[2] = rotateEnd(turned.parts[2], 1)
 const protectedSensor = fieldFixture()
 protectedSensor.title = 'Sensor input overload'
 protectedSensor.parts.find((p) => p.model === 'color_sensor')!.tripCurrent = 0.01
+const impact = impactFixture()
 const cases: [Board, number][] = [
   [protectedSensor, 3],
   [turned, 3],
@@ -72,6 +77,8 @@ const cases: [Board, number][] = [
   [studFixture(), 3],
   [{ ...bench(), finish: 'azure' }, 24],
   [transitions(), 24],
+  [hybridFixture(), 10],
+  [hybridFixture(true), 22],
   [{ ...sweep(), finish: 'clear' }, 22],
   [stopped, 3],
   [opticsLab(), 3],
@@ -110,6 +117,9 @@ const cases: [Board, number][] = [
     ]),
     100,
   ],
+  // Paused rooms continue settling free bodies between step requests.
+  // Compare this final case on the uninterrupted 50 ms simulation clock.
+  [impact, 8],
 ]
 
 const wasm = await createSolver()
@@ -138,7 +148,12 @@ try {
   let revision = -1
   for (const [board, count] of cases) {
     const plan = clientDevices(board)
-    const live = new Live(wasm)
+    const live = new Live(
+      wasm,
+      new PhysicalWorld(() =>
+        loadBullet(readFileSync(new URL('../node_modules/ammojs3/dist/ammo.wasm.wasm', import.meta.url))),
+      ),
+    )
     live.configure(board)
     const charges: Charges = {}
     const lights: Record<string, number> = {}
@@ -146,7 +161,7 @@ try {
       JSON.stringify({
         type: revision < 0 ? 'open' : 'edit',
         shared: false,
-        running: false,
+        running: board === impact,
         board,
         devices: plan,
         charges,
@@ -173,8 +188,10 @@ try {
         await receive('state', ++revision, tick - 1)
       }
       const { readings: local, runtime } = await live.solve(charges, lights)
-      socket.send(JSON.stringify({ type: 'step', revision }))
-      await receive('state', ++revision, tick)
+      if (board !== impact) {
+        socket.send(JSON.stringify({ type: 'step', revision }))
+        await receive('state', ++revision, tick)
+      }
       const frame = await receive('frame', revision, tick)
       const remote: Readings = frame.readings
       if (board === protectedSensor && tick === 2) assert.ok(frame.runtime.tripped.color_sensor)
@@ -189,6 +206,21 @@ try {
               Math.abs(frame.runtime.instruments[id][key] - v) < 1e-5,
               board.title + ' ' + tick + ' ' + id + ' ' + key,
             )
+        for (const [id, body] of Object.entries(runtime.bodies)) {
+          for (const k of ['position', 'rotation', 'velocity', 'angular'] as const)
+            assert.ok(
+              body[k].every((v, i) => Math.abs(frame.runtime.bodies[id][k][i] - v) < 1e-4),
+              board.title +
+                ' ' +
+                tick +
+                ' ' +
+                id +
+                ' ' +
+                k +
+                ' ' +
+                JSON.stringify([body[k], frame.runtime.bodies[id][k]]),
+            )
+        }
         for (const [id, rotor] of Object.entries(runtime.rotors)) {
           for (const k of ['speed', 'torque', 'angle'] as const)
             assert.ok(

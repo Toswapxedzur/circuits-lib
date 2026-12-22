@@ -1,3 +1,4 @@
+import { shaftSeat } from './interfaces'
 import { Ray, Vector3 } from 'three'
 import { anchorPoints, contacts, mountHeight, validPlacement } from './board'
 import { flexible, validLeads, studPins, seatClips, local, onStud, leadOf, fitsStuds } from './cables'
@@ -75,6 +76,12 @@ export function placeAlongRay(
     const reach = feet.reduce((r, f) => Math.max(r, Math.hypot(f.x, f.y, f.z)), 0) + pitch * 1.05
     for (const host of board.parts) {
       if (moving.has(host.id) || host.loose || flexible(host)) continue
+      if (host.model === 'slowmotor')
+        for (const part of template) {
+          const seat = shaftSeat(host, part)
+          if (seat !== undefined && (options.layer === undefined || seat - part.y === options.layer))
+            add(host.x - part.x, seat - part.y, host.z - part.z)
+        }
       const tops = contacts(host, true),
         bottoms = anchorPoints(host)
       let radius = 0
