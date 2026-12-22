@@ -1,17 +1,37 @@
-# Translucent ground
+# Open bay
 
-[Board view](ground.png) · [Horizon](horizon.png) · [Bare ground](detail.png) · [Seamless RGBA material](glass.png)
+![Daylight with the reference build](horizon.png)
 
-The 7 × 5 [clouded board](../baseboard/README.md) rests on the plane at y = 0. Each cross marks four stud intervals on each axis. Smaller ticks mark the halfway points. Short stepped patches carry a reflection across the glass without outlining individual cells. The base film has 48/255 opacity (about 19%). The crosses reach 87/255 (34%). The sky and the lower cloud layer are separate from the material.
+[Sunset](sunset.png) · [Mist](mist.png) · [Empty bay](bay.png) · [Board from above](ground.png) · [Surface detail](detail.png) · [Transparent tile](glass.png)
 
-[Glass.java](Glass.java) paints a 768 × 768 tile at one model pixel per texel. It wraps each whole stroke across the tile boundary. [ground.frag](ground.frag) intersects each viewing ray with the ground, so the plane extends both ways on X and Z. The tile repeats every 64 stud pitches. Filtering softens the small marks in the distance. The far tint fades into the horizon. The board casts a preview shadow sized for the sample plate.
+The morning view leaves a gap between the mountain ranges for tall builds. The default sun sits in the upper left. Its reflection lands beside the board, leaving the parts in the clearest part of the frame. Sunset moves the sun to the right. Mist softens the shadows and hides the disc.
 
-## Preview on Mini2
+The 7 × 5 [board](../baseboard/README.md) carries solar panel C, wind sensor F and air pressure sensor A for scale and lighting checks. This is a design study. The parts are posed for the screenshot. Weather has no effect on circuit values or physics.
 
-Run `sh docs/renders/ground/render.sh` from the checkout with the existing display distribution and JDK 21. The render checks that moving one pitch changes the pattern, moving one million tile spans either way on either axis preserves it, and zero opacity reveals the plain test backdrop.
+## Standalone preview
 
-Add `live` for the standalone viewer. Arrow keys move along X and Z. W/S change inclination, Q/E change distance and A/D adjust opacity. B toggles the board, R resets and Escape closes the viewer.
+From the checkout on Mini2, run `sh docs/renders/ground/render.sh live` with the existing display distribution and JDK 21. The image fills the window. F12 saves a clean PNG in `display/build/ground/shots/`.
 
-The first study used a plain sky. The second added distant stepped clouds behind the material and tightened the shadow to seat the plate. The final study reduced the contrast of the crosses and ticks and lowered the horizon camera. Local drafts are in `display/build/ground/v1` and `v2`.
+| Keys | Action |
+| --- | --- |
+| 1 / 2 / 3 | Morning, sunset or mist. Each recalls its own sun and cloud settings. |
+| Z / X | Decrease or increase cloud cover |
+| J / L and I / K | Move the sun left/right and up/down |
+| A / D | Decrease or increase ground opacity over the ocean |
+| Arrows | Pan along the world X and Z axes |
+| W / S and Q / E | Raise/lower the view angle and move farther/closer |
+| B / T | Toggle the build and switch between the station and bare board |
+| R / Escape | Reset or exit |
 
-This design preview leaves game collision, dynamic shadows and editor integration open.
+## Editable artwork
+
+- [board.py](board.py) wraps the [board's cloud strokes](../baseboard/cloud.py) across all four tile edges. [Glass.java](Glass.java) maps seven tones to sea glass at 48/255 opacity throughout. There are no registration marks. Each texel covers one model pixel. The tile repeats every 56 stud intervals.
+- [ground.frag](ground.frag) draws the ocean behind the translucent plane at world Y = 0. The plane extends along both axes. Its texture stays fixed in the world and becomes softer toward the horizon. The sample plate has a contact shadow sized for its footprint.
+- [islands.glsl](islands.glsl) defines stepped peaks and sunlit slopes. [clouds.glsl](clouds.glsl) controls cloud shapes and extra banks at high coverage.
+- [Ground.java](Ground.java) holds the camera, presets and input. One sun direction drives the sky, water glints, plate shadow direction and component lighting. The preview compiles its lighting changes into temporary renderer copies under `display/build/ground/`. The game renderer is unchanged.
+
+## Verification
+
+Run `sh docs/renders/ground/render.sh` to regenerate all six views and the tile. The render compares the sky, reflected light and panel when moving the sun and changing cloud cover independently. It checks both axes at positive and negative one million tile periods, verifies that a one-stud pan moves the pattern, and checks zero opacity against a plain backdrop.
+
+In the first study the rotor touched the horizon. Raising the camera separated them. A second pass tuned the warm light and cloud height. The final rotor pose exposes the supporting mast. Review the same composition across all three weather presets to check the silhouette and mount colours.

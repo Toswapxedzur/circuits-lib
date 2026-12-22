@@ -3,41 +3,64 @@ in vec2 pos;
 out vec4 pixel;
 uniform sampler2D field;
 uniform vec3 forward, right, up, eye;
-uniform vec2 origin, cloudOffset;
-uniform float opacity;
+uniform vec2 origin, sun;
+uniform float opacity, mood, clouds;
 uniform int pass, showBoard, proof;
 
-// Stepped cloud silhouettes on a distant layer of the sky, independent of
-// the ground's projection. They stay visible through the thin film.
-float cloud(vec2 p) {
-    vec2 q=floor(p);
-    float edge=max(abs(q.x+1.)-17.,abs(q.y)-1.);
-    edge=min(edge,max(abs(q.x-2.)-13.,abs(q.y-2.)-1.));
-    edge=min(edge,max(abs(q.x-4.)-6.,abs(q.y-4.)-1.));
-    edge=min(edge,max(abs(q.x+6.)-4.,abs(q.y-3.)-1.));
-    edge=min(edge,max(abs(q.x+18.)-6.,abs(q.y+1.)));
-    edge=min(edge,max(abs(q.x-11.)-7.,abs(q.y+2.)));
-    edge=min(edge,max(abs(q.x-22.)-2.,abs(q.y)));
-    return step(edge,0.)*(.8+.05*q.y);
+#include "clouds.glsl"
+#include "islands.glsl"
+
+vec3 palette(vec3 clear, vec3 dusk, vec3 mist) {
+    return mix(mix(clear,dusk,min(mood,1.)),mist,max(0.,mood-1.));
 }
 
-vec3 sky(vec3 d) {
-    vec3 horizon=vec3(.846,.901,.962);
-    vec3 apex=vec3(.313,.45,.753);
-    vec3 low=vec3(.347,.492,.663);
-    float light=smoothstep(-.6,.65,-d.x);
-    vec3 base=mix(horizon,d.y>0.0?apex:low,1.-exp(-2.5*abs(d.y)))+
-        vec3(.071,.043,.021)*light;
-    vec2 farPlane=eye.xz+d.xz*((d.y>0.?148.-eye.y:124.+eye.y)/max(abs(d.y),.001));
-    vec2 q=vec2(dot(farPlane,vec2(.87727,-.48)),dot(farPlane,vec2(.48,.87727)));
-    vec2 cell=mod(q/3.+cloudOffset+vec2(1.,2.),vec2(188.,103.));
-    float cover=cloud(cell-vec2(44.,29.))+.68*cloud((cell-vec2(125.,80.))*.72)
-        +.64*cloud((cell-vec2(142.,23.))*1.47);
-    if(d.y>0.){
-        vec2 patch=vec2(dot(d.xz,vec2(.87727,-.48)),d.y)*132.;
-        cover=.9*cloud(patch-vec2(-34.,10.))+.7*cloud((patch-vec2(49.,7.))*1.45);
-    }
-    return mix(base,vec3(.964,.981,1.),cover*smoothstep(.02,.12,abs(d.y))*(d.y>0.?.55:.17));
+// A single world-space direction anchors the sun, the reflection and shadows.
+const vec2 across=vec2(.8772685,-.48);
+const vec2 ahead=vec2(-.48,-.8772685);
+vec2 view(vec3 d){
+    return vec2(dot(d.xz,across),d.y)/max(.01,dot(d.xz,ahead));
+}
+
+float shine(){
+    return (1.-smoothstep(1.,2.,mood))*(1.-.43*clouds);
+}
+
+vec3 daylight(vec2 uv){
+    vec3 blue=palette(vec3(.28,.68,.914),vec3(.55,.55,.84),vec3(.57,.73,.8));
+    vec3 air=palette(vec3(.89,.964,.984),vec3(1.,.836,.731),vec3(.88,.937,.952));
+    vec3 gold=palette(vec3(1.,.945,.751),vec3(1.,.664,.449),air);
+    vec3 sky=mix(air,blue,1.-exp(-4.7*uv.y));
+    float dist=distance(uv,sun);
+    sky=mix(sky,gold,shine()*(.88*exp(-6.5*dist)+.15*exp(-3.*dist)));
+    sky=mix(sky,vec3(1.,.999,.907),shine()*exp(-max(0.,dist-.033)*37.));
+    // An octagonal disc, on the same small grid as the cloud edges.
+    vec2 p=abs((floor((uv-sun)/.003)+.5)*.003);
+    float disc=max(max(p.x,p.y),.707107*(p.x+p.y));
+    if(disc<.0345)sky=mix(sky,vec3(1.,1.,.936),1.-smoothstep(1.,2.,mood));
+    sky=addClouds(sky,uv,clouds,mood,sun);
+    return addIslands(sky,uv,mood,sun);
+}
+
+vec3 ocean(vec2 uv,vec4 film) {
+    // A shallow band of haze keeps the horizon bright. The visible ocean
+    // sits behind the transparent ground and never carries registration marks.
+    float y=-uv.y;
+    vec3 rim=palette(vec3(.72,.898,.948),vec3(.985,.792,.736),vec3(.815,.895,.924));
+    vec3 bay=palette(vec3(.41,.798,.869),vec3(.654,.684,.851),vec3(.531,.74,.811));
+    vec3 deep=palette(vec3(.309,.637,.81),vec3(.36,.467,.709),vec3(.293,.526,.644));
+    vec3 sea=mix(rim,bay,1.-exp(-7.*y));
+    sea=mix(sea,deep,1.-exp(-1.45*y));
+    float offset=(film.r-.612)*min(opacity,1.);
+    float band=floor(y*324.);
+    vec2 mirror=vec2(uv.x+offset*.043+.006*sin(.83*band),y*.97+.002*cos(.66*band));
+    sea=mix(sea,addIslands(sea,mirror,mood,sun),.5*(1.-smoothstep(0.,.11,y)));
+    float lane=abs(uv.x-sun.x+offset*.105);
+    float width=.063+.24*y;
+    float glimmer=exp(-lane/width)*(1.-smoothstep(.06,.68,y));
+    vec3 gold=palette(vec3(1.,.975,.807),vec3(1.,.765,.531),rim);
+    sea=mix(sea,gold,shine()*(glimmer*.88+.16*exp(-5.*lane-7.*y)));
+    float fleck=smoothstep(.045,.26,offset)*glimmer;
+    return mix(sea,vec3(1.,1.,.95),clamp(shine()*fleck*1.55,0.,1.));
 }
 
 float rect(vec2 point, vec2 halfSize,float feather){
@@ -47,23 +70,24 @@ float rect(vec2 point, vec2 halfSize,float feather){
 
 void main(){
     vec3 ray=normalize(forward+right*pos.x+up*pos.y);
+    vec2 uv=view(ray);
+    float t=eye.y/max(.00001,-ray.y);
+    vec4 surface=texture(field,(ray.xz*t+origin+.5)/vec2(textureSize(field,0)));
+    float distanceFade=smoothstep(145.,710.,t);
+    surface=mix(surface,vec4(.612,.8,.882,.188),distanceFade);
     if(pass==0){
-        pixel=vec4(proof==1?vec3(.42,.57,.69):sky(ray),1.);
+        vec3 base=proof==1?vec3(.42,.57,.69):
+            (ray.y>=0.?daylight(uv):ocean(uv,surface));
+        pixel=vec4(base,1.);
         return;
     }
-    if(ray.y>=0.) discard;
-    // Analytic intersection with y = 0. No far edge or mesh at the horizon.
-    float t=eye.y/(-ray.y);
+    if(ray.y>=0.)discard;
     vec2 p=eye.xz+ray.xz*t;
-    vec2 uv=(ray.xz*t+origin+.5)/vec2(textureSize(field,0));
-    vec4 surface=texture(field,uv);
-    float distanceFade=smoothstep(130.,790.,t);
-    surface=mix(surface,vec4(.34,.53,.65,.185),distanceFade);
-    surface.a*=opacity*smoothstep(0.,.085,-ray.y);
-    float shade=.36*rect(p-vec2(1.15,.69),vec2(42.,30.),.85)
-               +.16*rect(p,vec2(42.,30.),3.2);
-    // Compose the contact shadow over glass in straight alpha.
+    surface.a*=opacity*smoothstep(0.,.065,-ray.y);
+    vec2 shadowDir=-(ahead+sun.x*across);
+    float shade=(.11+.18*shine())*rect(p-shadowDir*2.4,vec2(42.,30.),1.35)
+               +.19*rect(p,vec2(42.,30.),3.);
     shade*=float(showBoard)*min(opacity,1.);
     float a=mix(surface.a,1.,shade);
-    pixel=vec4(mix(surface.rgb,vec3(.045,.115,.217),shade/max(a,.0001)),a);
+    pixel=vec4(mix(surface.rgb,vec3(.045,.175,.284),shade/max(a,.0001)),a);
 }

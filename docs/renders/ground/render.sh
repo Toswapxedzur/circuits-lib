@@ -8,9 +8,9 @@ mkdir -p "$out/assets" display/build/collection
 "$JAVA_HOME/bin/javac" -cp "$lib" -d "$out" docs/renders/Artwork.java \
   docs/renders/collection/Stock.java docs/renders/collection/CollectionPreview.java \
   docs/renders/sensors/Sensors.java docs/renders/instruments/Instruments.java \
-  "$src/Ground.java" "$src/Glass.java"
+  "$src/Glass.java" "$src/Ground.java"
 "$JAVA_HOME/bin/java" -cp "$out:$lib" Stock
 python3 -B "$src/board.py"
-"$JAVA_HOME/bin/javac" -cp "$lib" -d "$out" "$out/InstancedShader.java"
+"$JAVA_HOME/bin/javac" -cp "$out:$lib" -d "$out" "$out/InstancedShader.java" "$out/EngineRenderer.java"
 "$JAVA_HOME/bin/java" -Xmx2g -XstartOnFirstThread -Djava.awt.headless=true \
   -cp "$out:$out/assets:$lib" com.minecart.display.render.engine.Ground "$@"

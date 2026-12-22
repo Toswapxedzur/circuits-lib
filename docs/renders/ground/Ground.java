@@ -27,11 +27,14 @@ public final class Ground extends ApplicationAdapter {
     Mesh triangle;
     ShaderProgram shader;
     Texture glass;
-    EngineRenderer engine;
+    EngineRenderer engine,plain;
     PerspectiveCamera cam;
     double x,z;
-    float altitude=34,range=161,alpha=1;
-    boolean board=true;
+    static final float PITCH=8.6f,DISTANCE=136;
+    float altitude=PITCH,range=DISTANCE,alpha=1;
+    static float weather,cover;
+    float mood,clouds,sunX,sunY;
+    boolean board=true,station=true;
 
     public static void main(String[] args) throws IOException {
         live=args.length==1 && args[0].equals("live");
@@ -49,7 +52,10 @@ public final class Ground extends ApplicationAdapter {
 
     @Override public void create(){
         try{
-            shader=new ShaderProgram(VERT,Files.readString(OUT.resolve("ground.frag")));
+            String fragment=Files.readString(OUT.resolve("ground.frag"));
+            for(String layer:new String[]{"islands.glsl","clouds.glsl"})
+                fragment=fragment.replace("#include \""+layer+"\"",Files.readString(OUT.resolve(layer)));
+            shader=new ShaderProgram(VERT,fragment);
             if(!shader.isCompiled())throw new IllegalStateException(shader.getLog());
             triangle=new Mesh(true,3,0,new VertexAttribute(VertexAttributes.Usage.Position,2,"a_position"));
             triangle.setVertices(new float[]{-1,-1,3,-1,-1,3});
@@ -58,21 +64,47 @@ public final class Ground extends ApplicationAdapter {
             glass.setFilter(Texture.TextureFilter.MipMapLinearLinear,Texture.TextureFilter.Nearest);
             cam=new PerspectiveCamera(42,1600,960);
             cam.near=1; cam.far=2000;
-            engine=new EngineRenderer();
-            engine.add(new ComponentInstance(new ModelLoader().model("ground_board"),new Matrix4().translate(0,-4,0)));
-            engine.build();
-            engine.setLightDir(-.63f,1.1f,-.38f);
+            plain=scene("ground_board");
+            engine=scene("weather_station");
+            preset(0);
             if(!live){
+                for(int i=0;i<3;i++){
+                    preset(i);
+                    draw(0,0,altitude,range,1,true);
+                    save(new String[]{"horizon","sunset","mist"}[i]);
+                }
+                checkWeather();
+                preset(0);
+                station=false;
                 draw(0,0,34,161,1,true);
                 save("ground");
-                draw(0,0,11,204,1,true);
-                save("horizon");
                 draw(-24,8,55,100,1,false);
                 save("detail");
+                draw(0,0,5,161,1,false);
+                save("bay");
                 checkWrap();
                 Gdx.app.exit();
             }
         } catch(IOException e){throw new IllegalStateException(e);}
+    }
+
+    EngineRenderer scene(String key){
+        var scene=new EngineRenderer();
+        scene.add(new ComponentInstance(new ModelLoader().model(key),new Matrix4().translate(0,-4,0)));
+        if(key.equals("weather_station")){
+            var rotor=new EngineRenderer.DynamicEntity(new ModelLoader().model("wind_rotor"));
+            rotor.pose.idt().translate(-12,19.5f,-7).rotate(Vector3.Z,-30).translate(0,-16.5f,1);
+            scene.addEntity(rotor);
+        }
+        scene.build();
+        return scene;
+    }
+
+    void preset(int index){
+        mood=index;
+        clouds=new float[]{.55f,.42f,.97f}[index];
+        sunX=index==1?.32f:-.34f;
+        sunY=index==1?.098f:.151f;
     }
 
     void draw(double dx,double dz,float degrees,float distance,float strength,boolean show){
@@ -82,9 +114,10 @@ public final class Ground extends ApplicationAdapter {
         float rise=(float)Math.toRadians(degrees);
         float run=distance*(float)Math.cos(rise);
         float sx=run*.48f,sz=run*.8772685f;
-        cam.position.set(sx,distance*(float)Math.sin(rise),sz);
+        float aim=station?14:0;
+        cam.position.set(sx,distance*(float)Math.sin(rise)+aim,sz);
         cam.up.set(Vector3.Y);
-        cam.lookAt(0,0,0);
+        cam.lookAt(0,aim,0);
         show=show && Math.hypot(dx,dz)<cam.far+distance+60;
         if(show)cam.position.add((float)dx,0,(float)dz);
         cam.update();
@@ -106,8 +139,9 @@ public final class Ground extends ApplicationAdapter {
         // Reduce coordinates before uploading, preserving the texel phase
         // even when the reference board is far outside the camera range.
         shader.setUniformf("origin",(float)(dx%Glass.SIZE)+sx,(float)(dz%Glass.SIZE)+sz);
-        shader.setUniformf("cloudOffset",show?0f:(float)(((dx*.87727-dz*.48)/3)%188),
-            show?0f:(float)(((dx*.48+dz*.87727)/3)%103));
+        shader.setUniformf("sun",sunX,sunY);
+        shader.setUniformf("clouds",clouds);
+        shader.setUniformf("mood",mood);
         shader.setUniformf("opacity",strength);
         shader.setUniformi("pass",0);
         triangle.render(shader,GL20.GL_TRIANGLES);
@@ -117,7 +151,40 @@ public final class Ground extends ApplicationAdapter {
         shader.setUniformi("showBoard",show?1:0);
         triangle.render(shader,GL20.GL_TRIANGLES);
         gl.glDisable(GL20.GL_BLEND);
-        if(show){engine.update(0);engine.render(cam);}
+        if(show){
+            weather=mood;
+            cover=clouds;
+            var renderer=station?engine:plain;
+            renderer.setLightDir(-.48f+.8772685f*sunX,sunY,-.8772685f-.48f*sunX);
+            renderer.update(0);
+            renderer.render(cam);
+        }
+    }
+
+    // Compare sky, open water left of the model and the solar panel separately.
+    byte[][] samples(){
+        draw(0,0,PITCH,DISTANCE,1,true);
+        int w=Gdx.graphics.getBackBufferWidth(),h=Gdx.graphics.getBackBufferHeight();
+        return new byte[][]{
+            ScreenUtils.getFrameBufferPixels(0,4*h/5,w,h/5,false),
+            ScreenUtils.getFrameBufferPixels(w/6,2*h/5,w/10,h/8,false),
+            ScreenUtils.getFrameBufferPixels(3*w/5,42*h/100,w/14,h/28,false)
+        };
+    }
+
+    void checkWeather() throws IOException {
+        preset(0);
+        clouds=0;
+        byte[][] clear=samples();
+        sunX=-sunX;
+        byte[][] moved=samples();
+        clouds=1;
+        byte[][] cloudy=samples();
+        for(int i=0;i<clear.length;i++){
+            if(java.util.Arrays.equals(clear[i],moved[i]) || java.util.Arrays.equals(moved[i],cloudy[i]))
+                throw new IOException("Sun or cloud control failed in region "+i);
+        }
+        System.out.println("Sun position and cloud cover each change sky, reflection and solar panel.");
     }
 
     void checkWrap() throws IOException {
@@ -147,6 +214,10 @@ public final class Ground extends ApplicationAdapter {
     }
 
     void save(String name) throws IOException {
+        capture(OUT.resolve(name+".png"));
+    }
+
+    void capture(Path path) throws IOException {
         int w=Gdx.graphics.getBackBufferWidth(),h=Gdx.graphics.getBackBufferHeight();
         byte[] rgba=ScreenUtils.getFrameBufferPixels(0,0,w,h,true);
         var img=new BufferedImage(w,h,BufferedImage.TYPE_INT_RGB);
@@ -154,7 +225,7 @@ public final class Ground extends ApplicationAdapter {
             int p=i*4;
             img.setRGB(i%w,i/w,(rgba[p]&255)<<16|(rgba[p+1]&255)<<8|(rgba[p+2]&255));
         }
-        ImageIO.write(img,"png",OUT.resolve(name+".png").toFile());
+        ImageIO.write(img,"png",path.toFile());
     }
 
     int dir(int plus,int minus){
@@ -169,11 +240,22 @@ public final class Ground extends ApplicationAdapter {
         range=Math.clamp(range+dir(Input.Keys.Q,Input.Keys.E)*step*80,100,480);
         alpha=Math.clamp(alpha+dir(Input.Keys.D,Input.Keys.A)*step,0,1.75f);
         if(Gdx.input.isKeyJustPressed(Input.Keys.B))board=!board;
-        if(Gdx.input.isKeyJustPressed(Input.Keys.R)){x=z=0;altitude=34;range=161;alpha=1;board=true;}
+        if(Gdx.input.isKeyJustPressed(Input.Keys.T))station=!station;
+        for(int i=0;i<3;i++)if(Gdx.input.isKeyJustPressed(Input.Keys.NUM_1+i))preset(i);
+        clouds=Math.clamp(clouds+dir(Input.Keys.X,Input.Keys.Z)*step,0,1);
+        sunX=Math.clamp(sunX+dir(Input.Keys.L,Input.Keys.J)*step*.35f,-.54f,.54f);
+        sunY=Math.clamp(sunY+dir(Input.Keys.I,Input.Keys.K)*step*.13f,.045f,.31f);
+        if(Gdx.input.isKeyJustPressed(Input.Keys.R)){x=z=0;altitude=PITCH;range=DISTANCE;alpha=1;board=station=true;preset(0);}
         if(Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE))Gdx.app.exit();
         draw(x,z,altitude,range,alpha,board);
+        if(Gdx.input.isKeyJustPressed(Input.Keys.F12)){
+            try{
+                Path shots=Files.createDirectories(WORK.resolve("shots"));
+                capture(shots.resolve("ocean-"+System.currentTimeMillis()+".png"));
+            }catch(IOException e){Gdx.app.error("Ground","Cannot save screenshot",e);}
+        }
     }
     @Override public void dispose(){
-        engine.dispose();shader.dispose();glass.dispose();triangle.dispose();
+        plain.dispose();engine.dispose();shader.dispose();glass.dispose();triangle.dispose();
     }
 }
