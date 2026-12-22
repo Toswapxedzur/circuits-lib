@@ -1,150 +1,210 @@
-"""Original eight-flat wheels. One unit is one model pixel."""
-from math import cos, sin, pi, sqrt
+"""Unit-pixel octagonal wheels. Each of the eight flats has a local square grid."""
+from math import cos, sin, pi, sqrt, dist, floor
+from itertools import groupby
 from materials import ALLOY, IRON, ORANGE, RUBBER, CHALK
 from generate import assemble, compose
 
-ROAD=('Smooth disc','Cross','Sixteen slots','Trail','Narrow rim','Eight spokes','Deep dish','Diagonal')
+ROAD=('Smooth disc','Cross','Vent slots','Trail','Narrow rim','Eight spokes','Deep dish','Diagonal')
 RAIL=('Solid web','Four windows','Eight spokes','Driving pin','Cross','Box rim','Broad spokes','Inset disc')
 K=sqrt(2)-1
-# In a facet, u is distance along the face in half-edge lengths.
-def pt(k,u,r,z,square=False):
+
+
+def pt(k,u,r,z):
+    """Local coordinates along the flat, out from the axle and across the tread."""
     x,y=cos(k*pi/4),sin(k*pi/4)
-    x,y=x-K*u*y,y+K*u*x
-    if square: r/=max(abs(x),abs(y))
-    return [round(x*r,6),round(20+y*r,6),z]
+    return [round(x*r-y*u,6),round(20+y*r+x*u,6),z]
 
 
-def panel(b,pts,material,art):
+def panel(b,pts,material,art,join=False):
+    # The engine interpolates across two triangles. Any trapezoidal sprite
+    # would stretch its texels, so only a cut end may be nonrectangular.
+    w,h=len(art[0]),len(art)
+    if join:
+        # Fold to the first octant and measure against the 22.5° mitre.
+        # Every cut touches the joint and fits in one local grid column.
+        xy=[sorted((abs(x),abs(y-20))) for x,y,z in pts]
+        assert min(abs(u-K*r) for u,r in xy)<.00001
+        assert w==1 and max(dist(a,c) for a in xy for c in xy)<=sqrt(2)+.00001
+        if h>1:
+            assert abs(dist(pts[0],pts[3])-h)<.00001
+            assert abs(dist(pts[1],pts[2])-h)<.00001
+    else:
+        for i,n in enumerate((w,h,w,h)):
+            assert abs(dist(pts[i],pts[(i+1)%4])-n)<.00001
+        assert abs(dist(pts[0],pts[2])**2-w*w-h*h)<.0001
     shades=material.split()
-    rows=[[compose.rgba(shades[int(v)]) for v in row] for row in art]
+    rows=[[compose.rgba(shades[max(0,min(6,v))]) for v in row] for row in art]
     b.quad(pts,assemble.sprite(rows,'quad'))
 
 
-def solid(b,pts,material,tone):
-    panel(b,pts,material,[[max(0,min(tone,6))]])
-
-
 def wall(b,k,r,z0,z1,mat,style='plain',v=0):
-    # Outer surface of one of the eight flats. Negative depth faces inward.
-    pts=[pt(k,u,r,z) for u,z in ((-1,z0),(1,z0),(1,z1),(-1,z1))]
-    w,h=round(2*r*K),max(1,round(abs(z1-z0)))
+    limit=r*K
+    half=floor(limit)
+    h=int(abs(z1-z0))
+    assert h==abs(z1-z0) and h>0
     light=(2,4,5,5,4,2,1,1)[k]
-    def pixel(i,j):
+    def ink(i,j):
         if style=='rubber':
             n=light-1
             if v in (0,6) and j==1: n-=1
             if v in (1,5) and j in (1,h-2): n-=2
             if v==2 and (i+j//2)%5==1: n-=2
             if v in (3,7):
-                gap=(i+(j>=h//2)*2)%5
-                n+= (1,1,0,-2,-1)[gap]
+                n+=(1,1,0,-2,-1)[(i+(j>=h//2)*2)%5]
                 if j in (h//2-1,h//2): n-=2
             if v in (4,6) and j==h//2: n-=2
-            if i==0 and k in (1,2,3): n+=1
+            if i in (1,2) and k in (1,2,3) and j<h//2: n+=1
         elif style=='tread':
             n=light+int(j==h-1)-int(j==0)
             if k in (1,3) and i in (1,2): n+=1
         elif z1<z0: n=1
         else: n=light
-        return max(0,min(n,6))
-    panel(b,pts,mat,[[pixel(i,j) for i in range(w)] for j in range(h)])
+        return n
+    for l,u,start in ((-half,half,-half),(-limit,-half,-half-1),(half,limit,half)):
+        pts=[pt(k,i,r,z) for i,z in ((l,z0),(u,z0),(u,z1),(l,z1))]
+        width=2*half if l==-half else 1
+        panel(b,pts,mat,[[ink(i,j) for i in range(start,start+width)] for j in range(h)],width==1)
+
+
+def band(b,k,r,z,front,mat,ink):
+    """One row of whole pixels and the actual cut pixels at the two mitres."""
+    low,high=K*(r-1),K*r
+    half=floor(low)
+    def emit(coords,row,join):
+        if not front and len(coords)==3:
+            coords.reverse()
+        elif not front:
+            coords=[coords[1],coords[0],coords[3],coords[2]]
+            row=row[::-1]
+        if len(coords)==3: coords.insert(2,coords[1])
+        panel(b,[pt(k,u,d,z) for u,d in coords],mat,[row],join)
+    emit([(-half,r),(half,r),(half,r-1),(-half,r-1)],[ink(i) for i in range(-half,half)],False)
+    for sign in (1,-1):
+        def cut(points,i):
+            if sign<0:
+                points=[(-u,d) for u,d in reversed(points)]
+            # Fan triangles use one colour. Duplicate the opposite corner to
+            # keep the UV origin and its two normal vectors non-degenerate.
+            emit(points,[ink(i if sign>0 else -1-i)],True)
+        if high<=half+1:
+            cut([(half,r),(high,r),(low,r-1),(half,r-1)],half)
+        else:
+            # The join crosses a column boundary within this one-pixel row.
+            end=half+1
+            mid=end/K
+            cut([(half,r),(end,r),(end,mid),(half,mid)],half)
+            cut([(half,mid),(end,mid),(low,r-1),(half,r-1)],half)
+            cut([(end,r),(high,r),(end,mid)],end)
 
 
 def ring(b,outer,inner,rear,front,mat,style='plain',v=0,skin=True,lining=True):
-    """Extrude the annulus without overlapping the adjacent rim surfaces."""
     for k in range(8):
         if skin: wall(b,k,outer,rear,front,mat,style,v)
         if lining: wall(b,k,inner,front,rear,mat)
-        for z in (front,rear):
-            pts=[pt(k,u,r,z) for u,r in ((-1,outer),(1,outer),(1,inner),(-1,inner))]
-            if z==rear: pts.reverse()
-            t=(2,3,4,5,4,3,2,2)[k]
-            n=round(outer-inner)
-            w=round((outer+inner)*K)
-            def ink(i,j):
+        base=(2,3,4,5,4,3,2,2)[k]
+        for r in range(outer,inner,-1):
+            j=outer-r
+            def ink(i):
                 if style=='rubber':
-                    a=t-1-int(j==n-1)
-                    if v in (3,7) and j==0 and i%4==0: a-=1
+                    a=base-1-int(r==inner+1)
+                    if v in (3,7) and j==0 and i in (-4,0,1): a-=1
                     if v==2 and j==1: a+=1
                     if v==6 and j==2: a+=2
-                    if j==0 and ((k==2 and i<3) or (k==3 and i>=3)): a+=1
-                    if j==1 and i<2 and k in (0,3,7): a+=1
+                    if j==0 and ((k==2 and i>=1) or (k==3 and i<=-2)): a+=1
+                    if j==1 and i in (-3,-2) and k in (0,3,7): a+=1
                 elif style=='tread':
-                    a=t+1-int(j==n-1)
-                    if k in (1,5) and i<3: a+=1
-                    if k in (0,3,6) and j==0 and i in (1,2,3): a-=1
-                elif style=='flange': a=t-int(j!=0)
-                else: a=t+int(j==0)
-                return max(0,min(6,a))
-            panel(b,pts,mat,[[ink(i,j) for i in range(w)] for j in range(n)])
+                    a=base+1-j
+                    if k in (1,5) and -3<=i<=-1: a+=1
+                    if k in (0,3,6) and i in (1,2): a-=1
+                elif style=='flange': a=base-int(j!=0)
+                else: a=base+int(i in (-2,-1,0))
+                return a
+            for z in (front,rear):
+                band(b,k,r,z,z==front,mat,ink)
 
 
 def seat(b):
-    # 6 × 6 hole through a 5-deep square socket.
     for s in (-1,1):
         b.box(0,16 if s<0 else 23,0,8,1,5,ORANGE,south='43333221' if s<0 else '65554443')
         b.box(3.5*s,17,0,1,6,5,ORANGE,south='5 4 4 4 3 3' if s<0 else '3 3 3 2 2 2')
 
 
 def web(b,radius,depth,mode,mat):
-    # Split the inner contour at every square corner. The outer coordinates
-    # match the inside of the octagonal rim even for open spoke patterns.
-    for k in range(8):
-        span={'disc':1,'cross':.32,'x':.31,'spokes':.24,'broad':.48,'slots':.17,
-              'windows':.69,'driver':.25}[mode]
-        if mode=='cross' and k%2: continue
-        if mode=='x' and k%2==0: continue
-        if mode=='windows' and k%2==0: continue
-        if mode=='driver' and k in (2,6): span=.87 if k==2 else .55
-        pieces=[(-span,span)]
-        if mode=='slots': pieces=[(-.70,-.39),(.39,.70)]
-        for low,high in pieces:
-            cuts=[low,0,high] if low<0<high else [low,high]
-            def at(u,z,inner): return pt(k,u,4 if inner else radius,z,inner)
-            top=(2,3,4,4,3,3,2,2)[k]
-            for a,c in zip(cuts,cuts[1:]):
-                for z in (-depth,depth):
-                    corners=[at(a,z,False),at(c,z,False),at(c,z,True),at(a,z,True)]
-                    if z<0: corners.reverse()
-                    if mode=='disc':
-                        panel(b,corners,mat,[[top-1],[top],[top],[top+1]])
-                    else:
-                        tone=top+int(mode=='spokes') if mat!=IRON else max(4,top+1)
-                        panel(b,corners,mat,[[tone-1],[tone],[tone],[min(6,tone+1)]])
-            if span!=1:
-                for u in (low,high):
-                    edge=[at(u,-depth,True),at(u,-depth,False),at(u,depth,False),at(u,depth,True)]
-                    if u==high: edge.reverse()
-                    solid(b,edge,mat,top-1)
+    """The disc and spokes occupy the same Cartesian grid as the square seat.
+    The lip hides the tips of the edge cells where they enter an angled flat.
+    """
+    def filled(i,j):
+        x,y=abs(i+.5)-.5,abs(j+.5)-.5
+        a,t=max(x,y),min(x,y)
+        if a<4 or a+t>=radius*sqrt(2): return False
+        if mode=='cross': return t<1
+        if mode=='x': return a-t<=1
+        if mode=='broad': return t<2 or a-t<=1
+        if mode=='windows': return not (t<2 and 5<=a<=7)
+        if mode=='slots': return not (t==1 and 5<=a<=6)
+        if mode=='driver' and y>=5 and j>0: return x<4
+        if mode in ('driver','spokes'): return t<1 or a-t<=1
+        return True
+
+    def colour(i,j):
+        x,y=i+.5,j+.5
+        a,t=max(abs(x),abs(y)),min(abs(x),abs(y))
+        value=3+int(y>x)+int(y-x>=7)-int(y-x<=-5)
+        if mode in ('disc','slots','inset','windows'):
+            if a==4.5 and t<4: value-=1
+            if a+t>=radius*sqrt(2)-1 or a==radius-.5: value-=1
+            if -2<x+y/2<=0: value+=1
+            if mode=='inset' and (a==6.5 or (a==5.5 and t>=4)): value+=2
+            if mode=='windows' and a==5.5 and t==2.5: value+=1
+        else:
+            if t==.5 and (x==-.5 or y==.5): value+=1
+            if a-t==1: value-=1
+        if mat==IRON: value+=1
+        return str(max(1,min(6,value)))
+
+    def spans(j):
+        rows=[]
+        for keep,run in groupby(range(-radius,radius),lambda i:filled(i,j)):
+            if keep:
+                strip=list(run)
+                rows.append((strip[0],strip[-1]+1))
+        return tuple(rows)
+
+    for row,group in groupby(range(-radius,radius),spans):
+        ys=list(group)
+        for start,end in row:
+            art=[''.join(colour(i,j) for i in range(start,end)) for j in reversed(ys)]
+            b.box((start+end)/2,20+ys[0],0,end-start,len(ys),depth,mat,
+                  south=art,north=[r[::-1] for r in art])
 
 
 def draw(b,v,train):
     seat(b)
     if train:
-        # Inboard flange is continuous and two pixels proud of the tread.
         ring(b,14,12,-4.5,-2.5,IRON,'flange',lining=False)
         ring(b,12,10,-4.5,2.5,ALLOY,'tread',skin=False,lining=False)
         for k in range(8): wall(b,k,12,-2.5,2.5,ALLOY,'tread')
         mat=(IRON,ALLOY,IRON,IRON,ALLOY,ALLOY,IRON,ALLOY)[v]
-        ring(b,10,9,-2.5,3 if v==5 else 2,mat,skin=False)
+        lip=3.5 if v==5 else (2.5 if v==3 else 1.5)
+        ring(b,10,9,-2.5,lip,mat,skin=False)
         for k in range(8):
             wall(b,k,10,-2.5,-4.5,ALLOY)
-            wall(b,k,10,2.5,3 if v==5 else 2,ALLOY)
-        mode=('disc','windows','spokes','driver','cross','x','broad','disc')[v]
+            if lip!=2.5: wall(b,k,10,2.5,lip,ALLOY)
+        mode=('disc','windows','spokes','driver','cross','x','broad','inset')[v]
         tone=(ALLOY,IRON,ALLOY,ALLOY,IRON,ALLOY,IRON,IRON)[v]
-        web(b,9,(.5,1,1,1,1.5,1.5,1,.5)[v],mode,tone)
+        web(b,9,3 if v in (3,5) else 1,mode,tone)
         if v==3:
-            b.box(0,12,4,2,2,6,ALLOY,south='66 54',up=['65']*6)
-        if v==7: ring(b,8,7,.5,1.5,ALLOY)
+            b.box(0,12,4.5,2,2,6,ALLOY,south='66 54',up=['65']*6)
     else:
         inner=(8,9,9,8,10,9,8,9)[v]
-        depth=(3.5,4,3.5,5.5,2.5,4,4.5,5)[v]
+        depth=(3.5,4.5,3.5,5.5,2.5,4.5,4.5,5.5)[v]
         ring(b,12,inner,-depth,depth,RUBBER,'rubber',v,lining=False)
         lip=(CHALK,ALLOY,IRON,IRON,CHALK,ALLOY,ALLOY,CHALK)[v]
-        ring(b,inner,inner-1,-2,2,lip,skin=False)
+        edge=1.5 if v==4 else 2.5
+        ring(b,inner,inner-1,-edge,edge,lip,skin=False)
         for k in range(8):
-            wall(b,k,inner,depth,2,RUBBER)
-            wall(b,k,inner,-2,-depth,RUBBER)
-        mode=('disc','cross','slots','broad','disc','spokes','disc','x')[v]
+            wall(b,k,inner,depth,edge,RUBBER)
+            wall(b,k,inner,-edge,-depth,RUBBER)
+        mode=('disc','cross','slots','broad','disc','spokes','inset','x')[v]
         tone=(CHALK,ALLOY,CHALK,IRON,IRON,CHALK,IRON,CHALK)[v]
-        web(b,inner-1,(1,1.5,1,1.5,.5,1,.5,1.5)[v],mode,tone)
+        web(b,inner-1,1 if v in (4,6) else 3,mode,tone)

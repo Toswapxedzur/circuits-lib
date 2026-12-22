@@ -77,16 +77,16 @@ public final class Octagon extends ApplicationAdapter {
     }
 
     void faces() throws IOException {
-        var s=new Sensors.Sheet(1680,920);
+        var s=new Sensors.Sheet(1680,1856);
         for(int i=0;i<2;i++){
-            int y=i*450;
+            int y=i*920;
             if(i==1)s.rule(y);
-            s.label(i==0?"Road wheels":"Train wheels",44,y+61,37,LIGHT);
+            s.label(i==0?"Road wheels":"Train wheels",44,y+61,39,LIGHT);
             for(int j=0;j<8;j++){
-                var art=pic((i==0?"road_":"rail_")+j,7,0,0,100);
-                int x=123+j*205;
-                s.place(art,x,y+218,204,240);
-                center(s,""+(char)('A'+j),x,y+393,32,CLASS);
+                var art=pic((i==0?"road_":"rail_")+j,11,0,0,100);
+                int x=225+(j%4)*410, top=y+410*(j/4);
+                s.place(art,x,top+265,352,352);
+                center(s,""+(char)('A'+j),x,top+472,34,CLASS);
             }
         }
         save(s,"faces");

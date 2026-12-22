@@ -54,7 +54,7 @@ def verify(models):
         assert len({str((models[k,i]['elements'],models[k,i]['quads'])) for i in range(8)})==8
     for (key,v),model in models.items():
         boxes=model['elements']
-        if key not in ('road','rail'): assert connected(boxes),(key,v)
+        assert connected(boxes),(key,v)
         if key=='axle':
             assert boxes[0]['from']==[-2,14,-24] and boxes[0]['to']==[2,18,24]
             assert all(b['to'][2]<=-16 for b in boxes[1:])
@@ -70,11 +70,18 @@ def verify(models):
             for face in faces:
                 assert clears(face,seat)
                 assert all(z>=-5.5 for x,y,z in face)
-            # Eight outer planes at equal distance from the axis.
+            # Each of the eight outer flats contains a full-width central
+            # sprite with two edge strips clipped at the mitre.
+            half=int(radius*rims.K)
             for k in range(8):
-                face=faces[3*k]
-                assert face==[rims.pt(k,u,radius,face[i][2]) for i,u in enumerate((-1,1,1,-1))]
-                assert face[0][2]<face[3][2]
+                z=-4.5 if key=='rail' else model['visual']['from'][2]
+                start=rims.pt(k,-half,radius,z)
+                end=rims.pt(k,half,radius,z)
+                assert any(p[0]==start and p[1]==end for p in faces)
+                for sign in (-1,1):
+                    tip=rims.pt(k,sign*radius*rims.K,radius,z)
+                    assert tip==rims.pt((k+sign)%8,-sign*radius*rims.K,radius,z)
+                    assert any(tip in p for p in faces)
             for h in range(8):
                 hub=models['hub',h]['elements']
                 assert separate(boxes,hub)

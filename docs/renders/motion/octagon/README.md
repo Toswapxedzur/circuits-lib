@@ -10,6 +10,12 @@ The owner specified eight straight flats around the wheel and a square shaft. Th
 
 The [VEX shaft guide](https://kb.vex.com/hc/en-us/articles/360035591372-Using-V5-Shafts) informed the stops, rings, collar and lock bar. [REV pillow blocks](https://www.revrobotics.com/15mm-Pillow-Blocks/) and [SKF split housings](https://www.skf.com/uk/products/mounted-bearings/bearing-housings/split-pillow-block-housings-snl-30-31-32-series/std-housing-design) informed the bearings. The [Pololu hub](https://www.pololu.com/product/1203) and [goBILDA clamp](https://www.gobilda.com/classic-clamping-hubs) informed the bolt and clamp plates.
 
+## Pixel scale
+
+Keep one texture pixel per model pixel. The only partial pixels are the cuts where two of the eight rim sections meet. Each section has a square grid on its face and tread. At a joint, clip the last column at the 22.5° cut. Keep all other columns at full size. The generator checks the dimensions of each panel and requires every cut to touch a joint.
+
+The spokes, discs, vents and counterweight use whole pixels on the same grid as the square socket. Diagonal spokes step across that grid. Road C uses eight rectangular vents. Compare the [front faces](faces.png) to judge the pixel spacing without perspective.
+
 ## Scale and checks
 
 - Both tyre and rail tread measure 24 model pixels between opposite flats. The inboard rail flange measures 28. In [front view](faces.png) every outer contour has eight straight edges. An octagon extends farther at its corners. Allow approximately 13 px of radial clearance for the tyre and 15.2 for the flange.
