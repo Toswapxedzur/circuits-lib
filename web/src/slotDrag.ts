@@ -38,6 +38,8 @@ export function startDrag(
     from = Number(button.dataset.slot ?? 0)
   const abort = new AbortController(),
     options = { signal: abort.signal, capture: true }
+  const rect = image.getBoundingClientRect()
+  let grab: ReturnType<typeof view.grab>
   let drag: HTMLImageElement | undefined,
     over: HTMLElement | null = null
   function clear() {
@@ -52,6 +54,14 @@ export function startDrag(
     if (event.pointerId !== e.pointerId) return
     if (!drag) {
       if (Math.hypot(event.clientX - e.clientX, event.clientY - e.clientY) < 5) return
+      if (rect.width && rect.height)
+        grab = view.grab(
+          model,
+          !!from,
+          (e.clientX - rect.left) / rect.width,
+          (e.clientY - rect.top) / rect.height,
+          get(from),
+        )
       button!.setPointerCapture(e.pointerId)
       drag = image!.cloneNode() as HTMLImageElement
       drag.className = 'drag-item'
@@ -69,7 +79,7 @@ export function startDrag(
     over?.classList.add('drop-here')
     const board = hit instanceof HTMLCanvasElement
     drag.hidden = board
-    view.external(board ? { x, y, model, parts: get(from) } : undefined)
+    view.external(board ? { x, y, model, parts: get(from), grab } : undefined)
   }
   window.addEventListener('pointermove', move, options)
   window.addEventListener(

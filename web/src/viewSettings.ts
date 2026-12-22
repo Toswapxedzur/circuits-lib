@@ -80,8 +80,7 @@ export function loadBookmarks(world: string): Bookmark[] {
           valid(v.distance) &&
           v.distance > 0 &&
           valid(v.yaw) &&
-          valid(v.elevation) &&
-          Math.abs(v.elevation) < Math.PI / 2,
+          valid(v.elevation),
       )
     : []
 }

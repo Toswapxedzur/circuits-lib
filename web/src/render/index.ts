@@ -20,6 +20,7 @@ import { FieldOverlay } from './fieldOverlay'
 export interface Overlay {
   selection?: string[]
   hover?: Highlight
+  pivot?: T.Vector3
   group?: Part[]
   optical?: Board
 }
@@ -35,11 +36,14 @@ export interface Renderer {
     running?: boolean,
     overlay?: Overlay,
   ): void
+  pickRay(ray: T.Raycaster, skip?: string, cycle?: number): ReturnType<Instances['pick']>
+  touching(a: T.Vector2, b: T.Vector2): string[]
   pick(
     ndc: T.Vector2,
     skip?: string,
     cycle?: number,
   ): { id: string; point: T.Vector3; channel?: string } | null
+  grab(model: string, vertical: boolean, ndc: T.Vector2, assembly?: Part[]): T.Vector3 | undefined
   thumbnail(model: string, vertical?: boolean, assembly?: Part[]): string
   setOptions(options: { shadows?: boolean; graphics?: Graphics }): void
   stats: { drawCalls: number; triangles: number; lights: number; shadowPasses: number; entities: number }
@@ -161,6 +165,7 @@ export async function createRenderer(
   return {
     camera,
     stats,
+    grab: (...args) => previews.grab(...args),
     thumbnail: (model, vertical, assembly) => previews.thumbnail(model, vertical, assembly),
     setOptions({ shadows, graphics: next }) {
       if (shadows !== undefined) uniforms.shadows.value = shadows
@@ -247,11 +252,13 @@ export async function createRenderer(
           false,
         )
       if (overlay.hover) contour.draw(gl, camera, instances.silhouette(overlay.hover), true)
-      previews.ghost(camera, ghost, valid, dt, board, overlay.group)
+      previews.ghost(camera, ghost, valid, dt, board, overlay.group, overlay.pivot)
       stats.drawCalls = gl.info.render.calls
       stats.triangles = gl.info.render.triangles
       stats.lights = lights.length
     },
+    pickRay: (ray, skip, cycle) => instances.pick(ray, skip, cycle),
+    touching: (a, b) => instances.touching(camera, a, b),
     pick(ndc, skip, cycle) {
       camera.updateMatrixWorld()
       ray.setFromCamera(ndc, camera)

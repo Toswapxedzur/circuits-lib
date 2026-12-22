@@ -187,7 +187,7 @@ test('local graphics and named camera recall preserve fit offset and project in 
   viewport3D.dispose()
 })
 
-test('orbit and vertical controls keep placement, pan and selection separate', (t) => {
+test('fixed-eye look and vertical controls keep placement, pan and selection separate', (t) => {
   let frame: FrameRequestCallback
   const root = new EventTarget()
   const globals = {
@@ -240,6 +240,9 @@ test('orbit and vertical controls keep placement, pan and selection separate', (
       dispose() {},
       draw() {},
       setOptions() {},
+      touching() {
+        return []
+      },
       pick() {
         return null
       },
@@ -252,6 +255,7 @@ test('orbit and vertical controls keep placement, pan and selection separate', (
     return controller.capture()!
   }
   const initial = tick()
+  const eye = camera.position.clone()
   function key(code: string, held: boolean) {
     const e = Object.assign(new Event(held ? 'keydown' : 'keyup', { cancelable: true }), { code })
     root.dispatchEvent(e)
@@ -273,6 +277,7 @@ test('orbit and vertical controls keep placement, pan and selection separate', (
   drag()
   const orbit = tick()
   assert.notEqual(orbit.yaw, initial.yaw)
+  assert.deepEqual(camera.position, eye)
   assert.equal(boxes, 0)
   drag({ button: 2 })
   assert.equal(tick().yaw, orbit.yaw)
@@ -281,26 +286,40 @@ test('orbit and vertical controls keep placement, pan and selection separate', (
   assert.equal(boxes, 2)
   assert.equal(tick().yaw, orbit.yaw)
   key('ShiftRight', true)
-  assert.deepEqual(tick(500).target, orbit.target)
-  drag({ shiftKey: true })
-  const pan = tick(250)
-  assert.notDeepEqual(pan.target, orbit.target)
-  assert.equal(pan.target[1], orbit.target[1])
+  const down = tick(500)
+  assert.ok(down.target[1] < orbit.target[1])
   key('ShiftRight', false)
+  drag({ altKey: true })
+  const pan = tick()
+  assert.notDeepEqual(pan.target, down.target)
   assert.ok(key('Space', true))
   const high = tick()
   assert.ok(high.target[1] > pan.target[1])
-  key('ShiftLeft', true)
-  assert.ok(tick().target[1] < high.target[1])
-  const low = tick()
   key('Space', false)
-  assert.deepEqual(tick(300).target, low.target)
-  assert.ok(low.target[1] < pan.target[1])
+  key('ShiftLeft', true)
+  const low = tick()
+  assert.ok(low.target[1] < high.target[1])
   root.dispatchEvent(new Event('blur'))
   assert.deepEqual(tick().target, low.target)
+  controller.restore(initial)
+  const start = camera.position.clone()
+  for (const [type, clientY] of [
+    ['pointerdown', 100],
+    ['pointermove', 550],
+    ['pointerup', 550],
+  ] as const)
+    canvas.dispatchEvent(Object.assign(new Event(type), { pointerId: 2, button: 0, clientX: 400, clientY }))
+  const inverted = tick()
+  assert.ok(inverted.elevation > Math.PI / 2)
+  assert.deepEqual(camera.position, start)
+  const look = camera.getWorldDirection(new Vector3())
+  controller.restore(inverted)
+  assert.ok(camera.position.distanceTo(start) < 1e-8)
+  assert.ok(camera.getWorldDirection(new Vector3()).distanceTo(look) < 1e-8)
+  controller.restore(initial)
   props.tool = 'lamp'
   drag()
-  assert.notEqual(controller.capture()!.yaw, pan.yaw)
+  assert.notEqual(controller.capture()!.yaw, initial.yaw)
   assert.equal(edits, 0)
   drag({}, false)
   assert.equal(edits, 1)

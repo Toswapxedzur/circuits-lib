@@ -125,6 +125,8 @@ function bounds(p: Part, field: 'visual' | 'collision'): number[] {
   ]
 }
 
+export const mountHeight = (p: Part) => specs.get(p.model)!.collision[4]
+
 function overlap(a: number[], b: number[]) {
   // BoardGeometry allows touching faces and the 1-unit under-stud interlock.
   return (

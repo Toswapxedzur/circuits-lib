@@ -1,3 +1,4 @@
+import { rotateEnd } from '../src/cables'
 import { studFixture, cableFixture } from '../tests/cableFixture'
 // Node 22+. Run from web/ against a local :server:runWeb instance.
 import assert from 'node:assert/strict'
@@ -56,7 +57,11 @@ Object.assign(fog.parts.find((p) => p.model === 'spotlight')!, {
 const stopped = sweep()
 stopped.title = 'Overload disconnect'
 stopped.parts.find((p) => p.model === 'slowmotor')!.tripCurrent = 0.08
+const turned = studFixture()
+turned.title = 'Rotated jumper clip'
+turned.parts[2] = rotateEnd(turned.parts[2], 1)
 const cases: [Board, number][] = [
+  [turned, 3],
   [cableFixture(), 3],
   [studFixture(), 3],
   [{ ...bench(), finish: 'azure' }, 24],
@@ -143,6 +148,7 @@ try {
       }),
     )
     const state = await receive('state', ++revision, 0)
+    if (board === turned) assert.deepEqual(state.board.parts[2].lead, turned.parts[2].lead)
     if (board.finish) assert.equal(state.board.finish, board.finish)
     let maxError = 0
     for (let tick = 1; tick <= count; tick++) {

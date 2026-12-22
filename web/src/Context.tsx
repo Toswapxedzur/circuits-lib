@@ -49,8 +49,7 @@ export function Context({
     let id = 0
     const el = ref.current!
     const hide = (e: KeyboardEvent) => {
-      if (['Shift', 'Meta', 'Control'].includes(e.key) && !(e.target instanceof HTMLInputElement))
-        el.hidden = true
+      if (['Meta', 'Control'].includes(e.key) && !(e.target instanceof HTMLInputElement)) el.hidden = true
     }
     const reveal = () => {
       el.hidden = false
@@ -124,6 +123,7 @@ export function Context({
           tick={tick}
           rotate={rotate}
           rotateKey={rotateKey}
+          endIndex={group.length === 1 ? target.pin : undefined}
           remove={remove}
         />
       ) : (

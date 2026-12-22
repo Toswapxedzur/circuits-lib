@@ -147,7 +147,13 @@ function describe(key: string, value: Value) {
         return (
           t('Cable ends', '线端') +
           ' ' +
-          v.ends.map((e) => e.target ?? e.at.map((x) => +x.toFixed(1)).join(',')).join(' / ')
+          v.ends
+            .map(
+              (e) =>
+                (e.target ?? e.at.map((x) => +x.toFixed(1)).join(',')) +
+                (e.turn ? ' · ' + e.turn * 90 + '°' : ''),
+            )
+            .join(' / ')
         )
       if (typeof v === 'object' && !Array.isArray(v))
         return name + ' ' + v.target + ' · ' + v.width + ' px · ' + v.links + t(' links', ' 节')

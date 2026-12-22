@@ -1,3 +1,4 @@
+import { selectionVolume } from './selection'
 import { flexible, cablePieces } from '../cables'
 import type { Highlight, Silhouette } from './contour'
 import * as T from 'three'
@@ -498,6 +499,16 @@ export class Instances {
         pad: channel === 'pad',
       }))
     })
+  }
+  touching(camera: T.Camera, a: T.Vector2, b: T.Vector2) {
+    const touches = selectionVolume(camera, a, b)
+    const ids = new Set<string>()
+    for (const { mesh, instances } of this.groups.values()) {
+      for (const item of instances) {
+        if (!ids.has(item.part.id) && touches(mesh.geometry, item.pose)) ids.add(item.part.id)
+      }
+    }
+    return [...ids]
   }
   pick(ray: T.Raycaster, skip?: string, cycle = 0) {
     const hits = ray.intersectObjects(this.pickable, false)

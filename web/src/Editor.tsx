@@ -51,7 +51,7 @@ import { Shortcuts, readKeys } from './Shortcuts'
 import './editor.css'
 
 import { uid } from './worlds'
-import { relink } from './cables'
+import { flexible, rotateEnd, relink } from './cables'
 import { startDrag, templates, saveTemplates, type Templates } from './slotDrag'
 let clipboard: Part[] = []
 type Menu =
@@ -79,6 +79,7 @@ export function Editor({
   const mayEdit =
     !item || item.kind === 'assignment' || item.kind === 'challenge' || (item.permission === 'edit' && !!user)
   const [present, presenting] = useState(false)
+  const [dragging, setDragging] = useState(false)
   const [keys, bind] = useState(readKeys)
   const storage = doc.copy.record.owner
     ? doc.copy.record.dirty
@@ -249,6 +250,18 @@ export function Editor({
     if (p.loose)
       return notice(t('Return the part to its mount before rotating it', '请先将元件装回原位再旋转'))
     if (p.locked) return notice(t('Unlock the part to rotate it', '请先解锁元件再旋转'))
+    if (
+      !flat &&
+      target.kind === 'object' &&
+      target.pin >= 0 &&
+      flexible(p) &&
+      !(p.model === 'audio' && target.pin === 1)
+    ) {
+      const next = drop(b, [rotateEnd(p, target.pin)])
+      if (invalidPlacementIndex(next) < 0) session.change(next)
+      else notice(t('Beyond cable length', '超过线长'))
+      return
+    }
     const next = flat ? rotateFlat(b, p.id) : rotateSnap(b, p)
     if (next === b) return notice(t('Rotation blocked', '旋转受阻'))
     session.change(next)
@@ -324,6 +337,8 @@ export function Editor({
         setTarget({ kind, pin })
       }
     },
+    rotateKey: keys.rotate,
+    dragging: setDragging,
     spin: (v) => {
       rotateTool(v)
     },
@@ -429,7 +444,7 @@ export function Editor({
       if (present || e.target instanceof HTMLTextAreaElement || menu === 'shortcuts') return
       const k = e.key.toLowerCase()
       if (e.ctrlKey || e.metaKey) {
-        if (!flat && mayEdit && !menu && ['a', 'c', 'x', 'v', 'g', 'l'].includes(k)) {
+        if (!flat && mayEdit && !menu && ['a', 'c', 'x', 'v', 'g', 'u', 'l'].includes(k)) {
           e.preventDefault()
           if (e.repeat) return
           if (k === 'a') {
@@ -442,7 +457,7 @@ export function Editor({
             if (k === 'x') remove()
             else notice(t('Copied · click after pasting to place', '已复制 · 粘贴后单击放置'))
           }
-          if (k === 'g') bundle(e.shiftKey)
+          if (k === 'g' || k === 'u') bundle(k === 'u')
           if (k === 'l' && p) lockParts()
           return
         }
@@ -451,9 +466,9 @@ export function Editor({
           place(carryParts(group, false, b.parts).parts)
           return
         }
-        if (k === 'z' && mayEdit && !menu) {
+        if ((k === 'z' || k === 'y') && mayEdit && !menu) {
           e.preventDefault()
-          session.undo(e.shiftKey)
+          session.undo(k === 'y')
         }
         return
       }
@@ -466,7 +481,8 @@ export function Editor({
       }
       if (menu) return
       if (!flat && mayEdit && k === 'l' && p) lockParts()
-      else if (!flat && k === 'i' && e.shiftKey && (p || isolated)) isolate(isolated ? undefined : selection)
+      else if (!flat && e.code === 'KeyI' && e.altKey && (p || isolated))
+        isolate(isolated ? undefined : selection)
       else if (!flat && k === 'tab') controls.current?.cycleStack()
       else if (!flat && mayEdit && index && !p && (k === 'delete' || k === 'backspace'))
         slotDrop(index, 0, '')
@@ -629,7 +645,7 @@ export function Editor({
                   <Undo2 />
                 </Button>
                 <Button
-                  label={t('Redo (⇧⌘Z)', '重做 (⇧⌘Z)')}
+                  label={t('Redo (⌘Y)', '重做 (⌘Y)')}
                   disabled={!s.redo}
                   onClick={() => session.undo(true)}
                 >
@@ -725,6 +741,22 @@ export function Editor({
             update={update}
             open={() => show('parts')}
           />
+        )}
+        {!flat && mayEdit && (dragging || (tool && !menu)) && (
+          <Button
+            className="float end surface drag-turn"
+            label={t('Rotate', '旋转') + ' (' + keys.rotate.toUpperCase() + ')'}
+            onPointerDown={(e) => {
+              e.preventDefault()
+              if (!controls.current?.rotateDrag()) rotate()
+            }}
+            onClick={(e) => {
+              if (e.detail === 0 && !controls.current?.rotateDrag()) rotate()
+            }}
+          >
+            <RotateCw />
+            <kbd>{keys.rotate.toUpperCase()}</kbd>
+          </Button>
         )}
         <div className={'float bottom end surface bar views' + (flat ? ' flat' : '')}>
           {!item && (
@@ -872,8 +904,8 @@ export function Editor({
                     '拖动引脚即可接线，也可依次点击导线的起点和终点。按住 Shift 画斜线，按住 Alt 拖动可断开连接。选中元件可设置运动方式，选中导线可设置刚性。',
                   )
                 : t(
-                    'Left-drag empty space to orbit. Shift-drag to pan. Move with WASD, rise with Space and descend with Shift + Space. Double-click empty space to center. Pinch or Ctrl-scroll to zoom.',
-                    '在空白处按住左键拖动旋转视角，Shift 拖动平移。WASD 移动，空格上升，Shift + 空格下降。双击空白处居中，双指捏合或 Ctrl + 滚轮缩放。',
+                    'Left-drag empty space to look around, or Alt-drag there to pan. Move with WASD, rise with Space and descend with Shift. Double-click empty space to center. Pinch or Ctrl-scroll to zoom.',
+                    '在空白处按住左键拖动原地转向，Alt 拖动平移。WASD 移动，空格上升，Shift 下降。双击空白处居中，双指捏合或 Ctrl + 滚轮缩放。',
                   )}
             </p>
             {!flat && (
@@ -902,16 +934,20 @@ export function Editor({
                     [t('Top view', '俯视'), 'T'],
                     [t('Pick item', '吸取元件'), t('Option + click', 'Option + 单击')],
                     [t('Multi-select', '多选'), t('⌘/Ctrl + click', '⌘/Ctrl + 单击')],
-                    [t('Group / ungroup', '组合 / 取消组合'), '⌘G / ⇧⌘G'],
+                    [t('Group / ungroup', '组合 / 取消组合'), '⌘G / ⌘U'],
                     [t('Copy / cut / place', '复制 / 剪切 / 放置'), '⌘C / X / V'],
                     [
                       t('Replace while holding a part', '手持元件时替换'),
                       t('Option + click', 'Option + 单击'),
                     ],
-                    [t('Cycle stack', '切换叠层'), 'Tab'],
-                    [t('Raise / lower layer', '升降层级'), t('Shift + scroll', 'Shift + 滚轮')],
+                    [t('Cycle stack or placement depth', '切换叠层或放置深度'), 'Tab'],
+                    [t('Raise / lower layer', '升降层级'), t('Alt + scroll', 'Alt + 滚轮')],
+                    [
+                      t('Rotate during drag, including cable ends', '拖动时旋转元件或线端'),
+                      keys.rotate.toUpperCase() + t(' / scroll', ' / 滚轮'),
+                    ],
                     [t('Move entire cable', '移动整条线缆'), t('M + drag', 'M + 拖动')],
-                    [t('Lock / isolate', '锁定 / 隔离'), 'L / ⇧I'],
+                    [t('Lock / isolate', '锁定 / 隔离'), 'L / Alt I'],
                     [t('Show readings', '显示读数'), 'Alt'],
                     [t('Duplicate', '复制'), '⌘/Ctrl + D'],
                   ]),

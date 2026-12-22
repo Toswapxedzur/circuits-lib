@@ -190,14 +190,14 @@ export function Field(props: Input) {
     const b = e.currentTarget,
       r = b.getBoundingClientRect()
     const next = lo + ((hi - lo) * (e.clientX - r.left)) / r.width
-    adjust(e.shiftKey ? Number(b.dataset.start) + (next - Number(b.dataset.down)) * 0.1 : next)
+    adjust(e.altKey ? Number(b.dataset.start) + (next - Number(b.dataset.down)) * 0.1 : next)
   }
   return (
     <button
       type="button"
       className="track"
       role="slider"
-      title={t('Double-click to enter a value · Shift for fine control', '双击输入数值 · Shift 微调')}
+      title={t('Double-click to enter a value · Alt for fine control', '双击输入数值 · Alt 微调')}
       onDoubleClick={() => editing(true)}
       disabled={disabled}
       aria-label={label}
@@ -245,7 +245,7 @@ function Scrub({ defaultValue, onBlur, min, max, title, ...props }: Input) {
       type="text"
       inputMode="decimal"
       defaultValue={defaultValue}
-      title={title ?? t('Drag to adjust · Shift for fine control', '拖动调整 · Shift 微调')}
+      title={title ?? t('Drag to adjust · Alt for fine control', '拖动调整 · Alt 微调')}
       onPointerDown={(e) => {
         const input = e.currentTarget
         input.setPointerCapture(e.pointerId)
@@ -261,7 +261,7 @@ function Scrub({ defaultValue, onBlur, min, max, title, ...props }: Input) {
         input.value = String(
           +Math.max(
             Number(min ?? -Infinity),
-            Math.min(Number(max ?? Infinity), v + delta * (Math.abs(v) || 1) * (e.shiftKey ? 0.001 : 0.01)),
+            Math.min(Number(max ?? Infinity), v + delta * (Math.abs(v) || 1) * (e.altKey ? 0.001 : 0.01)),
           ).toPrecision(6),
         )
       }}

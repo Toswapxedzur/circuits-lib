@@ -4,7 +4,7 @@ import { contacts } from './board'
 import metadata from './geometry/metadata.json'
 
 type Point = [number, number, number]
-type End = { at: Point; target?: string; pin?: number; stud?: true }
+type End = { at: Point; target?: string; pin?: number; stud?: true; turn?: number }
 export type Lead = { ends: End[]; bends?: (Point | null)[]; ohms?: number }
 type Span = [number, number, number]
 type Layout = { ends: Point[]; tails: Point[]; runs: Span[] }
@@ -132,14 +132,25 @@ export function placedCable(board: Board, p: Part): Part {
   const points = coordinates[p.model]
   const base = new V(...points[p.model === 'audio' ? 2 : 0]).applyMatrix4(matrix(p))
   const part = { ...p, x: Math.round(2 * p.x - base.x), z: Math.round(2 * p.z - base.z) }
-  const ends = leadOf(p).ends.map((e, i): End => {
-    if (!connector(p, i)) return e
-    const at = points[i],
-      v = studPoint(part, { at })
-    const post = index(board.parts).posts.get(v.x + ',' + v.z)
-    return post ? { at, target: post.part.id, pin: post.pin } : { at, stud: true }
+  return seatClips(board, {
+    ...part,
+    lead: { ...p.lead, ends: leadOf(p).ends.map((e, i) => (connector(p, i) ? { ...e, at: points[i] } : e)) },
   })
-  return { ...part, lead: { ...p.lead, ends } }
+}
+// Only use posts at the exact footprint. A depth selection can explicitly
+// reach a lower post or bare stud without retargeting a higher plate.
+export function seatClips(board: Board, part: Part, level?: number): Part {
+  const layout = index(board.parts)
+  const ends = leadOf(part).ends.map((e, i): End => {
+    if (!connector(part, i)) return e
+    const { at, turn } = e,
+      v = studPoint(part, e)
+    const posts = layout.posts.get(v.x + ',' + v.z)
+    const post = posts?.find((q) => level === undefined || q.part.y + 5 <= level)
+    const clip = turn === undefined ? { at } : { at, turn }
+    return post ? { ...clip, target: post.part.id, pin: post.pin } : { ...clip, stud: true }
+  })
+  return { ...part, lead: { ...part.lead, ends } }
 }
 function resolve(p: Part, e: End, parts: Part[]) {
   if (e.stud) return studPoint(p, e)
@@ -151,18 +162,31 @@ export function relink(p: Part, parts: Part[], ids: Map<string, string>, unplug 
   return {
     ...p.lead,
     ends: p.lead.ends.map((e) => {
-      if (!e.target) return unplug ? { at: e.at } : e
+      if (!e.target) return unplug ? { at: e.at, turn: e.turn } : e
       const target = ids.get(e.target)
       if (target) return { ...e, target }
       const at = resolve(p, e, parts)
-      return { at: at ? local(p, at) : e.at }
+      return { at: at ? local(p, at) : e.at, turn: e.turn }
     }),
   }
+}
+// End turns are local to the lead. Rotating a connector pivots about its
+// socket and moves the tail used by the same solver as rendering and optics.
+export function endPoint(p: Part, i: number, parts: Part[]) {
+  return resolve(p, leadOf(p).ends[i], parts)!
+}
+export function rotateEnd(p: Part, i: number, steps = 1) {
+  const lead = leadOf(p)
+  const ends = lead.ends.map((e, j) => (j === i ? { ...e, turn: ((e.turn ?? 0) + steps + 4) % 4 } : e))
+  return { ...p, lead: { ...lead, ends } }
+}
+function endAngle(p: Part, e: End) {
+  return (((p.turn + (e.turn ?? 0)) % 4) * Math.PI) / 2
 }
 function nodes(p: Part, parts: Part[]) {
   const { tails } = layouts.get(p.model)!
   return leadOf(p).ends.map((e, i) =>
-    resolve(p, e, parts)!.add(new V(...tails[i]).applyAxisAngle(new V(0, 1, 0), (p.turn * Math.PI) / 2)),
+    resolve(p, e, parts)!.add(new V(...tails[i]).applyAxisAngle(new V(0, 1, 0), endAngle(p, e))),
   )
 }
 function point(v: Point) {
@@ -196,7 +220,16 @@ export function validLeads(b: Board, candidates = b.parts) {
     )
       return true
     for (const [i, e] of l.ends.entries()) {
-      if (!e || Object.keys(e).some((k) => !['at', 'pin', 'target', 'stud'].includes(k)) || !point(e.at))
+      if (
+        !e ||
+        Object.keys(e).some((k) => !['at', 'pin', 'target', 'stud', 'turn'].includes(k)) ||
+        !point(e.at)
+      )
+        return true
+      if (
+        e.turn !== undefined &&
+        (!Number.isInteger(e.turn) || e.turn < 0 || e.turn > 3 || (p.model === 'audio' && i === 1))
+      )
         return true
       if (e.stud !== undefined) {
         if (e.stud !== true || !connector(p, i) || e.target !== undefined || e.pin !== undefined) return true
@@ -274,7 +307,7 @@ type Geometry = { clock: number; gravity: number; pieces: Piece[] }
 // array for every cord, including during a drag against a stationary board.
 const cell = (v: number) => Math.floor(v / 48)
 class LayoutIndex {
-  readonly posts = new Map<string, { part: Part; pin: number }>()
+  readonly posts = new Map<string, { part: Part; pin: number }[]>()
   readonly parts = new Map<string, Part>()
   readonly buckets = new Map<string, number[][]>()
   readonly active = new WeakMap<Part, Map<string, Rope>>()
@@ -296,8 +329,9 @@ class LayoutIndex {
       const pins = contacts(p, true)
       for (let i = 0; i < pins.length; i += 2) {
         const key = pins[i] + ',' + pins[i + 1]
-        const post = this.posts.get(key)
-        if (!post || post.part.y < p.y) this.posts.set(key, { part: p, pin: i / 2 })
+        const posts = this.posts.get(key) ?? []
+        posts.push({ part: p, pin: i / 2 })
+        this.posts.set(key, posts)
       }
       const m = matrix(p),
         u = new V().fromArray(box).applyMatrix4(m),
@@ -311,6 +345,7 @@ class LayoutIndex {
           bucket.push(bounds)
         }
     }
+    for (const posts of this.posts.values()) if (posts.length > 1) posts.sort((a, b) => b.part.y - a.part.y)
   }
   nearby(a: V, b: V, len: number) {
     // A reachable joint lies inside both endpoint ranges.
@@ -402,7 +437,8 @@ export function cablePieces(board: Board, p: Part, preview = false) {
   const pieces: Piece[] = leadOf(p).ends.map((e, i) => ({
     name: '$cord_' + p.model + i,
     channel: 'end:' + i,
-    pose: matrix(p)
+    pose: new Matrix4()
+      .makeRotationY(endAngle(p, e))
       .setPosition(resolve(p, e, board.parts)!)
       .multiply(new Matrix4().makeTranslation(...(def.ends[i].map((x) => -x) as Point))),
   }))

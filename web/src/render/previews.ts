@@ -1,4 +1,4 @@
-import { flexible, cablePieces } from '../cables'
+import { flexible, cablePieces, placedCable } from '../cables'
 import * as T from 'three'
 import type { Board, Part } from '../types'
 import { isOptic, opticYaw } from '../opticalParts'
@@ -95,7 +95,15 @@ export class Previews {
     }
   }
 
-  ghost(camera: T.Camera, p: Part | null, valid: boolean, dt: number, board: Board, group?: Part[]) {
+  ghost(
+    camera: T.Camera,
+    p: Part | null,
+    valid: boolean,
+    dt: number,
+    board: Board,
+    group?: Part[],
+    pivot?: T.Vector3,
+  ) {
     if (!p || !this.models.has(p.model)) {
       this.last = undefined
       return
@@ -131,20 +139,30 @@ export class Previews {
     }
     this.lastLayout = board.parts
     this.last = p
-    this.scene.position.lerp(this.position.set(p.x, p.y, p.z), k)
+    this.scene.position.set(p.x, p.y, p.z)
     this.scene.quaternion.slerp(this.rotation.setFromAxisAngle(axis, (p.turn * Math.PI) / 2), k)
+    // Turn smoothly about the snapped grab. Translation never trails the
+    // mouse, even when dropping halfway through the turn.
+    if (pivot)
+      this.scene.position
+        .add(pivot)
+        .sub(
+          this.position
+            .copy(pivot)
+            .applyQuaternion(this.rotation.invert())
+            .applyQuaternion(this.scene.quaternion),
+        )
     this.tint.set(1, valid ? 1 : 0.45, valid ? 1 : 0.4, 0.5)
-    // Preserve the scene depth, then blend just the preview's nearest skin.
+    // Draw the translucent shell last so lower layers remain visible
+    // through the old part or another plate.
+    this.gl.clearDepth()
     this.scene.overrideMaterial = this.depth
     this.gl.render(this.scene, camera)
     this.scene.overrideMaterial = null
     this.gl.render(this.scene, camera)
   }
 
-  thumbnail(model: string, vertical = false, assembly?: Part[]) {
-    const key = (vertical ? 'v' : 'h') + model + (assembly ? JSON.stringify(assembly) : '')
-    if (this.cache.has(key)) return this.cache.get(key)!
-    if (!this.models.has(model)) return ''
+  private prepareCard(model: string, vertical: boolean, assembly?: Part[]) {
     const scene = this.cards
     const part: Part = { id: '', model, x: 0, y: 0, z: 0, turn: 0 }
     // Neutralise the pane yaw in the inventory to keep its face visible.
@@ -162,6 +180,11 @@ export class Previews {
             .setPosition(q.x - assembly[0].x, q.y - assembly[0].y, q.z - assembly[0].z),
           board,
         )
+    } else if (flexible(part)) {
+      // The inventory and its raycast must use mounted clip positions too.
+      const board: Board = { mode: '3d', cols: 1, rows: 1, title: '', parts: [] }
+      const cable = { ...placedCable(board, part), x: 0, z: 0 }
+      this.populate(scene, cable, this.card, origin, board)
     } else this.populate(scene, part, this.card)
     // A single fixed isometric camera keeps all ten slots aligned.
     const cam = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 500)
@@ -185,6 +208,24 @@ export class Previews {
     cam.top = center.y + half
     cam.bottom = center.y - half
     cam.updateProjectionMatrix()
+    scene.updateMatrixWorld()
+    return cam
+  }
+
+  // Reuse the exact inventory projection, even for a rotated saved assembly.
+  grab(model: string, vertical: boolean, ndc: T.Vector2, assembly?: Part[]) {
+    if (!this.models.has(model)) return
+    const cam = this.prepareCard(model, vertical, assembly)
+    const ray = new T.Raycaster()
+    ray.setFromCamera(ndc, cam)
+    return ray.intersectObjects(this.cards.children, false)[0]?.point
+  }
+  thumbnail(model: string, vertical = false, assembly?: Part[]) {
+    const key = (vertical ? 'v' : 'h') + model + (assembly ? JSON.stringify(assembly) : '')
+    if (this.cache.has(key)) return this.cache.get(key)!
+    if (!this.models.has(model)) return ''
+    const scene = this.cards,
+      cam = this.prepareCard(model, vertical, assembly)
     const clear = this.gl.getClearColor(new T.Color())
     const alpha = this.gl.getClearAlpha()
     const pixels = new Uint8Array(size * size * 4)

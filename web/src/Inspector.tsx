@@ -121,6 +121,7 @@ export function Inspector({
   left,
   editor,
   rotate,
+  endIndex,
   rotateKey = 'r',
   remove,
   tick,
@@ -129,6 +130,7 @@ export function Inspector({
   part: Part
   editor: EditorProps
   rotate: () => void
+  endIndex?: number
   rotateKey?: string
   remove: () => void
   tick?: number
@@ -400,6 +402,12 @@ export function Inspector({
               '把线端拖到底板接点或接线柱上，拖动线身弯折，双击取消弯折。',
             )}
           </p>
+          {endIndex !== undefined && endIndex >= 0 && !(p.model === 'audio' && endIndex === 1) && (
+            <button onClick={rotate}>
+              <RotateCw />
+              {t('Rotate end', '旋转线端')} <kbd>{rotateKey.toUpperCase()}</kbd>
+            </button>
+          )}
           {p.model === 'wire' && (
             <label>
               {t('Resistance', '电阻')} · {p.lead?.ohms ?? 0} Ω

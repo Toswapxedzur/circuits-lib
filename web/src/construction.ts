@@ -8,7 +8,14 @@ export interface Carry {
   parts: Part[]
   move: boolean
 }
-export type Placement = { part: Part; valid: boolean; reason?: string; group?: Part[] }
+export type Placement = {
+  level?: number
+  pivot?: import('three').Vector3
+  part: Part
+  valid: boolean
+  reason?: string
+  group?: Part[]
+}
 export function drop(board: Board, parts: Part[]) {
   const edits = new Map(parts.map((p) => [p.id, p]))
   const next = board.parts.map((p) => {

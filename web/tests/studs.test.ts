@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Vector3 as V } from 'three'
 import {
+  rotateEnd,
+  endPoint,
   cableDevices,
   cablePieces,
   cableUpdates,
@@ -138,5 +140,29 @@ test('plate collisions keep both slack and tight metal links above the floor at 
         }
       }
     }
+  }
+})
+
+test('a quarter turn changes only one clip and its tail, retaining the stud and saved angle', () => {
+  const b = studFixture(),
+    p = b.parts[2],
+    q = rotateEnd(p, 1)
+  assert.equal(validLeads(b, [q]), -1)
+  assert.deepEqual(cableDevices(b, p), cableDevices(b, q))
+  assert.deepEqual(endPoint(p, 1, b.parts), endPoint(q, 1, b.parts))
+  const old = cablePieces(b, p),
+    now = cablePieces(b, q)
+  assert.deepEqual(now[0], old[0])
+  assert.notDeepEqual(now[1].pose, old[1].pose)
+  assert.notDeepEqual(now[4].pose, old[4].pose)
+  b.parts[2] = q
+  const copy = imported(JSON.parse(exported(world(b)))).board.parts[2]
+  assert.deepEqual(copy.lead, q.lead)
+  assert.equal(carryParts([q], false).parts[0].lead!.ends[1].turn, 1)
+  assert.equal(relink(q, b.parts, new Map(), true)!.ends[1].turn, 1)
+  assert.equal(validLeads(b, [rotateEnd(p, 0, 2)]), 0)
+  for (const angle of [-1, 1.5, 4]) {
+    copy.lead!.ends[1].turn = angle
+    assert.equal(validLeads(b, [copy]), 0)
   }
 })
