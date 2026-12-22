@@ -1,10 +1,11 @@
 """Selected metal gears, pulley A and equal-drum rubber loops."""
-from math import sin,cos,pi,sqrt,floor,hypot
+from math import sin,cos,pi,sqrt,floor
 from models import LooseDrive,preview,WORK,mesh,drive,separate,offset,connected,gear,pulley,belt,rims
-from materials import IRON,ORANGE,ALLOY
+from materials import IRON
 from socket_art import seat
 
-SIZES=(8,16,24,32,40)
+GEAR_TEETH=(8,16,24,32,40)
+DRUM_DIAMETERS=tuple(12*i for i in range(1,6))
 UNIT=2
 
 
@@ -57,22 +58,6 @@ def wheel(b,n):
         assert [(p['w'],p['h']) for p in panels]==[(inner-start,3),(width,inner-start)]*2
 
 
-def small_drum(b):
-    # The 8 px drum carries the orange bush on the ends. An 8 px square
-    # hub inside the belt lane would push its corners through the tread.
-    for k in range(8):
-        rims.wall(b,k,4,-2.5,2.5,IRON,'tread')
-    for s in (-1,1):
-        rear,front=(-4.5,-2.5) if s<0 else (2.5,4.5)
-        rims.ring(b,7,4,rear,front,ALLOY,'flange',lining=False)
-        rims.ring(b,4,3,rear,front,ALLOY,skin=False)
-        b.box(0,22 if s>0 else 17,0,4,1,9,ORANGE)
-        b.box(2.5*s,18,0,1,4,9,ORANGE)
-        for side in (-1,1):
-            b.box(0,22 if side>0 else 17,5*s,6,1,1,ORANGE)
-            b.box(2.5*side,18,5*s,1,4,1,ORANGE)
-
-
 def stock(d,pitch):
     # Inside circumference of two straight runs and eight combined flats.
     fitted=2*pitch+8*d*(sqrt(2)-1)
@@ -84,13 +69,13 @@ def build():
     drive.draw(shaft,0)
     bar=offset(shaft.data['elements'],4)
     lines=[]
-    for i,n in enumerate(SIZES):
-        for m in SIZES[i:]:mesh(n//8,m//8)
+    assert len(GEAR_TEETH)==len(DRUM_DIAMETERS)
+    for i,(n,d) in enumerate(zip(GEAR_TEETH,DRUM_DIAMETERS)):
+        for m in GEAR_TEETH[i:]:mesh(n//8,m//8)
         g=LooseDrive(f'spoke_{n}')
         wheel(g,n)
-        p=LooseDrive(f'drum_{n}')
-        if n==8:small_drum(p)
-        else:pulley.draw(p,0,n//2)
+        p=LooseDrive(f'drum_{d}')
+        pulley.draw(p,0,d//2)
         for part in (g,p):
             part.finish()
             pieces=part.data['elements']
@@ -101,21 +86,21 @@ def build():
             c,j,t=e['to']
             if z>=2.5 or t<=-2.5:continue
             x,y=max(-a,c),max(20-h,j-20)
-            assert max(x,y,(x+y)/sqrt(2))<=n/2
-        pitch=12*(i+2)
-        nominal,length=stock(n,pitch)
+            assert max(x,y,(x+y)/sqrt(2))<=d/2
+        pitch=d+24
+        nominal,length=stock(d,pitch)
         assert nominal%UNIT==0 and 0<=length-nominal<UNIT
-        assert stock(n,pitch+12)[0]==nominal+24
+        assert stock(d,pitch+12)[0]==nominal+24
         # The full flange and moving belt clear their neighbours.
-        assert 2*(n/2+3)/cos(pi/8)<pitch
+        assert 2*(d/2+3)/cos(pi/8)<pitch
         for f in range(25):
             angle=pi*(1-cos(f*pi/24))/2
-            loop=LooseDrive(f'rubber_{n}' if f==0 else f'wrap_selected_{f}')
-            belt.draw(loop,0,angle,radius=n//2,pitch=pitch)
+            loop=LooseDrive(f'rubber_{d}' if f==0 else f'wrap_selected_{f}')
+            belt.draw(loop,0,angle,radius=d//2,pitch=pitch)
             assert all(abs(z)<=2.5 for q in loop.data['quads'] for x,y,z in q['corners'])
-            if f==0 or n==24:loop.finish()
-        print(n,'teeth / drum diameter, stock',nominal,'fitted',round(length,3))
-        lines.append(f'{n}\t{pitch//12}\t{nominal}')
+            if f==0 or d==36:loop.finish()
+        print(n,'teeth /',d,'px drum diameter, stock',nominal,'fitted',round(length,3))
+        lines.append(f'{n}\t{d}\t{pitch//12}\t{nominal}')
     preview.write_preview(WORK,lines)
 
 

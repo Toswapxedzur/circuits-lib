@@ -24,7 +24,7 @@ PROFILES = (
 
 
 def draw(b,v,radius=10):
-    assert radius in (10,16,22) or (v==0 and radius in (8,12,20))
+    assert radius in (10,16,22) or (v==0 and radius in (6,12,18,24,30))
     width, rear, front, lip, inner, depth, style, rim, web, track = PROFILES[v]
     # Grow the working diameter and preserve guide height, lane and lip thickness.
     delta=radius-10

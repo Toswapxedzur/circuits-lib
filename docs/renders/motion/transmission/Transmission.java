@@ -287,22 +287,22 @@ public final class Transmission extends ApplicationAdapter {
         ChosenPair(boolean gear,int frame){
             this.gear=gear;
             if(!gear){
-                String id=frame==0?"rubber_24":"wrap_selected_"+frame;
+                String id=frame==0?"rubber_36":"wrap_selected_"+frame;
                 engine.add(new ComponentInstance(loader.model(id),new com.badlogic.gdx.math.Matrix4()));
             }
             for(int i=0;i<2;i++){
-                String id=gear?(i==0?"spoke_16":"spoke_24"):"drum_24";
+                String id=gear?(i==0?"spoke_16":"spoke_24"):"drum_36";
                 moving[i]=new EngineRenderer.DynamicEntity(loader.model(id));
                 engine.addEntity(moving[i]);
             }
             if(gear)setup(5,new Vector3(0,20,0),10,12,100);
-            else setup(8,new Vector3(0,20,0),18,48,100);
+            else setup(6,new Vector3(0,20,0),18,48,100);
         }
 
         BufferedImage pose(int frame) {
             float turn=(float)(90*(1-Math.cos(frame*Math.PI/24)));
             for(int i=0;i<2;i++){
-                float x=gear?60*i-36:48*i-24;
+                float x=gear?60*i-36:60*i-30;
                 float angle=gear && i==1?7.5f-turn*2/3:turn;
                 moving[i].pose.idt().translate(x,20,0).rotate(Vector3.Z,angle).translate(0,-20,0);
             }
@@ -318,7 +318,7 @@ public final class Transmission extends ApplicationAdapter {
             for(int f=0;f<=24;f++){
                 var s=new Sensors.Sheet(1400,488);
                 center(s,"16 and 24 teeth",350,45,30,LIGHT);
-                center(s,"24 px drums    /    174 px belt",1050,45,30,LIGHT);
+                center(s,"36 px drums    /    238 px belt",1050,45,30,LIGHT);
                 try(var pair=new ChosenPair(false,f)){
                     s.g.drawImage(gears.pose(f),10,66,null);
                     s.g.drawImage(pair.pose(f),710,66,null);
@@ -344,28 +344,28 @@ public final class Transmission extends ApplicationAdapter {
         center(loops,"A    /    Resting length and shaft spacing",1840,728,32,CLASS);
         loops.rule(763);
         int[] gx={160,460,835,1320,1930};
-        int[] px={186,540,930,1390,1955};
-        int[] bx={167,478,868,1350,1940};
+        int[] px={170,493,872,1367,1960};
         int i=0;
         for(String line:Files.readAllLines(SRC.resolve("index.tsv"))) {
             var parts=line.split("\t");
-            int n=Integer.parseInt(parts[0]), pitch=12*Integer.parseInt(parts[1]);
+            int n=Integer.parseInt(parts[0]), d=Integer.parseInt(parts[1]);
+            int pitch=12*Integer.parseInt(parts[2]);
             var gear=pic("spoke_"+n,5,18,15,100);
             gears.place(gear,gx[i],445,640,652);
             center(gears,n+" teeth",gx[i],806,37,LIGHT);
-            var drum=pic("drum_"+n,9,63,33,100);
-            loops.place(drum,px[i],350,540,478);
-            center(loops,n+" px",px[i],637,37,LIGHT);
+            var drum=pic("drum_"+d,7,48,27,100);
+            loops.place(drum,px[i],355,540,500);
+            center(loops,d+" px",px[i],637,37,LIGHT);
             try(var stage=new Stage()){
                 for(int sign:new int[]{-1,1})
-                    stage.engine.add(new ComponentInstance(loader.model("drum_"+n),
+                    stage.engine.add(new ComponentInstance(loader.model("drum_"+d),
                             new com.badlogic.gdx.math.Matrix4().translate(sign*pitch/2f,0,0)));
-                stage.engine.add(new ComponentInstance(loader.model("rubber_"+n),new com.badlogic.gdx.math.Matrix4()));
-                stage.setup(5,new Vector3(0,20,0),17,42,100);
+                stage.engine.add(new ComponentInstance(loader.model("rubber_"+d),new com.badlogic.gdx.math.Matrix4()));
+                stage.setup(4,new Vector3(0,20,0),17,42,100);
                 var fitted=PartsStudy.trim(stage.capture());
-                loops.place(fitted,bx[i],924,610,300);
+                loops.place(fitted,px[i],924,644,304);
             }
-            center(loops,parts[2]+" px  ·  "+parts[1]+" studs",bx[i],1100,30,LIGHT);
+            center(loops,parts[3]+" px  ·  "+parts[2]+" studs",px[i],1100,29,LIGHT);
             i++;
         }
         save(gears,"selected-gears");

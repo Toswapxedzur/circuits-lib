@@ -6,19 +6,19 @@
 
 The five sizes count teeth for gears and measure the distance between opposite drum flats for pulleys. All use the same 4 × 4 square shaft. Each gear has eight straight rectangular spokes spaced 45° apart. The pixel grid turns with each spoke, so the diagonal edges stay straight. The gear pitch radius is 1.5 pixels per tooth. Add the two pitch radii to find the shaft spacing.
 
-The pulley guides rise 3 px above the drum on either side of a 5 px lane. The 8 px pulley has a narrow orange sleeve to clear the belt. The rubber cross section is 5 × 2 px throughout. These examples pair equal pulleys on parallel shafts.
+The pulley guides rise 3 px above the drum on either side of a 5 px lane. The five drum diameters measure one to five stud spacings, giving a 1∶2∶3∶4∶5 ratio. Each uses the standard orange hub. The rubber cross section is 5 × 2 px throughout. These examples pair equal pulleys on parallel shafts.
 
 | Gear teeth | Pitch radius | Pulley drum | Shaft spacing for belt | Resting inside length | Fitted inside length |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 8 | 12 px | 8 px | 2 studs | 74 px | 74.51 px |
-| 16 | 24 px | 16 px | 3 studs | 124 px | 125.02 px |
-| 24 | 36 px | 24 px | 4 studs | 174 px | 175.53 px |
-| 32 | 48 px | 32 px | 5 studs | 226 px | 226.04 px |
-| 40 | 60 px | 40 px | 6 studs | 276 px | 276.55 px |
+| 8 | 12 px | 12 px | 3 studs | 110 px | 111.76 px |
+| 16 | 24 px | 24 px | 4 studs | 174 px | 175.53 px |
+| 24 | 36 px | 36 px | 5 studs | 238 px | 239.29 px |
+| 32 | 48 px | 48 px | 6 studs | 302 px | 303.06 px |
+| 40 | 60 px | 60 px | 7 studs | 366 px | 366.82 px |
 
-Use **2 px increments** for the resting inside length. For equal octagonal drums turning in phase, two straight runs and eight flats give a fitted length of `2C + 8D(√2 − 1)`, where C is shaft spacing and D is drum diameter in pixels. Round down to the nearest even pixel for a snug fit. Each example stretches less than 1%. One more stud between shafts adds 12 px to each run, or 24 px to the loop.
+Use **2 px increments** for the resting inside length. For equal octagonal drums turning in phase, two straight runs and eight flats give a fitted length of `2C + 8D(√2 − 1)`, where C is shaft spacing and D is drum diameter in pixels. Round down to the nearest even pixel for a snug fit. Each example stretches less than 1.7%. One more stud between shafts adds 12 px to each run, or 24 px to the loop.
 
-All 15 gear pairs were checked for clearance over one tooth pitch. All five belt paths were checked at 25 angles. The preview drives a 16-tooth gear against a 24-tooth gear and shows a 174 px belt on two 24 px pulleys. Rotation is prescribed. Tooth contact, belt tension, slip and unequal pulley pairs remain open for physics work.
+All 15 gear pairs were checked for clearance over one tooth pitch. All five belt paths were checked at 25 angles. The preview drives a 16-tooth gear against a 24-tooth gear and shows a 238 px belt on two 36 px pulleys. Rotation is prescribed. Tooth contact, belt tension, slip and unequal pulley pairs remain open for physics work.
 
 ## Earlier comparisons
 
