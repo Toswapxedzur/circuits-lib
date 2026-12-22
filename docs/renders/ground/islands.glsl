@@ -42,5 +42,20 @@ vec3 addIslands(vec3 sky, vec2 uv, float mood, vec2 sun) {
     stone = mix(stone, vec3(.42, .57, .64), mist);
     float density = (front ? .53 : .35) - .10 * lit;
     density *= (.67 + .33 * smoothstep(0., 16., p.y)) * (1. - .34 * mist);
+    if(mood==3.){
+        stone=vec3(.044,.072,.222)+lit*vec3(.032,.074,.118);
+        density=front?.81:.57;
+    }else if(mood==4.){
+        stone=vec3(.16,.346,.43)+.12*lit;
+        density=front?.52:.32;
+    }else if(mood==5.){
+        stone=vec3(.38,.509,.73)+.117*lit;
+        density=front?.41:.58;
+        float line=17.+floor(2.*sin(.54*p.x)+3.*sin(.22*p.x));
+        if(!front && p.y>line){
+            stone=mix(vec3(.834,.89,.985),vec3(1.,.99,.97),lit);
+            density=.88;
+        }
+    }
     return mix(sky, stone, density);
 }

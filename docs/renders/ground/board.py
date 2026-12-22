@@ -88,7 +88,9 @@ assert fragment.count(lighting)==1
 shader.write_text(fragment.replace('uniform vec3 u_ambient;',
     'uniform vec2 u_weather; uniform vec3 u_ambient;').replace(lighting,"""
             float sunset = max(0.0, 1.0-abs(u_weather.x-1.0));
-            float mist = max(0.0, u_weather.x-1.0);
+            float mist = max(0.0, 1.0-abs(u_weather.x-2.0));
+            if(u_weather.x==4.0)mist=0.87;
+            if(u_weather.x==5.0)mist=0.62;
             float ambient = abs(N.y)<0.5 ? 0.74 : 0.46;
             float soft = mix(ambient, 0.94, max(mist, 0.41*u_weather.y));
             vec3 rgb = texel.rgb * shade(N, v_worldPos, mix(sf,1.0,soft));
@@ -98,5 +100,10 @@ shader.write_text(fragment.replace('uniform vec3 u_ambient;',
             rgb = rgb*tint + bounce*(0.045+0.045*mist)*(1.0-rgb);
             rgb += vec3(1.0,0.75,0.42)*max(0.0,dot(N,u_lightDir))*sf*
                    (1.0-mist)*(0.07+0.11*sunset)*(1.0-u_weather.y*0.65);
+            if(u_weather.x==3.0){
+                rgb*=vec3(.56,.68,.91);
+                rgb+=vec3(.052,.117,.194)*max(0.,dot(N,u_lightDir))*sf;
+            }else if(u_weather.x==4.0)rgb*=vec3(.815,.914,.95);
+            else if(u_weather.x==5.0)rgb=mix(rgb,vec3(.91,.92,1.),.068);
             gl_FragColor = vec4(rgb,texel.a);
 """))

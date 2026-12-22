@@ -9,6 +9,7 @@ uniform int pass, showBoard, proof;
 
 #include "clouds.glsl"
 #include "islands.glsl"
+#include "weather.glsl"
 
 vec3 palette(vec3 clear, vec3 dusk, vec3 mist) {
     return mix(mix(clear,dusk,min(mood,1.)),mist,max(0.,mood-1.));
@@ -22,10 +23,13 @@ vec2 view(vec3 d){
 }
 
 float shine(){
+    if(mood==3.)return .8-.48*clouds;
+    if(mood==5.)return .4-.24*clouds;
     return (1.-smoothstep(1.,2.,mood))*(1.-.43*clouds);
 }
 
 vec3 daylight(vec2 uv){
+    if(mood>=3.)return addIslands(addClouds(weatherSky(uv),uv,clouds,mood,sun),uv,mood,sun);
     vec3 blue=palette(vec3(.28,.68,.914),vec3(.55,.55,.84),vec3(.57,.73,.8));
     vec3 air=palette(vec3(.89,.964,.984),vec3(1.,.836,.731),vec3(.88,.937,.952));
     vec3 gold=palette(vec3(1.,.945,.751),vec3(1.,.664,.449),air);
@@ -48,6 +52,13 @@ vec3 ocean(vec2 uv,vec4 film) {
     vec3 rim=palette(vec3(.72,.898,.948),vec3(.985,.792,.736),vec3(.815,.895,.924));
     vec3 bay=palette(vec3(.41,.798,.869),vec3(.654,.684,.851),vec3(.531,.74,.811));
     vec3 deep=palette(vec3(.309,.637,.81),vec3(.36,.467,.709),vec3(.293,.526,.644));
+    if(mood==3.){
+        rim=vec3(.28,.46,.68);bay=vec3(.043,.198,.375);deep=vec3(.025,.042,.161);
+    }else if(mood==4.){
+        rim=vec3(.61,.78,.824);bay=vec3(.24,.514,.593);deep=vec3(.105,.26,.38);
+    }else if(mood==5.){
+        rim=vec3(.91,.906,.96);bay=vec3(.66,.801,.902);deep=vec3(.44,.66,.83);
+    }
     vec3 sea=mix(rim,bay,1.-exp(-7.*y));
     sea=mix(sea,deep,1.-exp(-1.45*y));
     float offset=(film.r-.612)*min(opacity,1.);
@@ -56,10 +67,14 @@ vec3 ocean(vec2 uv,vec4 film) {
     sea=mix(sea,addIslands(sea,mirror,mood,sun),.5*(1.-smoothstep(0.,.11,y)));
     float lane=abs(uv.x-sun.x+offset*.105);
     float width=.063+.24*y;
+    if(mood==3.)width*=.47;
     float glimmer=exp(-lane/width)*(1.-smoothstep(.06,.68,y));
     vec3 gold=palette(vec3(1.,.975,.807),vec3(1.,.765,.531),rim);
+    if(mood==3.)gold=vec3(.47,.825,1.);
+    if(mood==5.)gold=vec3(1.,.925,.86);
     sea=mix(sea,gold,shine()*(glimmer*.88+.16*exp(-5.*lane-7.*y)));
     float fleck=smoothstep(.045,.26,offset)*glimmer;
+    if(mood==3.)fleck=smoothstep(.024,.17,offset)*glimmer*1.21;
     return mix(sea,vec3(1.,1.,.95),clamp(shine()*fleck*1.55,0.,1.));
 }
 
@@ -78,10 +93,20 @@ void main(){
     if(pass==0){
         vec3 base=proof==1?vec3(.42,.57,.69):
             (ray.y>=0.?daylight(uv):ocean(uv,surface));
+        if(mood>=4. && proof==0){
+            vec2 screen=vec2(pos.x*length(right),pos.y*length(up))*340.;
+            float veil=fall(screen,0.)+fall(screen,1.);
+            if(mood==4. && ray.y<0.)
+                veil+=.54*ripples(ray.xz*t+origin)*(1.-distanceFade);
+            pixel=vec4(mix(base,vec3(.974,.993,1.),min(1.,veil*clouds)),1.);
+            return;
+        }
         pixel=vec4(base,1.);
         return;
     }
     if(ray.y>=0.)discard;
+    if(mood==3.)surface.rgb*=vec3(.30,.42,.68);
+    if(mood==4.)surface.rgb*=vec3(.72,.85,.88);
     vec2 p=eye.xz+ray.xz*t;
     surface.a*=opacity*smoothstep(0.,.065,-ray.y);
     vec2 shadowDir=-(ahead+sun.x*across);

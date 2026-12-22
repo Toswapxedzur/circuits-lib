@@ -33,8 +33,14 @@ public final class Ground extends ApplicationAdapter {
     static final float PITCH=8.6f,DISTANCE=136;
     float altitude=PITCH,range=DISTANCE,alpha=1;
     static float weather,cover;
-    float mood,clouds,sunX,sunY;
-    boolean board=true,station=true;
+    record Sky(String name,float clouds,float x,float y){}
+    static final Sky[] SKIES={
+        new Sky("horizon",.55f,-.34f,.151f),new Sky("sunset",.42f,.32f,.098f),
+        new Sky("mist",.97f,-.34f,.151f),new Sky("night",.24f,-.33f,.145f),
+        new Sky("rain",.96f,.26f,.112f),new Sky("snow",.72f,-.29f,.116f)
+    };
+    float mood,clouds,sunX,sunY,seconds;
+    boolean board=true,station=true,paused;
 
     public static void main(String[] args) throws IOException {
         live=args.length==1 && args[0].equals("live");
@@ -53,7 +59,7 @@ public final class Ground extends ApplicationAdapter {
     @Override public void create(){
         try{
             String fragment=Files.readString(OUT.resolve("ground.frag"));
-            for(String layer:new String[]{"islands.glsl","clouds.glsl"})
+            for(String layer:new String[]{"islands.glsl","clouds.glsl","weather.glsl"})
                 fragment=fragment.replace("#include \""+layer+"\"",Files.readString(OUT.resolve(layer)));
             shader=new ShaderProgram(VERT,fragment);
             if(!shader.isCompiled())throw new IllegalStateException(shader.getLog());
@@ -68,12 +74,13 @@ public final class Ground extends ApplicationAdapter {
             engine=scene("weather_station");
             preset(0);
             if(!live){
-                for(int i=0;i<3;i++){
+                for(int i=0;i<SKIES.length;i++){
                     preset(i);
                     draw(0,0,altitude,range,1,true);
-                    save(new String[]{"horizon","sunset","mist"}[i]);
+                    save(SKIES[i].name());
                 }
                 checkWeather();
+                checkPrecipitation();
                 preset(0);
                 station=false;
                 draw(0,0,34,161,1,true);
@@ -102,9 +109,11 @@ public final class Ground extends ApplicationAdapter {
 
     void preset(int index){
         mood=index;
-        clouds=new float[]{.55f,.42f,.97f}[index];
-        sunX=index==1?.32f:-.34f;
-        sunY=index==1?.098f:.151f;
+        Sky sky=SKIES[index];
+        clouds=sky.clouds();
+        sunX=sky.x();
+        sunY=sky.y();
+        seconds=0;
     }
 
     void draw(double dx,double dz,float degrees,float distance,float strength,boolean show){
@@ -142,6 +151,7 @@ public final class Ground extends ApplicationAdapter {
         shader.setUniformf("sun",sunX,sunY);
         shader.setUniformf("clouds",clouds);
         shader.setUniformf("mood",mood);
+        shader.setUniformf("seconds",seconds);
         shader.setUniformf("opacity",strength);
         shader.setUniformi("pass",0);
         triangle.render(shader,GL20.GL_TRIANGLES);
@@ -186,6 +196,24 @@ public final class Ground extends ApplicationAdapter {
                 throw new IOException("Sun or cloud control failed in region "+i);
         }
         System.out.println("Sun position and cloud cover each change sky, reflection and solar panel.");
+    }
+
+    void checkPrecipitation() throws IOException {
+        for(int i=4;i<=5;i++){
+            preset(i);
+            byte[][] start=samples();
+            seconds=.35f;
+            byte[][] later=samples();
+            if(java.util.Arrays.equals(start[0],later[0]) || java.util.Arrays.equals(start[1],later[1])
+                    || !java.util.Arrays.equals(start[2],later[2]))
+                throw new IOException("Unexpected motion in "+SKIES[i].name());
+            clouds=0;
+            byte[][] dry=samples();
+            seconds=1;
+            if(!java.util.Arrays.deepEquals(dry,samples()))
+                throw new IOException("Residual precipitation with zero cover");
+        }
+        System.out.println("Rain and snow move behind the panel and stop at zero cover.");
     }
 
     void checkWrap() throws IOException {
@@ -242,11 +270,13 @@ public final class Ground extends ApplicationAdapter {
         alpha=Math.clamp(alpha+dir(Input.Keys.D,Input.Keys.A)*step,0,1.75f);
         if(Gdx.input.isKeyJustPressed(Input.Keys.B))board=!board;
         if(Gdx.input.isKeyJustPressed(Input.Keys.T))station=!station;
-        for(int i=0;i<3;i++)if(Gdx.input.isKeyJustPressed(Input.Keys.NUM_1+i))preset(i);
+        for(int i=0;i<SKIES.length;i++)if(Gdx.input.isKeyJustPressed(Input.Keys.NUM_1+i))preset(i);
+        if(Gdx.input.isKeyJustPressed(Input.Keys.SPACE))paused=!paused;
+        if(!paused && mood>=4)seconds+=step;
         clouds=Math.clamp(clouds+dir(Input.Keys.X,Input.Keys.Z)*step,0,1);
         sunX=Math.clamp(sunX+dir(Input.Keys.L,Input.Keys.J)*step*.35f,-.54f,.54f);
         sunY=Math.clamp(sunY+dir(Input.Keys.I,Input.Keys.K)*step*.13f,.045f,.31f);
-        if(Gdx.input.isKeyJustPressed(Input.Keys.R)){x=z=0;altitude=PITCH;range=DISTANCE;alpha=1;board=station=true;preset(0);}
+        if(Gdx.input.isKeyJustPressed(Input.Keys.R)){x=z=0;altitude=PITCH;range=DISTANCE;alpha=1;board=station=true;paused=false;preset(0);}
         if(Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE))Gdx.app.exit();
         draw(x,z,altitude,range,alpha,board);
         if(Gdx.input.isKeyJustPressed(Input.Keys.F12)){

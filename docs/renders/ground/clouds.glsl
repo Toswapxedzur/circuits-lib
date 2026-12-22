@@ -61,5 +61,13 @@ vec3 addClouds(vec3 sky, vec2 uv, float amount, float mood, vec2 sun) {
     shade = mix(shade, vec3(.78, .85, .89), mist);
     white = mix(white, vec3(.97, .99, 1.), mist);
     float clearSun=mix(smoothstep(.048, .103, distance(uv, sun)),1.,mist);
+    if(mood==3.){
+        shade=vec3(.16,.237,.41);white=vec3(.35,.485,.72);
+        clearSun=smoothstep(.043,.096,distance(uv,sun));
+    }else if(mood==4.){
+        shade=vec3(.305,.425,.536);white=vec3(.473,.588,.673);
+    }else if(mood==5.){
+        shade=vec3(.836,.851,.931);white=vec3(1.,.985,.988);
+    }
     return mix(sky, mix(shade, white, bank.y), sqrt(amount) * bank.x * clearSun);
 }
