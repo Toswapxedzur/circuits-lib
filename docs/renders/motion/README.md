@@ -1,6 +1,6 @@
 # Wheels and axles
 
-Four alternatives per part for owner review. Choose independently in each row of the [comparison](options.png). The [front views](faces.png) show the wheel openings. The small shapes below the shafts show each shaft from the end.
+The [octagonal revision](octagon/README.md) supersedes these four alternatives per part. Choose independently in each row of the [comparison](options.png). The [front views](faces.png) show the wheel openings. The small shapes below the shafts show each shaft from the end.
 
 ## Mount colour
 
