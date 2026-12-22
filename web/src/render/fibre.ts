@@ -65,6 +65,8 @@ const plug = new T.Matrix4().makeRotationY(Math.PI).setPosition(0, 0, 12)
 export class Fibres {
   private parts?: Board['parts']
   private runtime?: Board['runtime']
+  private gravity?: Board['gravity']
+  private fitted = new Set<string>()
   private sources: Board['parts'] = []
   private batches = new Map<string, T.InstancedMesh>()
   private jacket: T.ShaderMaterial
@@ -90,10 +92,17 @@ export class Fibres {
   }
 
   update(board: Board) {
-    if (this.parts !== board.parts) this.sources = board.parts.filter((p) => p.fibre)
-    else if (!this.sources.length || this.runtime === board.runtime) return
+    if (this.parts !== board.parts) {
+      this.sources = board.parts.filter((p) => p.fibre)
+      this.fitted.clear()
+      if (this.sources.length)
+        for (const p of board.parts)
+          if (p.model === 'adapters' && p.mount?.port === 'optic') this.fitted.add(p.mount.host)
+    } else if (!this.sources.length || (this.runtime === board.runtime && this.gravity === board.gravity))
+      return
     this.parts = board.parts
     this.runtime = board.runtime
+    this.gravity = board.gravity
     const groups = new Map<string, { starts: T.Matrix4[]; ends: T.Matrix4[] }>()
     const add = (id: string, start: T.Matrix4, end?: T.Matrix4) => {
       if (!groups.has(id)) groups.set(id, { starts: [], ends: [] })
@@ -104,8 +113,10 @@ export class Fibres {
     for (const part of this.sources) {
       const route = fibreRoute(board, part)
       if (route?.status !== 'connected') continue
-      for (const end of route.ends) {
-        if (end.adapter) add(end.adapter, end.pose)
+      for (const [i, end] of route.ends.entries()) {
+        // Explicit fittings have their own selectable instance. Legacy
+        // connections still supply a fitting at either unoccupied socket.
+        if (end.adapter && !this.fitted.has(i ? route.target.id : part.id)) add(end.adapter, end.pose)
         add('$fibrePlug', end.pose.clone().multiply(plug))
       }
       const rings = sections(route.points)

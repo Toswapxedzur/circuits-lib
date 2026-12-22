@@ -27,6 +27,11 @@ void main(){
     localPoint=position;
     radiance=instanceColor;
     front=normal.z;
+    #ifdef TREE_TIPS
+      // Unit beads are grid-aligned boxes. The sloped fibre quads that
+      // join them have off-grid vertices and keep their painted shading.
+      front=step(abs(position.y-floor(position.y+.5)),.0001);
+    #endif
   #elif defined(USE_INSTANCING_COLOR)
     detector = vec4(instanceColor, sensor);
   #endif
@@ -106,11 +111,17 @@ void main() {
   applyOptics(surface,n,light,texel.a);
   #ifdef EMITTER
     vec3 q=localPoint-aperture.xyz;
+    #if defined(TREE_TIPS)
+    bool exposed=q.y>=-.001 && front>.999;
+    #elif defined(GUIDE_END)
+    bool exposed=q.x>=-1.;
+    #else
     bool windowFace=aperture.z>0.;
     vec2 edge=abs(windowFace?q.xy:q.xz);
-    bool exposed=windowFace ? (front>.99 && abs(q.z)<.001) : q.y>=0.;
-    if(exposed && max(edge.x,edge.y)<=aperture.w+.001)
-      surface+=(.36+.64*texel.rgb)*radiance*${exposure};
+    bool onFace=windowFace ? (front>.99 && abs(q.z)<.001) : q.y>=0.;
+    bool exposed=onFace && max(edge.x,edge.y)<=aperture.w+.001;
+    #endif
+    if(exposed) surface+=(.36+.64*texel.rgb)*radiance*${exposure};
   #endif
   float peak=max(surface.r,max(surface.g,surface.b));
   if (peak>.78) surface*=(.78+.2*(1.-exp(-5.*(peak-.78))))/peak;

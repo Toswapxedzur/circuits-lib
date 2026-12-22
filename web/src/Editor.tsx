@@ -35,6 +35,7 @@ import { message as localizeMessage } from './messages'
 import { Inspector } from './Inspector'
 import { Hotbar, Drawer } from './Parts'
 import { loadList, saveList, slotFor, slots, remember } from './inventory'
+import { descendants, turnMount, settleMounts } from './mounts'
 import { carryParts, drop, transform, type Carry } from './construction'
 import { anchorPoints } from './board'
 import { Context, type Target } from './Context'
@@ -216,7 +217,8 @@ export function Editor({
   function pickItem(q: Part) {
     if (!mayEdit || present) return
     choose(0)
-    if (q.group || q.lead) return place(carryParts(members([q.id]), false, b.parts).parts)
+    const assembly = descendants(b, members([q.id]))
+    if (q.group || q.lead || assembly.length > 1) return place(carryParts(assembly, false, b.parts).parts)
     copy(q)
     rotateTool(q.turn)
     remember(q.model)
@@ -243,8 +245,14 @@ export function Editor({
         return notice(t('Unlock and mount all selected parts', '请先解锁并装回选中的元件'))
       const [x, z] = anchorPoints(p)
       const next = drop(b, transform([p, ...group.filter((q) => q !== p)], x, z, (p.turn + 1) % 4))
-      if (invalidPlacementIndex(next) >= 0) return notice(t('Rotation blocked', '旋转受阻'))
+      if (invalidPlacementIndex(settleMounts(next)) >= 0) return notice(t('Rotation blocked', '旋转受阻'))
       session.change(next)
+      return
+    }
+    if (p.mount && !p.locked) {
+      const turned = turnMount(p)
+      if (turned) session.change(drop(b, [turned]))
+      else notice(t('Fixed orientation', '方向固定'))
       return
     }
     if (p.loose)
@@ -268,7 +276,8 @@ export function Editor({
   }
   function remove() {
     if (!p) return
-    if (group.some((q) => q.locked)) return notice(t('Unlock the part to delete it', '请先解锁元件再删除'))
+    if (descendants(b, group).some((q) => q.locked))
+      return notice(t('Unlock the part and its attachments first', '请先解锁元件再删除'))
     const remaining = new Map(b.parts.filter((q) => !selection.includes(q.id)).map((q) => [q.id, q.id]))
     const next = {
       ...b,
@@ -316,7 +325,7 @@ export function Editor({
       setTarget({ kind: 'body', pin: -1 })
     },
     selectMany,
-    dragMembers: (q) => (selection.includes(q.id) ? group : members([q.id])),
+    dragMembers: (q) => descendants(b, selection.includes(q.id) ? group : members([q.id])),
     saveSlot: (n, parts) => slotDrop(0, n, parts[0].model, parts),
     placed: () => {
       if (carry && index && !carry.move) carrying(carryParts(carry.parts, false))
@@ -350,7 +359,13 @@ export function Editor({
     lighting: s.frame.lighting,
     select,
     tool,
-    setTool: (id) => choose(Math.max(0, deck.indexOf(id))),
+    setTool: (id) => {
+      choose(0)
+      if (id) {
+        copy({ id: '', model: id, x: 0, y: 0, z: 0, turn: 0 })
+        remember(id)
+      }
+    },
     readings: s.frame.readings,
     running: s.running,
     turn,
@@ -454,7 +469,7 @@ export function Editor({
           }
           if (k === 'v') place(clipboard)
           if ((k === 'c' || k === 'x') && group.length) {
-            clipboard = carryParts(group, false, b.parts).parts
+            clipboard = carryParts(descendants(b, group), false, b.parts).parts
             if (k === 'x') remove()
             else notice(t('Copied · click after pasting to place', '已复制 · 粘贴后单击放置'))
           }
@@ -464,7 +479,7 @@ export function Editor({
         }
         if (!flat && k === 'd' && p && mayEdit && !menu) {
           e.preventDefault()
-          place(carryParts(group, false, b.parts).parts)
+          place(carryParts(descendants(b, group), false, b.parts).parts)
           return
         }
         if ((k === 'z' || k === 'y') && mayEdit && !menu) {
@@ -550,7 +565,7 @@ export function Editor({
             slotDrop,
             () => {
               close()
-              choose(0)
+              if (!controls.current?.joiningFibre()) choose(0)
             },
           )
         }
@@ -914,6 +929,14 @@ export function Editor({
                 {t(
                   'Drag a part to move it, Option-drag to copy. ⌘/Ctrl-drag to box-select. Double-click a group to edit it. Drag from a terminal to draw wire. Scroll to rotate a held part.',
                   '拖动元件可移动，按住 Option 拖动可复制。⌘/Ctrl 拖动框选，双击组合进入编辑，从接线柱拖出导线。滚轮旋转手中元件。',
+                )}
+              </p>
+            )}
+            {!flat && (
+              <p>
+                {t(
+                  'Pick a fitting to highlight compatible mounts. Drag hooks along a rod and scroll to roll. Drag a loose object to hold it and scroll to change depth.',
+                  '选择配件可高亮兼容安装点。沿杆拖动金属钩，用滚轮绕杆旋转。拖动自由物体可抓取，用滚轮调整远近。',
                 )}
               </p>
             )}

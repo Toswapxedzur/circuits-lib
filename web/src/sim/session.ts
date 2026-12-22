@@ -1,5 +1,6 @@
 import { receiveCables } from '../cables'
 import { clientDevices, devices, released } from '../board'
+import { settleMounts } from '../mounts'
 import { reconcile, validateRuntime } from '../worldModel'
 import {
   design,
@@ -122,6 +123,10 @@ export class Session {
   private retry?: number
   private socket?: WebSocket
   private version = 0
+  // Grab targets change the next force, but an in-flight step still belongs
+  // to this scene. Other edits invalidate all earlier worker replies.
+  private minimumVersion = 0
+  private lastGrab?: Board
   private workerVersion = -1
   private busy = false
   private stepping = false
@@ -244,7 +249,7 @@ export class Session {
       if (worker !== this.worker) return
       window.clearTimeout(this.watchdog)
       this.busy = false
-      if (data.version !== this.version) {
+      if (data.version < this.minimumVersion) {
         this.schedule()
         return
       }
@@ -254,7 +259,7 @@ export class Session {
       }
       if (data.cables?.length) receiveCables(this.s.board, data.cables)
       if (data.physics) {
-        this.moving = data.moving
+        this.moving = data.moving || data.version !== this.version
         this.physics(data.runtime)
       } else {
         if (!this.s.running && !this.stepping) return
@@ -570,7 +575,7 @@ export class Session {
           tick: keep ? this.s.tick : msg.tick,
           frame: keep
             ? this.s.frame
-            : sameRevision && msg.tick === this.s.tick
+            : (sameRevision || (own && this.lastGrab === this.s.board)) && msg.tick === this.s.tick
               ? { ...this.s.frame, runtime: msg.runtime }
               : !first && msg.tick === this.s.tick
                 ? editedFrame(this.s, board, msg.runtime)
@@ -626,7 +631,7 @@ export class Session {
     )
   }
   private update(board: Board, history?: Charges) {
-    this.version++
+    this.minimumVersion = ++this.version
     const charges: Charges = {},
       restore: Charges = {}
     for (const p of board.parts) {
@@ -656,9 +661,19 @@ export class Session {
     if (this.s.connection !== 'connected' || board === this.s.board) return
     board = design(board)
     try {
+      if (board.mode === '3d' && group !== 'grab') board = settleMounts(board, this.s.board)
       validate(board)
     } catch (e) {
       this.set({ error: e instanceof Error ? e.message : 'Invalid change' })
+      return
+    }
+    if (group === 'grab') {
+      this.lastGrab = board
+      this.version++
+      this.moving = true
+      this.set({ board })
+      this.send({ type: 'edit', board, running: this.s.running })
+      this.schedule()
       return
     }
     if (group === 'momentary') {
@@ -687,7 +702,7 @@ export class Session {
     const running = !this.s.running
     // An in-flight solve advances worker-owned motion even if its reply is
     // discarded. On resume reconfigure it from the last accepted tick.
-    if (!running && this.busy) this.version++
+    if (!running && this.busy) this.minimumVersion = ++this.version
     if (!running) this.moving = hasBodies(this.s.board, this.s.runtime)
     this.stepping = false
     this.set({ running, error: '' })
@@ -704,7 +719,7 @@ export class Session {
   }
   reset = () => {
     if (this.s.connection !== 'connected') return
-    this.version++
+    this.minimumVersion = ++this.version
     this.stepping = false
     const runtime = this.s.board.mode === '3d' ? reconcile(this.s.board) : undefined
     this.moving = hasBodies(this.s.board, runtime)

@@ -101,7 +101,9 @@ class WorldValidationTest {
                 StandardCharsets.UTF_8)) {
             for (var item : JsonParser.parseReader(reader).getAsJsonArray()) {
                 var spec = item.getAsJsonObject();
-                if (!spec.get("electrical").getAsString().equals("EXPANSION")) continue;
+                if (!spec.get("electrical").getAsString().equals("EXPANSION")
+                        && !java.util.Set.of("speaker", "piezo", "music", "recording", "radio", "alarm", "amp",
+                            "ic", "digit", "space").contains(spec.get("model").getAsString())) continue;
                 int i = parts.size();
                 String name = spec.get("model").getAsString();
                 parts.add(JsonParser.parseString("""

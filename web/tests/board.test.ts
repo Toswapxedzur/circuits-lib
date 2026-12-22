@@ -92,14 +92,14 @@ test('device order, post coordinates and desktop control thresholds', () => {
       { ...part('varres_clock'), control: 1 },
       { ...part('battery'), params: [9] },
     ),
-  )
+  ).filter((device) => !device.id.includes('~')) // One primary reading per part
   for (const item of plan.slice(0, 2)) {
     assert.equal(item.kind, 'TRANSISTOR')
     assert.deepEqual(item.xz, [36, 48, 36, 24, 24, 36]) // collector, emitter, base
   }
   assert.deepEqual(
     plan.slice(2, 6).map((d) => d.kind),
-    ['NONE', 'NONE', 'NONE', 'CONDUCTOR'],
+    ['RESISTOR', 'RESISTOR', 'NONE', 'CONDUCTOR'],
   )
   assert.deepEqual(
     plan.slice(6).map((d) => d.params),

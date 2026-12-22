@@ -6,7 +6,8 @@ import { RotateCcw, RotateCw, Trash2 } from 'lucide-react'
 import { measurable, catalog, invalidPlacementIndex, isHolder, momentary, toggled } from './board'
 import { Button, label, Panel, replace } from './ui'
 import type { EditorProps, Part } from './types'
-import { validate } from './worlds'
+import { attachments, coverOn, fibrePort, mountIndex, physicalTools, settleMounts, guided } from './mounts'
+import { validate, uid } from './worlds'
 import { measure } from './flat/symbol'
 import { neighbors } from './modules'
 import { focalLength, isOptic, opticYaw, splitRatio } from './opticalParts'
@@ -14,6 +15,7 @@ import { PhysicsInspector } from './PhysicsInspector'
 import { DeviceControls, PinMap, deviceAdjustment, toggleLabel } from './DeviceInspector'
 import { StandControls, FibreControls, focusText } from './OpticsInspector'
 import { pinLabels } from './expansion'
+import { amplifierGain, isFunctional, radioChannel, soundModel } from './functional'
 import { Numeric } from './PhysicsInputs'
 import { motorResistance } from './mechanics'
 import './physicsInputs.css'
@@ -71,6 +73,18 @@ function adjustment(p: Part, params: number[]): { text: string; value: number; m
       }
     case 'mic':
       return { text: `${t('Signal', '信号')} · ${(params[0] * v * 1000).toFixed(1)} mV`, value: v }
+    case 'radio':
+      return {
+        text: `${t('Simulated station', '模拟电台')} · ${radioChannel(p)}`,
+        value: radioChannel(p) - 1,
+        max: 2,
+      }
+    case 'amp':
+      return {
+        text: `${t('Voltage gain', '电压增益')} · ×${amplifierGain(p)}`,
+        value: amplifierGain(p) - 1,
+        max: 99,
+      }
     case 'photo':
     case 'photodiode': {
       const value = p.control ?? 1
@@ -101,7 +115,27 @@ const description: Record<string, [string, string]> = {
   ],
   voltmeter: ['Connect in parallel. The scale spans 0–6 V.', '并联接入，量程为 0–6 V。'],
   ammeter: ['Connect in series. The scale spans 0–100 mA.', '串联接入，量程为 0–100 mA。'],
-  piezo: ['Resistive load only. No audio playback.', '仅模拟电阻负载，不发声。'],
+  piezo: [
+    'Active buzzer. Apply at least 1.5 V for a steady tone.',
+    '有源蜂鸣器，正向电压达到 1.5 V 时持续发声。',
+  ],
+  speaker: [
+    '32 Ω speaker. Voltage changes produce clicks. Steady DC is silent.',
+    '32 Ω 扬声器。电压变化时发出短音，直流稳定时静音。',
+  ],
+  amp: [
+    'IN drives OUT up to the supply voltage. BOOST doubles the gain.',
+    'OUT 放大 IN 信号，最高为电源电压。BOOST 高电平时增益加倍。',
+  ],
+  radio: ['Three local tone patterns. OUT follows the pitch.', '内置三组模拟音调。OUT 电压随音高变化。'],
+  recording: [
+    'Record the last second of IN voltage. Stop to loop it at OUT. REC high also records.',
+    '记录 IN 最近一秒的电压，停止后由 OUT 循环回放。REC 高电平也可启动记录。',
+  ],
+  ic: [
+    'Two-input AND gate. Set INV high for NAND. Inputs switch at 1.5 V.',
+    '双输入与门。INV 高电平时切换为与非门。输入阈值为 1.5 V。',
+  ],
   mic: ['Set a simulated DC signal.', '设置模拟直流信号。'],
   photo: [
     'Simulated light varies resistance from 100 kΩ to 100 Ω.',
@@ -113,8 +147,16 @@ const description: Record<string, [string, string]> = {
   ],
   ir: ['Click to simulate an IR signal across the two end contacts.', '点击可模拟红外信号，接通两端触点。'],
   tilt: ['Click to switch which end connects to the stem.', '点击可切换与公共端相连的触点。'],
-  digit: ['Manual display. The pins are inactive.', '手动设置显示数字，引脚不参与电路。'],
+  digit: [
+    'Power with at least 1.5 V. Set BCD high to read pins 1, 2, 4 and 8. Codes above 9 go blank.',
+    '电源电压至少为 1.5 V。BCD 高电平时读取 1、2、4、8 引脚，大于 9 的编码不显示。',
+  ],
 }
+for (const model of ['music', 'alarm', 'space'])
+  description[model] = [
+    'Play manually or drive PLAY high. ALT raises the pitch. OUT follows the pitch.',
+    '手动播放或将 PLAY 置高。ALT 高电平时升调。OUT 电压随音高变化。',
+  ]
 
 export function Inspector({
   part: p,
@@ -139,7 +181,10 @@ export function Inspector({
   const tripped = runtime?.tripped?.[p.id]
   const reading = p.loose || p.ejected || tripped ? undefined : readings[p.id]
   const spec = catalog.find((c) => c.model === p.model)
-  const pins = pinLabels(p.model)
+  const schematicOnly = board.mode === '2d' && isFunctional(p.model)
+  const pins = schematicOnly ? undefined : pinLabels(p.model)
+  const state = runtime?.instruments?.[p.id]
+  const manualPlay = (p.control ?? 1) >= 0.5
   const params = spec?.params.map((v, i) => p.params?.[i] ?? v) ?? []
   const panel = board.mode === '3d' && p.model === 'solar_panel'
   const slider = panel
@@ -186,8 +231,29 @@ export function Inspector({
     return edit({ ...p, ...properties }, group)
   }
   function edit(part: Part, group?: string) {
-    const next = replace(board, part)
+    let next = replace(board, part)
     try {
+      // The one-click shortcut fits the same individual caps as manual assembly.
+      if (part.fibre && !mountIndex(board).byId.get(part.id)?.fibre) {
+        for (const id of [part.id, part.fibre.target]) {
+          const host = mountIndex(board).byId.get(id)!
+          if (
+            host.model === 'collimator' ||
+            mountIndex(board)
+              .children.get(id)
+              ?.some((q) => q.model === 'adapters')
+          )
+            continue
+          next = {
+            ...next,
+            parts: [
+              ...next.parts,
+              { model: 'adapters', id: uid(), turn: 0, x: 0, y: 0, z: 0, mount: { host: id, port: 'optic' } },
+            ],
+          }
+        }
+      }
+      next = settleMounts(next, board)
       if (part.loose && invalidPlacementIndex(next) >= 0) {
         notice(t('Remove the part above first', '请先移除上方元件'))
         return false
@@ -211,6 +277,20 @@ export function Inspector({
           : label(p.model)
   return (
     <Panel title={name} side={left ? 'left inspector' : 'right inspector'} close={() => select(null)}>
+      {board.mode === '3d' && (
+        <div className="mount-options">
+          {attachments(board, p).map((model) => (
+            <button key={model} onClick={() => editor.setTool(model)}>
+              + {label(model)}
+            </button>
+          ))}
+          {p.mount && physicalTools.has(p.model) && (
+            <button disabled={p.locked} onClick={() => update({ mount: undefined, loose: true, free: true })}>
+              {t('Detach', '取下')}
+            </button>
+          )}
+        </div>
+      )}
       {tripped && <p role="status">{t('Tripped · Reset time to restore', '已跳闸 · 重置时间即可恢复')}</p>}
       {reading &&
         spec?.kind !== 'CONDUCTOR' &&
@@ -246,6 +326,24 @@ export function Inspector({
         )}
       {board.mode === '3d' && (
         <>
+          {['music', 'alarm', 'space'].includes(p.model) && (
+            <button aria-pressed={manualPlay} onClick={() => update({ control: Number(!manualPlay) })}>
+              {manualPlay ? t('Manual play', '手动播放') : t('Use PLAY input', '由 PLAY 控制')}
+            </button>
+          )}
+          {p.model === 'recording' && (
+            <button aria-pressed={on} onClick={() => update({ control: Number(!on) })}>
+              {on ? t('Stop recording', '停止记录') : t('Record IN', '记录 IN')} · {state?.count ?? 0}/20
+            </button>
+          )}
+          {isFunctional(p.model) && readings[p.id + '~out'] && (
+            <p>OUT · {measure(readings[p.id + '~out'].voltage, 'V')}</p>
+          )}
+          {soundModel(p.model) && !tripped && !!state?.tone && (
+            <p>
+              {t('Sound monitor', '声音监听')} · {Math.round(state.tone)} Hz
+            </p>
+          )}
           {pins && <DeviceControls scene={scene} p={p} update={update} notice={notice} tick={tick} />}
           <StandControls scene={scene} p={p} edit={edit} notice={notice} />
         </>
@@ -338,7 +436,11 @@ export function Inspector({
         </p>
       )}
       {isHolder(p.model) && board.mode === '3d' && !p.loose && (
-        <button className="primary" onClick={() => update({ ejected: !p.ejected })}>
+        <button
+          className="primary"
+          disabled={!!coverOn(board, p.id)}
+          onClick={() => update({ ejected: !p.ejected })}
+        >
           {p.ejected ? t('Reinsert cell', '装回电池') : t('Eject cell', '弹出电池')}
         </button>
       )}
@@ -432,10 +534,11 @@ export function Inspector({
             <button onClick={() => update({ lead: undefined })}>{t('Reset cable', '重置线缆')}</button>
           )}
         </>
-      ) : description[p.model] ? (
+      ) : !schematicOnly && description[p.model] ? (
         <p>{t(...description[p.model])}</p>
       ) : (
         spec?.kind === 'NONE' &&
+        !guided(p.model) &&
         !pins && <p>{t('This part has no electrical model.', '此元件没有电气模型。')}</p>
       )}
       {p.model === 'transistor_pnp' && (
@@ -450,7 +553,7 @@ export function Inspector({
         <>
           <details className="advanced">
             <summary>{t('Connections and physics', '连接与物理')}</summary>
-            <FibreControls scene={scene} p={p} edit={edit} notice={notice} />
+            <FibreControls scene={scene} p={fibrePort(scene, p) ?? p} edit={edit} notice={notice} />
             {pins && <PinMap p={p} labels={pins} />}
             {measurable.has(p.model) && !['fuse', 'breaker'].includes(p.model) && (
               <label className="trip-current">
@@ -465,7 +568,7 @@ export function Inspector({
                 />
               </label>
             )}
-            <PhysicsInspector p={p} editor={editor} update={update} section="other" />
+            {!p.mount && <PhysicsInspector p={p} editor={editor} update={update} section="other" />}
           </details>
         </>
       )}

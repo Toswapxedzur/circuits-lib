@@ -4,6 +4,7 @@ import { useMemo } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { apertureLimit } from './illumination'
 import { beamWidth, brightness, sourceSize } from './lightPaths'
+import { mountIndex } from './mounts'
 import { interfaces } from './interfaces'
 import { inertia } from './mechanics'
 import { coilTurns } from './fields'
@@ -121,6 +122,7 @@ export function PhysicsInspector({ p, editor, update, section }: Props) {
   const { board, notice, runtime } = editor
   const builtin = builtIn(p)
   const fixedDrive = ['winch', 'servo_b', 'servo_f', 'servo_compact', 'servo_heavy'].includes(p.model)
+  const fitted = mountIndex(board).children.has(p.id) || mountIndex(board).linked.has(p.id)
   const engaged = interfaces(board.parts).seats.has(p.id)
   const linked = engaged || rotary(p) || board.parts.some((q) => q.driver === p.id && rotary(q))
   const rotating = linked || fixedDrive || (builtin && p.motor)
@@ -231,9 +233,10 @@ export function PhysicsInspector({ p, editor, update, section }: Props) {
               change={(filter) => update({ filter })}
             />
           )}
-          {!p.empty && !['photo', 'photodiode', 'solar_panel', 'color_sensor', 'collimator'].includes(p.model) && (
-            <SurfaceControls p={p} update={update} notice={notice} />
-          )}
+          {!p.empty &&
+            !['photo', 'photodiode', 'solar_panel', 'color_sensor', 'collimator'].includes(p.model) && (
+              <SurfaceControls p={p} update={update} notice={notice} />
+            )}
           {engaged && <p>{t('Square shaft engaged', '方轴已接合')}</p>}
           {builtin && !fixedDrive && (
             <label
@@ -269,9 +272,11 @@ export function PhysicsInspector({ p, editor, update, section }: Props) {
           )}
           {p.loose && (
             <>
-              <button className="primary" onClick={() => update({ loose: undefined })}>
-                {t('Return to board', '放回底板')}
-              </button>
+              {!p.free && (
+                <button className="primary" onClick={() => update({ loose: undefined })}>
+                  {t('Return to board', '放回底板')}
+                </button>
+              )}
               <p>
                 {t('Disconnected', '已断开')}
                 {body ? ' · ' + Math.hypot(...body.velocity).toFixed(1) + t(' units/s', ' 单位/秒') : ''}
@@ -366,18 +371,20 @@ export function PhysicsInspector({ p, editor, update, section }: Props) {
                   change={(impulse) => update({ impulse })}
                 />
                 <p>
-                  {p.ejected
-                    ? t('Reinsert the cell first.', '请先装回电池。')
-                    : p.locked
-                      ? t('Unlock to release.', '请先解锁再释放。')
-                      : t(
-                          'Release disconnects the part and reserves its spot.',
-                          '释放后，元件会断开连接，原位置保留。',
-                        )}
+                  {fitted
+                    ? t('Detach accessories first.', '请先取下配件。')
+                    : p.ejected
+                      ? t('Reinsert the cell first.', '请先装回电池。')
+                      : p.locked
+                        ? t('Unlock to release.', '请先解锁再释放。')
+                        : t(
+                            'Release disconnects the part and reserves its spot.',
+                            '释放后，元件会断开连接，原位置保留。',
+                          )}
                 </p>
                 <button
                   className="primary"
-                  disabled={p.ejected || p.locked}
+                  disabled={p.ejected || p.locked || fitted}
                   onClick={() => update({ loose: true })}
                 >
                   {t('Release part', '释放元件')}

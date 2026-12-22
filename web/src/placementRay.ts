@@ -1,5 +1,6 @@
 import { shaftSeat } from './interfaces'
 import { Ray, Vector3 } from 'three'
+import { needsMount } from './mounts'
 import { anchorPoints, contacts, mountHeight, validPlacement } from './board'
 import { flexible, validLeads, studPins, seatClips, local, onStud, leadOf, fitsStuds } from './cables'
 import { drop, groupPlacement, transform, type Placement } from './construction'
@@ -21,8 +22,12 @@ export function placeAlongRay(
   options: { freshCable?: boolean; grab?: Vector3; pin?: number; layer?: number; cycle?: number } = {},
 ): Placement | undefined {
   if (!parts.length) return
+  // An isolated fitting can only be placed through its compatible site.
+  // Multi-selection and imported hotbar groups use this path too.
+  if (parts.some((p) => needsMount(p.model) && (!p.mount || !parts.some((q) => q.id === p.mount!.host))))
+    return
   const first = parts[0],
-    lowest = Math.min(...parts.map((p) => p.y))
+    lowest = Math.min(...parts.filter((p) => !p.mount).map((p) => p.y))
   const template = transform(parts, 0, 0, turn, options.pin).map((p) => ({ ...p, y: p.y - lowest }))
   const cable = options.freshCable
   const [clipX, clipZ] = cable ? studPins(template[0]) : [0, 0]
@@ -64,6 +69,7 @@ export function placeAlongRay(
     // Test the actual sockets on both sides of a joint. Skip the entire
     // moving assembly, even when its original geometry hides the socket.
     const feet = template.flatMap((p) => {
+      if (p.mount || p.free) return []
       const bottom = cable ? studPins(p) : anchorPoints(p),
         top = contacts(p, true)
       const points: { x: number; z: number; y: number; bottom: boolean }[] = []
@@ -75,7 +81,7 @@ export function placeAlongRay(
     })
     const reach = feet.reduce((r, f) => Math.max(r, Math.hypot(f.x, f.y, f.z)), 0) + pitch * 1.05
     for (const host of board.parts) {
-      if (moving.has(host.id) || host.loose || flexible(host)) continue
+      if (moving.has(host.id) || host.loose || host.mount || flexible(host)) continue
       if (host.model === 'slowmotor')
         for (const part of template) {
           const seat = shaftSeat(host, part)
@@ -152,7 +158,7 @@ export function clipAlongRay(
   const choices: { level: number; depth: number; end: ReturnType<typeof leadOf>['ends'][number] }[] = []
   const point = new Vector3()
   for (const host of board.parts) {
-    if (host.loose || flexible(host) || host.id === p.id) continue
+    if (host.loose || host.mount || flexible(host) || host.id === p.id) continue
     const level = host.y + 5
     if (layer !== undefined && level !== layer) continue
     const pins = contacts(host, true)

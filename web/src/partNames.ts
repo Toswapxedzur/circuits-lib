@@ -156,8 +156,8 @@ export function partName(model: string, locale: 'en' | 'zh-CN') {
 }
 
 export function drawerName(model: string, locale: 'en' | 'zh-CN') {
-  if (model === 'fiber') return locale === 'zh-CN' ? '固定光纤' : 'Fixed fibre'
-  if (model === 'adapters') return locale === 'zh-CN' ? '固定转接头' : 'Fixed adapters'
+  if (model === 'fiber') return locale === 'zh-CN' ? '光纤' : 'Optical fibre'
+  if (model === 'adapters') return locale === 'zh-CN' ? '光纤转接头' : 'Fibre adapter'
   return partName(model, locale)
 }
 

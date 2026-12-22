@@ -1,3 +1,4 @@
+import { mountedPose, validateMounts } from './mounts'
 import { interfaces } from './interfaces'
 import { Matrix4, Quaternion, Vector3 } from 'three'
 import { isFibreSource, isFibreTarget } from './fibre'
@@ -25,7 +26,17 @@ export function massOf(p: Part) {
 export const frictionOf = (p: Part) => p.friction ?? surface(p)[1]
 export const restitutionOf = (p: Part) => p.restitution ?? surface(p)[2]
 export const builtIn = (p: Part) =>
-  ['motor', 'slowmotor', 'fan', 'generator', 'servo_b', 'servo_f', 'servo_compact', 'servo_heavy', 'winch'].includes(p.model)
+  [
+    'motor',
+    'slowmotor',
+    'fan',
+    'generator',
+    'servo_b',
+    'servo_f',
+    'servo_compact',
+    'servo_heavy',
+    'winch',
+  ].includes(p.model)
 const one = new Vector3(1, 1, 1)
 export function bodyMatrix(body: BodyState) {
   return new Matrix4().compose(
@@ -38,9 +49,11 @@ export function cellPose(board: Board, p: Part) {
   if (p.ejected) return bodyMatrix(board.runtime?.bodies[p.id] ?? initialBody(board, p))
 }
 export function poseOf(board: Board, p: Part) {
-  const root = p.loose
-    ? bodyMatrix(board.runtime?.bodies[p.id] ?? initialBody(board, p))
-    : new Matrix4().makeRotationY((p.turn * Math.PI) / 2).setPosition(p.x, p.y, p.z)
+  const root =
+    mountedPose(board, p) ??
+    (p.loose
+      ? bodyMatrix(board.runtime?.bodies[p.id] ?? initialBody(board, p))
+      : new Matrix4().makeRotationY((p.turn * Math.PI) / 2).setPosition(p.x, p.y, p.z))
   const rotor = board.runtime?.rotors[p.id]
   if (rotor && !builtIn(p)) {
     const m = new Matrix4()
@@ -79,7 +92,28 @@ export function reconcile(board: Board, runtime?: PhysicalState, previous?: Boar
       (next.instruments ??= {})[p.id] = runtime.instruments[p.id]
     if (p.loose || p.ejected) {
       const keep = !old || (p.ejected ? q?.ejected : same && q?.loose)
-      next.bodies[p.id] = (keep && runtime?.bodies[p.id]) || initialBody(board, p)
+      const body = (next.bodies[p.id] = (keep && runtime?.bodies[p.id]) || initialBody(board, p))
+      // Releasing an attachment starts at the last live mating frame. A deliberate
+      // drop somewhere else has a new design origin and uses it instead.
+      if (p.free && same && q?.mount && previous) {
+        const pose = poseOf({ ...previous, runtime }, q)
+        const carrier = runtime?.bodies[q.mount.host]
+        body.position = new Vector3().setFromMatrixPosition(pose).toArray()
+        body.rotation = new Quaternion().setFromRotationMatrix(pose).normalize().toArray()
+        if (carrier) {
+          const host = old!.get(q.mount.host)!
+          const center = new Vector3(...massProp(host.model).center)
+            .applyQuaternion(new Quaternion(...carrier.rotation))
+            .add(new Vector3(...carrier.position))
+          const arm = new Vector3(...massProp(p.model).center).applyMatrix4(pose).sub(center)
+          body.angular = [...carrier.angular]
+          body.velocity = new Vector3(...carrier.angular)
+            .cross(arm)
+            .add(new Vector3(...carrier.velocity))
+            .clampLength(0, 1e6)
+            .toArray()
+        } else if (runtime?.rotors[p.id]) body.angular = [0, runtime.rotors[p.id].speed, 0]
+      }
     }
     if (builtIn(p) || rig.members.has(p.id))
       next.rotors[p.id] = (same && runtime?.rotors[p.id]) || { angle: 0, speed: 0, torque: 0 }
@@ -121,6 +155,7 @@ const choices = {
 }
 import { cableLayoutKey, validLeads, flexible } from './cables'
 export function validateDynamics(board: Board) {
+  validateMounts(board)
   check(validLeads(board) < 0, 'cable length or attachment')
   for (const p of board.parts)
     if (p.group !== undefined)

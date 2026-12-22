@@ -4,7 +4,7 @@ import { paths, type Route } from '../lightPaths'
 import { drive } from '../emitterPower'
 import { packVolume, stride } from '../render/volume'
 
-type Batch = { id: string; volume: Float32Array; routes: Map<string, Route[]> }[]
+type Batch = { id: string; volume: Float32Array; routes: Map<string, Route[]>; glow?: number[] }[]
 const batches = new WeakMap<ReturnType<typeof paths>, Batch>()
 
 // Keep the entire scene and full launch budget in each worker. Partition
@@ -22,7 +22,7 @@ export function traceBatch(board: Board, ids: string[]): Batch {
         const hits = guide.measureSource(part, p)
         if (hits.length) routes.set(part.id, hits)
       }
-      return { id: p.id, volume, routes }
+      return { id: p.id, volume, routes, glow: guide.sourceGlow(p) }
     })
 }
 
@@ -35,7 +35,7 @@ export function installBatch(board: Board, batch: Batch) {
     if (!s) continue
     for (const list of s.routes.values())
       for (const r of list) r.points = r.points.map((q) => new Vector3(q.x, q.y, q.z))
-    guide.prime(p.id, s.routes)
+    guide.prime(p.id, s.routes, s.glow)
     ordered.push(s)
   }
   batches.set(guide, ordered)

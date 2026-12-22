@@ -124,6 +124,6 @@ export function initialBody(board: Board, p: Part): BodyState {
       .setY(9)
       .toArray()
     position.add(new T.Vector3(reverse ? -6 : 6, launchHeight, 3.5).applyQuaternion(rotation))
-  } else position.y += 12
+  } else if (!p.free) position.y += 12
   return { position: position.toArray(), rotation: rotation.toArray(), velocity, angular: [0, 0, 0] }
 }

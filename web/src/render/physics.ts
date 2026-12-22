@@ -4,6 +4,7 @@ import * as T from 'three'
 import { enabled, inertiaScale, servo } from '../mechanics'
 import { interfaces } from '../interfaces'
 import { visualBounds } from '../board'
+import { carriedMount, localFittings, mountIndex } from '../mounts'
 import { bindings, colliders, initialBody, massProp, skin } from '../geometry/colliders'
 import { angleOf, modelOf } from '../partState'
 import { bindStand, standBinding, standSpec } from '../stands'
@@ -142,7 +143,7 @@ export function createEntityWorld(a: Bullet) {
 
   // Fixed assemblies have independently driven heads. A detached part carries
   // its entire assembly as one rigid compound centered at its center of mass.
-  function compound(model: string, value?: Drive) {
+  function compound(model: string, value?: Drive, fittings: ReturnType<typeof localFittings> = []) {
     const shape = new a.btCompoundShape()
     const children: Ammo.btCollisionShape[] = []
     const local = new T.Matrix4()
@@ -161,9 +162,11 @@ export function createEntityWorld(a: Bullet) {
       local.extractRotation(local).setPosition(at)
       return transform(local)
     }
-    for (const piece of pieces) {
+    // A fitting carried by a free tool belongs to that same collision body.
+    // A separate fixed collider here would push its own host away every tick.
+    function addPiece(piece: (typeof pieces)[number], frame?: T.Matrix4) {
       const { half, points, binding } = piece
-      if (binding && value === undefined) continue
+      if (binding && value === undefined) return
       const scale = binding?.bindingType === 'scale' && typeof value === 'number' ? 1 + value : 1
       let child: Ammo.btCollisionShape
       if (points) {
@@ -182,9 +185,16 @@ export function createEntityWorld(a: Bullet) {
         vector.setValue(scale, scale, scale)
         child.setLocalScaling(vector)
       }
-      shape.addChildShape(place(piece, value ?? 0), child)
+      if (frame) {
+        at.copy(piece.center).applyMatrix4(frame).sub(offset)
+        local.extractRotation(frame).setPosition(at)
+        shape.addChildShape(transform(local), child)
+      } else shape.addChildShape(place(piece, value ?? 0), child)
       children.push(child)
     }
+    for (const piece of pieces) addPiece(piece)
+    for (const fitting of fittings)
+      for (const piece of colliders(fitting.model)) addPiece(piece, fitting.pose)
     return {
       shape,
       articulate(v: Drive) {
@@ -248,10 +258,17 @@ export function createEntityWorld(a: Bullet) {
     return offset
   }
 
-  function spawn(model: string, pose: T.Matrix4, mass: number, value: Drive, state: BodyState) {
+  function spawn(
+    model: string,
+    pose: T.Matrix4,
+    mass: number,
+    value: Drive,
+    state: BodyState,
+    fittings: ReturnType<typeof localFittings>,
+  ) {
     const props = massProp(model, emptyStand(value))
     const inertia = props.inertia.map((v) => (v * mass) / props.mass) as V3
-    const { shape, release, articulate } = compound(model, value)
+    const { shape, release, articulate } = compound(model, value, fittings)
     const body = add(
       shape,
       pose.clone().multiply(new T.Matrix4().makeTranslation(...props.center)),
@@ -362,6 +379,7 @@ export function createEntityWorld(a: Bullet) {
 }
 
 interface Loose {
+  mounts?: string
   model: string
   base: string
   body: Body
@@ -428,7 +446,7 @@ export class BoardPhysics {
     }
     for (const [id, entries] of this.fixed) {
       const p = next.get(id)
-      if (p && !p.loose) continue
+      if (p && !p.loose && !carriedMount(board, p) && !(p.mount && p.model === 'adapters')) continue
       for (const entry of entries) this.world.remove(entry.body)
       this.fixed.delete(id)
       changed = true
@@ -514,12 +532,15 @@ export class BoardPhysics {
     const loosePart = cell ? { ...p, model: name, mass: undefined } : p
     const mass = massOf(loosePart)
     const saved = board.runtime?.bodies[p.id]
+    const children = mountIndex(board).children.get(p.id)
+    const mounts = children && !cell ? JSON.stringify(children.map((q) => [q.model, q.mount])) : undefined
     let entry = this.loose.get(p.id)
     // A driven shaft rotates the assembly relative to its free support.
     // Keep that prescribed rotation separate from the Bullet snapshot.
     const bearing = rotor ? new T.Matrix4().makeRotationAxis(axes[p.axis ?? 'y'], rotor.angle) : origin
     if (
       !entry ||
+      entry.mounts !== mounts ||
       entry.model !== name ||
       emptyStand(entry.value) !== emptyStand(value) ||
       entry.mass !== mass ||
@@ -528,9 +549,28 @@ export class BoardPhysics {
       const state = saved ?? entry?.state ?? initialBody(board, p)
       if (entry) this.world.remove(entry.body)
       const pose = (this.poses.get(p.id) ?? new T.Matrix4()).copy(bodyMatrix(state)).multiply(bearing)
-      const { body, articulate } = this.world.spawn(name, pose, mass, value, state)
+      const { body, articulate } = this.world.spawn(
+        name,
+        pose,
+        mass,
+        value,
+        state,
+        mounts ? localFittings(board, p) : [],
+      )
       const toModel = new T.Matrix4().makeTranslation(...massProp(name, emptyStand(value)).center).invert()
-      entry = { model: name, base: p.model, body, value, articulate, bearing, mass, state, toModel, cell }
+      entry = {
+        mounts,
+        model: name,
+        base: p.model,
+        body,
+        value,
+        articulate,
+        bearing,
+        mass,
+        state,
+        toModel,
+        cell,
+      }
       this.loose.set(p.id, entry)
       this.poses.set(p.id, pose)
       changed = true
@@ -598,9 +638,11 @@ export class BoardPhysics {
     let changed = (edited || resized) && this.syncTray(board)
     if (edited && this.prune(board)) changed = true
     for (const p of board.parts) {
+      if (carriedMount(board, p) || (p.mount && p.model === 'adapters')) continue
       const rotor = board.runtime?.rotors[p.id]
       if (
         !edited &&
+        !p.mount &&
         board.runtime?.cords?.[p.id] === this.previous?.runtime?.cords?.[p.id] &&
         !p.loose &&
         !p.ejected &&

@@ -4,6 +4,7 @@ import { constrainBodies, reactToContacts, solveBelts } from '../constraints'
 import { interfaces } from '../interfaces'
 import { stopAtContacts } from '../shaftContacts'
 import { fields } from '../fields'
+import { grabForces } from '../grab'
 import { mechanicalForces, stepRotors } from '../mechanics'
 import { BoardPhysics, loadBullet } from '../render/physics'
 import type { Board, Part, PhysicalState, Readings } from '../types'
@@ -60,7 +61,10 @@ export class PhysicalWorld {
         stopAtContacts(scene, rig, rotors, dt, readings, loads)
       }
       const driven = { ...scene, runtime: { ...runtime, rotors, reeds } }
-      if (mobile) mechanicalForces(driven, forces)
+      if (mobile) {
+        mechanicalForces(driven, forces)
+        grabForces(driven, forces)
+      }
       const impulses = mobile && rotary && !paused ? new Map<Part, number>() : undefined
       const bodies = this.physics?.advance(driven, dt, forces, impulses) ?? runtime.bodies
       if (impulses?.size) reactToContacts(rig, rotors, impulses)

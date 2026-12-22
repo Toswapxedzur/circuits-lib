@@ -23,6 +23,9 @@ export interface PhysicalState {
   reeds: Record<string, boolean>
 }
 export interface PhysicalPart {
+  mount?: { host: string; port: string; u?: number; v?: number; w?: number; twist?: number }
+  free?: boolean
+  grab?: { local: V3; target: V3; turn: number }
   pan?: number
   tilt?: number
   empty?: boolean

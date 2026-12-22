@@ -150,7 +150,7 @@ final class Rooms implements AutoCloseable {
             Set<String> down = new HashSet<>();
             for (var item : snapshot.board.getAsJsonArray("parts")) {
                 JsonObject part = item.getAsJsonObject();
-                if (Set.of("press", "touch", "vibration", "limit").contains(string(part, "model")) && part.has("control")
+                if (part.has("grab") || Set.of("press", "touch", "vibration", "limit").contains(string(part, "model")) && part.has("control")
                         && part.get("control").getAsDouble() > 0) {
                     down.add(string(part, "id"));
                 }
@@ -347,6 +347,23 @@ final class Rooms implements AutoCloseable {
         return new Setup(circuit, plan.runtime());
     }
 
+    private static boolean onlyHandChanged(JsonObject oldBoard, JsonObject nextBoard) {
+        if (!hasGrab(oldBoard) && !hasGrab(nextBoard)) return false;
+        return withoutGrab(oldBoard).equals(withoutGrab(nextBoard));
+    }
+
+    private static boolean hasGrab(JsonObject board) {
+        for (var item : board.getAsJsonArray("parts"))
+            if (item.getAsJsonObject().has("grab")) return true;
+        return false;
+    }
+
+    private static JsonObject withoutGrab(JsonObject board) {
+        var out = board.deepCopy();
+        for (var item : out.getAsJsonArray("parts")) item.getAsJsonObject().remove("grab");
+        return out;
+    }
+
     private void change(Room room, String type, JsonObject input) {
         if ("step".equals(type)) {
             advance(room, true);
@@ -377,7 +394,9 @@ final class Rooms implements AutoCloseable {
         if (rate) room.speed = speed(input);
         if (edit) {
             if (s.runtime != null && setup.runtime == null) worker.dispose(room.id);
-            room.seed = null;
+            if (!reset && onlyHandChanged(s.board, next.board)) {
+                if (s.readings != null) room.seed = s.readings;
+            } else room.seed = null;
             room.settled = false;
         }
         if (rate || reset || running != s.running) room.stepsDue = 0;
@@ -492,9 +511,21 @@ final class Rooms implements AutoCloseable {
         JsonObject board = s.board.deepCopy();
         for (var item : board.getAsJsonArray("parts")) {
             JsonObject part = item.getAsJsonObject();
-            if (released.contains(string(part, "id"))) part.addProperty("control", 0);
+            if (released.contains(string(part, "id"))) {
+                part.remove("grab");
+                if (Set.of("press", "touch", "vibration", "limit").contains(string(part, "model")))
+                    part.addProperty("control", 0);
+            }
         }
-        Setup next = releasePlan(room.id, s, board, released);
+        Set<String> buttons = new HashSet<>();
+        for (var item : board.getAsJsonArray("parts")) {
+            JsonObject part = item.getAsJsonObject();
+            if (released.contains(string(part, "id"))
+                    && Set.of("press", "touch", "vibration", "limit").contains(string(part, "model")))
+                buttons.add(string(part, "id"));
+        }
+        Setup next = buttons.isEmpty() ? new Setup(WebCircuit.computed(board, s.devices, s.charges, maxParts), s.runtime)
+                : releasePlan(room.id, s, board, buttons);
         room.circuit = next.circuit;
         room.snapshot = new Snapshot(s.shared, s.revision + 1, s.tick, s.running,
                 board, next.runtime, next.circuit.devices, next.circuit.charges(), null, 0);

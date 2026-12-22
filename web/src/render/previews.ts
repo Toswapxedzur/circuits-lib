@@ -1,6 +1,8 @@
 import { flexible, cablePieces, placedCable } from '../cables'
 import * as T from 'three'
 import type { Board, Part } from '../types'
+import { adapterModel } from '../mounts'
+import { poseOf } from '../worldModel'
 import { isOptic, opticYaw } from '../opticalParts'
 import { bindStand, standBinding, standSpec } from '../stands'
 import { animate, bind, type Models } from './models'
@@ -10,6 +12,12 @@ import { vertex, preview } from './shader'
 const axis = new T.Vector3(0, 1, 0)
 const origin = new T.Matrix4()
 const size = 256
+
+function previewPose(board: Board, p: Part) {
+  return p.mount
+    ? poseOf(board, p)
+    : new T.Matrix4().makeRotationY((p.turn * Math.PI) / 2).setPosition(p.x, p.y, p.z)
+}
 
 // Ghost and inventory cards use the actual scene geometry, sharing the atlas
 // and WebGL context. No canvas resizing or visible camera changes for readback.
@@ -79,7 +87,8 @@ export class Previews {
       return
     }
     // Retain the selected mid-scale meter art on the inventory cards.
-    add(scene === this.cards ? part.model : (appearance(part) ?? part.model), origin)
+    const fitting = board && adapterModel(board, part)
+    add(fitting ?? (scene === this.cards ? part.model : (appearance(part) ?? part.model)), origin)
     for (const binding of this.models.get(part.model)!.movables) {
       if (standBinding(binding.channel)) {
         const insert = binding.channel === 'standInsert'
@@ -88,7 +97,7 @@ export class Previews {
           insert && part.power !== undefined && standSpec(part.model)?.tube
             ? binding.part.replace(/_2$/, '_' + part.power)
             : binding.part
-        add(asset, bindStand(new T.Matrix4(), origin, binding, part))
+        add(asset, bindStand(new T.Matrix4(), origin, binding, part, board))
         continue
       }
       add(binding.part, bind(new T.Matrix4(), origin, binding, animate(0, part, undefined, 0)))
@@ -110,11 +119,13 @@ export class Previews {
     }
     const last = this.last
     const k =
-      p.model === last?.model && !matchMedia('(prefers-reduced-motion: reduce)').matches
+      !p.mount && p.model === last?.model && !matchMedia('(prefers-reduced-motion: reduce)').matches
         ? 1 - Math.exp(-dt * 22)
         : 1
     if (
       group ||
+      p.mount ||
+      last?.mount ||
       (flexible(p) && (p !== last || board.parts !== this.lastLayout)) ||
       this.wasGroup ||
       p.model !== last?.model ||
@@ -129,10 +140,15 @@ export class Previews {
         .makeRotationY((p.turn * Math.PI) / 2)
         .setPosition(p.x, p.y, p.z)
         .invert()
-      const layout =
-        group && (group.length > 1 || !flexible(p)) ? { ...board, parts: [...group, ...board.parts] } : board
+      let layout = board
+      if (group && (group.length > 1 || !flexible(p))) {
+        // Every mount in the preview must find the moved host, even when
+        // its old position is still visible on the board during the drag.
+        const moving = new Set(group.map((q) => q.id))
+        layout = { ...board, parts: [...group, ...board.parts.filter((q) => !moving.has(q.id))] }
+      }
       for (const q of group ?? [p]) {
-        const pose = new T.Matrix4().makeRotationY((q.turn * Math.PI) / 2).setPosition(q.x, q.y, q.z)
+        const pose = previewPose(layout, q)
         this.populate(this.scene, q, this.material, pose.premultiply(inv), layout)
       }
       this.wasGroup = !!group
@@ -170,16 +186,10 @@ export class Previews {
     scene.clear()
     if (assembly?.length) {
       const board: Board = { mode: '3d', cols: 1, rows: 1, parts: assembly, title: '' }
+      const { x, y, z } = assembly[0]
+      const offset = new T.Matrix4().makeTranslation(-x, -y, -z)
       for (const q of assembly)
-        this.populate(
-          scene,
-          q,
-          this.card,
-          new T.Matrix4()
-            .makeRotationY((q.turn * Math.PI) / 2)
-            .setPosition(q.x - assembly[0].x, q.y - assembly[0].y, q.z - assembly[0].z),
-          board,
-        )
+        this.populate(scene, q, this.card, previewPose(board, q).premultiply(offset), board)
     } else if (flexible(part)) {
       // The inventory and its raycast must use mounted clip positions too.
       const board: Board = { mode: '3d', cols: 1, rows: 1, title: '', parts: [] }

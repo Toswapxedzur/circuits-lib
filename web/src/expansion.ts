@@ -4,6 +4,7 @@ import { paths } from './lightPaths'
 import { airDensityRatio, sampleFields } from './fields'
 import { motorEmf, motorResistance } from './mechanics'
 import { latched } from './partState'
+import { functionalDevices, functionalPins, isFunctional, soundModel, stepFunctional } from './functional'
 import { sensorInputs } from './sensors'
 import { standSpec } from './stands'
 import type { Board, Device, Kind, Part, Readings, PhysicalState } from './types'
@@ -49,13 +50,14 @@ pins.compass = ['NC', 'NC']
 export function pinLabels(model: string): readonly string[] | undefined {
   const stand = standSpec(model)
   if (stand) return ['GND', '+', ...(stand.pan ? ['H'] : []), ...(stand.tilt ? ['V'] : [])]
-  return Object.hasOwn(pins, model) ? pins[model] : undefined
+  return Object.hasOwn(pins, model) ? pins[model] : functionalPins(model)
 }
 
 // Each branch is made from two real snaps. Its primary reading uses the part
 // id. Auxiliary readings are namespaced so they survive a worker restart.
 export function expanded(board: Board, p: Part, xz: number[]): Device[] | undefined {
   const { id, model } = p
+  if (board.mode === '3d' && isFunctional(model)) return functionalDevices(board, p, xz)
   const stand = standSpec(model)
   if (!stand && !Object.hasOwn(pins, model)) return
   const previous = board.runtime?.instruments?.[id]
@@ -201,6 +203,10 @@ export function stepInstruments(
   let fields: ReturnType<typeof sampleFields> | undefined
   for (const p of board.parts) {
     const { id, model } = p
+    if (model === 'ic' || soundModel(model)) {
+      next[id] = stepFunctional(board, p, readings)
+      continue
+    }
     const stand = standSpec(model)
     if (!stand && !Object.hasOwn(pins, model)) continue
     const old = board.runtime?.instruments?.[id]

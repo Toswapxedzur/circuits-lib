@@ -156,6 +156,20 @@ function describe(key: string, value: Value) {
             )
             .join(' / ')
         )
+      if (typeof v === 'object' && 'host' in v)
+        return (
+          t('Mount', '安装点') +
+          ' ' +
+          v.host +
+          ' · ' +
+          v.port +
+          ' ' +
+          [v.u, v.v, v.w, v.twist]
+            .filter((n) => n !== undefined)
+            .map((n) => +n!.toFixed(2))
+            .join(', ')
+        )
+      if (typeof v === 'object' && 'local' in v) return t('Held', '抓取中')
       if (typeof v === 'object' && !Array.isArray(v))
         return name + ' ' + v.target + ' · ' + v.width + ' px · ' + v.links + t(' links', ' 节')
       if (typeof v === 'boolean') return name + ' ' + t(String(v), v ? '是' : '否')

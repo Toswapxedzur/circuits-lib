@@ -1,5 +1,5 @@
 import { Matrix3, Matrix4, Vector3 } from 'three'
-import { elevation } from './render/models'
+import { elevation } from './partState'
 import { standPose, standSpec } from './stands'
 import type { Board, Part } from './types'
 import { poseOf } from './worldModel'
@@ -36,7 +36,7 @@ export interface FibreRoute {
 }
 
 const translation = (y: number, z = 0) => new Matrix4().makeTranslation(0, y, z)
-function endOf(board: Board, part: Part): FibreEnd {
+export function endOf(board: Board, part: Part): FibreEnd {
   let pose = poseOf(board, part)
   let adapter: string | undefined
   const name = part.model
@@ -152,7 +152,11 @@ function clear(points: Vector3[]) {
   return true
 }
 
-function solve(ends: [FibreEnd, FibreEnd], links: number): Pick<FibreRoute, 'status' | 'points'> {
+function solve(
+  ends: [FibreEnd, FibreEnd],
+  links: number,
+  gravity = 1,
+): Pick<FibreRoute, 'status' | 'points'> {
   const start = exit(ends[0]),
     finish = exit(ends[1])
   const span = finish.clone().sub(start).divideScalar(step)
@@ -169,10 +173,24 @@ function solve(ends: [FibreEnd, FibreEnd], links: number): Pick<FibreRoute, 'sta
     if (side.lengthSq() < 1e-8) side.set(1, 0, 0)
     side.normalize()
     const up = aim.clone().cross(side)
-    // Start from a smooth bow with the spare length distributed between
-    // the two plugs. A vertical arch can clear awkward opposing sockets.
+    // Tilt the slack toward gravity before solving, even on a paused board.
+    // The spare links lie in an ellipsoid between the two fixed link tips.
+    // Limit the tilt by its transverse radius so long runs can rest near the
+    // plate and carry their remaining slack sideways without clipping it.
     const slack = 2 * Math.sqrt(Math.max(0, 1 - length / (links - 2)))
-    for (const bow of [side, up, side.clone().negate()]) {
+    const radius = (step * Math.sqrt(Math.max(0, (links - 2) ** 2 - length ** 2))) / 2
+    const height = Math.min(start.y + step * first.y, finish.y - step * last.y) - clearance
+    const fall =
+      gravity > 0 && radius > 0 ? (gravity / (gravity + 0.5)) * Math.min(1, Math.max(0, height / radius)) : 0
+    const bows = [side, up, side.clone().negate()]
+    if (fall)
+      bows.unshift(
+        side
+          .clone()
+          .multiplyScalar(Math.sqrt(1 - fall ** 2))
+          .addScaledVector(up, -fall),
+      )
+    for (const bow of bows) {
       const dirs = [first]
       for (let i = 1; i < links - 1; i++) {
         const phase = slack * Math.sin((2 * Math.PI * i) / (links - 1))
@@ -196,7 +214,8 @@ export function suggestedLinks(board: Board, source: Part, target: Part) {
   // laser-to-12px-lens fit then starts with its original 20 links.
   const slack = Math.max(direct * 0.15, standSpec(target.model)?.tube ? 5 : 0)
   const count = Math.min(128, Math.max(3, Math.ceil(direct + slack)))
-  for (let n = count; n <= Math.min(128, count + 24); n++) if (solve(ends, n).status === 'connected') return n
+  for (let n = count; n <= Math.min(128, count + 24); n++)
+    if (solve(ends, n, board.gravity).status === 'connected') return n
   return count
 }
 
@@ -216,7 +235,7 @@ export function fibreRoute(board: Board, source: Part): FibreRoute | undefined {
   )
     return
   const ends: [FibreEnd, FibreEnd] = [endOf(board, source), endOf(board, target)]
-  const route = solve(ends, links)
+  const route = solve(ends, links, board.gravity)
   // Approximate pickup fractions for broad emitters and 90% transmission
   // for a seated cable. Changing the jacket never changes optical power.
   const efficiency = route.status === 'connected' ? 0.9 * pickups.get(source.model)! : 0

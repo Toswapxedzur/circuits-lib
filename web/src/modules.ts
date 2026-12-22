@@ -71,6 +71,8 @@ export function removeItem(id: string) {
 function pins(board: Board, p: Part) {
   const coords = contacts(p, true).concat(studPins(p))
   const keys: string[] = ['part:' + p.id]
+  if (p.mount) keys.push('part:' + p.mount.host)
+  if (p.fibre) keys.push('part:' + p.fibre.target)
   const seat = interfaces(board.parts).seats.get(p.id)
   if (seat) keys.push('shaft:' + seat)
   for (const end of p.lead?.ends ?? []) if (end.target) keys.push('part:' + end.target)
@@ -82,7 +84,11 @@ export function neighbors(board: Board, selected: Part) {
   return board.parts.filter(
     (p) =>
       p.id !== selected.id &&
-      (selected.lead?.ends.some((e) => e.target === p.id) ||
+      (p.mount?.host === selected.id ||
+        selected.mount?.host === p.id ||
+        p.fibre?.target === selected.id ||
+        selected.fibre?.target === p.id ||
+        selected.lead?.ends.some((e) => e.target === p.id) ||
         p.lead?.ends.some((e) => e.target === selected.id) ||
         pins(board, p).some((k) => !k.startsWith('part:') && keys.has(k))),
   )
@@ -174,6 +180,7 @@ export function insertModule(board: Board, item: Extract<SavedItem, { kind: 'mod
     if (p.lead) p.lead = relink(p, parts, ids)
     p.id = ids.get(p.id)!
     if (p.driver) p.driver = ids.get(p.driver)
+    if (p.mount) p.mount.host = ids.get(p.mount.host)!
     if (p.fibre) p.fibre.target = ids.get(p.fibre.target)!
   }
   function at(x: number, z: number) {

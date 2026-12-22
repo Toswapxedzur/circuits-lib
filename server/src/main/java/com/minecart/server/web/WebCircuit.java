@@ -27,6 +27,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -161,6 +162,16 @@ final class WebCircuit {
             }
             if (part.has("angle")) number(part.get("angle"), -1e6, 1e6);
         }
+        Set<String> seats = new HashSet<>();
+        for (JsonObject p : byId.values()) {
+            if (!p.has("mount")) continue;
+            JsonObject m = object(p, "mount");
+            String host = string(m, "host"), port = string(m, "port");
+            require(byId.containsKey(host) && !host.equals(string(p, "id")));
+            // Continuous surfaces may accept several parts. The shared geometry
+            // worker tests local bounds, mating frames and clearance.
+            if (!port.equals("rod") && !port.equals("face")) require(seats.add(host + ":" + port));
+        }
         validateDrivers(byId);
         validateFibres(byId);
         return byId;
@@ -197,6 +208,32 @@ final class WebCircuit {
                     number(lead.get("ohms"), 0, 100);
                 }
                 // The geometry worker validates socket references and span lengths.
+            }
+            case "free" -> require(bool(part, key) && loose(part)
+                    && Set.of("probe", "hooks", "magnet", "rotor").contains(string(part, "model")));
+            case "mount" -> {
+                JsonObject mount = object(part, key);
+                require(!loose(part) && !part.has("driver") && !part.has("joint"));
+                require(Set.of("host", "port", "twist", "u", "v", "w").containsAll(mount.keySet()));
+                require(ID.matcher(string(mount, "host")).matches());
+                require(switch (string(mount, "port")) {
+                    case "optic" -> Set.of("adapters", "guide", "holder").contains(string(part, "model"));
+                    case "rod" -> "hooks".equals(string(part, "model"));
+                    case "face" -> "magnet".equals(string(part, "model"));
+                    case "crown" -> "tree".equals(string(part, "model"));
+                    case "tray" -> "cover".equals(string(part, "model"));
+                    case "shaft" -> "rotor".equals(string(part, "model"));
+                    default -> false;
+                });
+                for (String coord : List.of("u", "v", "w", "twist"))
+                    if (mount.has(coord)) number(mount.get(coord), -1e6, 1e6);
+            }
+            case "grab" -> {
+                JsonObject grab = object(part, key);
+                require(grab.size() == 3 && (loose(part) || part.has("ejected") && bool(part, "ejected")));
+                vector(grab, "target", 3, 1e6);
+                vector(grab, "local", 3, 1e6);
+                integer(grab, "turn", 0, 3);
             }
             case "loose", "motor", "empty", "reset" -> bool(part, key);
             case "pan" -> number(value, -90, 90);
@@ -396,7 +433,9 @@ final class WebCircuit {
             require(part != null && device.size() == 4 + (device.has("optical") ? 1 : 0) + (device.has("emitter") ? 1 : 0));
             Model model = CATALOG.get(string(part, "model"));
             if (separator >= 0) {
-                require(computed && (model.electrical.equals("EXPANSION") || (part.has("lead") && id.equals(owner+"~b"))) && !loose(part) && !expansionCapacitor(model)
+                require(computed && (model.electrical.equals("EXPANSION")
+                        || mode.equals("3d") && isFunctional(model.model) || (part.has("lead") && id.equals(owner+"~b")))
+                        && !loose(part) && !expansionCapacitor(model)
                         && BRANCH.matcher(id.substring(separator + 1)).matches()
                         && branches.merge(owner, 1, Integer::sum) < MAX_BRANCHES);
             }
@@ -527,6 +566,11 @@ final class WebCircuit {
                     : kind == Kind.CONDUCTOR && params.length == 0);
             return;
         }
+        if (computed && !flat && isFunctional(spec.model) && coords.length == 4 && kind != Kind.NONE) {
+            require(kind == Kind.RESISTOR && params.length == 1 && params[0] >= 16 && params[0] <= 1e8);
+            validateBranch(spec, part, kind, contacts, coords, params);
+            return;
+        }
         if (computed && spec.electrical.equals("EXPANSION") && coords.length == 4) {
             validateBranch(spec, part, kind, contacts, coords, params);
             return;
@@ -591,6 +635,13 @@ final class WebCircuit {
             case "photodiode" -> expected[0] = .01 * light;
         }
         require(Arrays.equals(params, expected));
+    }
+
+    private static boolean isFunctional(String model) {
+        return switch (model) {
+            case "speaker", "radio", "recording", "amp", "music", "alarm", "space", "digit", "ic" -> true;
+            default -> false;
+        };
     }
 
     private static double[] parameters(Model spec, JsonObject part) {

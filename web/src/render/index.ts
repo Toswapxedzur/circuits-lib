@@ -212,7 +212,6 @@ export async function createRenderer(
         lastPreview !== overlay.optical
       ) {
         lastPreview = overlay.optical
-        fibres.update(board)
         // Angle and brightness sliders can emit multiple unsolved edits per
         // frame. Treat these like a drag until a solved snapshot supersedes them.
         const edit = overlay.editing && base ? board : undefined
@@ -248,8 +247,10 @@ export async function createRenderer(
       dt = T.MathUtils.clamp(dt, 0, 0.1)
       // The simulation clock lives in the worker or on the server. Drawing a
       // second view of a snapshot must never advance a body or a drive.
+      const visible = size ? board : edits.frame(board, dt)
+      fibres.update(visible)
       const moving = instances.update(
-        size ? board : edits.frame(board, dt),
+        visible,
         readings,
         selected,
         dt,

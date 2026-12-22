@@ -12,6 +12,20 @@ import {
   validLeads,
 } from './cables'
 import { placeAlongRay, clipAlongRay } from './placementRay'
+import { aimGrab, beginGrab } from './grab'
+import {
+  coverOn,
+  mountIndex,
+  mountAnchor,
+  availableSocket,
+  fibrePort,
+  fibreChoice,
+  mountChoice,
+  guided,
+  needsMount,
+  settleMounts,
+  type Guidance,
+} from './mounts'
 import { carryParts } from './construction'
 import { network } from './net'
 import { contacts, devices } from './board'
@@ -66,7 +80,15 @@ interface Gesture {
   drag?: Part[]
   turn?: number
   rotated?: boolean
+  mountOffset?: Vector3
+  hand?: ReturnType<typeof beginGrab>
+  sent?: number
+  fibreStart?: string
+  rewiring?: string
+  originalTarget?: string
   kind:
+    | 'grab'
+    | 'fibre'
     | 'box'
     | 'toggle'
     | 'cable'
@@ -101,6 +123,9 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     height = 0
   const shiftHeld = () => keys.has('ShiftLeft') || keys.has('ShiftRight')
   let gesture: Gesture | undefined, hover: Vector2 | undefined
+  let guidance: Guidance | undefined,
+    fibreFirst: string | undefined,
+    rollOffset = 0
   let preview: Placement | undefined
   let prev: SceneProps | undefined,
     frame = 0,
@@ -119,6 +144,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
   function external(item?: typeof externalItem) {
     if (!item || !externalItem) {
       depthIndex = 0
+      rollOffset = 0
       layer = undefined
       externalTurn = item?.parts?.[0].turn ?? 0
     }
@@ -131,7 +157,13 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
   function externalDrop() {
     if (!externalItem || !hover) return false
     const result = previewAt(hover)
+    if (externalItem.model === 'fiber') {
+      if (!connectFibre()) return false
+      if (fibreFirst) props().setTool('fiber')
+      return true
+    }
     if (!result?.valid) {
+      if (!result && guidance) props().notice(guidance.label)
       if (result?.reason) props().notice(message(result.reason))
       return false
     }
@@ -140,7 +172,14 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
   }
   function cycleStack() {
     if (!hover) return
-    if (externalItem || props().tool || gesture?.kind === 'move' || gesture?.kind === 'cable') {
+    if (
+      externalItem ||
+      props().tool ||
+      gesture?.kind === 'move' ||
+      gesture?.kind === 'cable' ||
+      gesture?.kind === 'fibre' ||
+      gesture?.kind === 'grab'
+    ) {
       depthIndex++
       layer = undefined
       dirty = true
@@ -172,10 +211,33 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       }
       el.className = kind
       el.textContent = text
-      el.style.left = clamp(x, kind === 'post' ? 0 : 85, width - (kind === 'post' ? 0 : 85)) + 'px'
+      el.style.left =
+        clamp(
+          x,
+          kind === 'post' || kind.includes('mount-site') ? 0 : 85,
+          width - (kind === 'post' || kind.includes('mount-site') ? 0 : 85),
+        ) + 'px'
       el.style.top = clamp(y, 0, height - 16) + 'px'
     }
-    if (preview && hover && gesture?.kind === 'cable') {
+    if (guidance && hover) {
+      const screen = (v: Vector3) => projectPoint(v.x, v.y, v.z)
+      for (const m of guidance.markers) {
+        const style = ' mount-site' + (m.busy ? ' busy' : m.active ? ' active' : '')
+        const path = m.corners ? [...m.corners, m.corners[0]] : m.end ? [m.at, m.end] : []
+        for (let i = 1; i < path.length; i++) {
+          const a = screen(path[i - 1]),
+            b = screen(path[i])
+          if (!a || !b) continue
+          tag('', a[0], a[1], 'guide' + style)
+          const line = hints.children[used - 1] as HTMLElement
+          line.style.setProperty('--angle', Math.atan2(b[1] - a[1], b[0] - a[0]) + 'rad')
+          line.style.setProperty('--length', Math.hypot(b[1] - a[1], b[0] - a[0]) + 'px')
+        }
+        const xy = screen(m.active && m.cursor ? m.cursor : m.at)
+        if (xy && (m.active || !path.length)) tag('', ...xy, style)
+      }
+      if (guidance.label) tag(guidance.label, hover.x, hover.y - 38, guidance.valid ? '' : 'mount-info')
+    } else if (preview && hover && gesture?.kind === 'cable') {
       if (!preview.valid) tag(message(preview.reason!), hover.x, hover.y - 38)
       else if (preview.level !== undefined) {
         const end = leadOf(preview.part).ends[Number(gesture.hit!.channel!.split(':')[1])]
@@ -376,13 +438,80 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
   function plane(y: number) {
     return ray.ray.intersectPlane(new Plane(up, -y), new Vector3())
   }
+  function connectFibre(replacing?: string) {
+    const s = props()
+    if (replacing && mountIndex(s.board).byId.get(replacing)?.fibre?.target !== gesture?.originalTarget) {
+      s.notice(t('Connection changed · choose again', '连接已更改 · 请重新选择'))
+      return false
+    }
+    if (!guidance?.valid || !guidance.socket) {
+      if (guidance) s.notice(guidance.label)
+      return false
+    }
+    const source = guidance.candidate
+    if (!source) fibreFirst = guidance.socket.id
+    else {
+      const old = replacing ? mountIndex(s.board).byId.get(replacing) : undefined
+      s.change(drop(s.board, old && old.id !== source.id ? [{ ...old, fibre: undefined }, source] : [source]))
+      fibreFirst = undefined
+    }
+    dirty = true
+    return true
+  }
   function previewAt(pos: Vector2): Placement | undefined {
+    guidance = undefined
     const s = props(),
       board = s.board,
       tool = externalItem?.model ?? s.tool,
       turn = externalItem ? externalTurn : s.turn,
       terminal = externalItem ? 0 : s.terminal
     const g = gesture
+    const live = { ...board, runtime: s.runtime }
+    function accessory(parts: Part[], angle: number): Placement | undefined {
+      const p = parts[0]
+      const roll = rollOffset + (p.mount?.twist ?? (p.turn * Math.PI) / 2) + ((angle - p.turn) * Math.PI) / 2
+      const aim = ray.ray.clone()
+      if (g?.mountOffset && g.part?.model === p.model) aim.origin.sub(g.mountOffset)
+      guidance = mountChoice(live, { ...p, turn: angle }, aim, depthIndex, roll)
+      let part = guidance.candidate
+      if (!part) {
+        if (needsMount(p.model) || g?.kind === 'grab') {
+          if (g?.kind === 'grab') guidance.label = ''
+          return
+        }
+        const hit = layer === undefined ? r.pickRay(ray, p.id, depthIndex) : null
+        const at = hit?.point ?? plane(layer ?? 0)
+        guidance.label = t('Release to drop · drag to pick up', '松开放下 · 拖动拾起')
+        if (!at || at.x < -6 || at.z < -6 || at.x > board.cols * 12 - 6 || at.z > board.rows * 12 - 6) return
+        part = {
+          ...p,
+          x: at.x,
+          z: at.z,
+          y: Math.max(0, at.y) + 1,
+          turn: angle,
+          material: p.material ?? (p.model === 'hooks' ? 'steel' : undefined),
+          loose: true,
+          free: true,
+          mount: undefined,
+          driver: undefined,
+          joint: undefined,
+        }
+        guidance.valid = true
+      }
+      if (parts.length === 1) return { part, valid: guidance.valid, reason: guidance.label }
+      const updated = mountIndex(settleMounts(drop(live, [part, ...parts.slice(1)])))
+      const group = parts.map((q) => updated.byId.get(q.id)!).filter(Boolean)
+      return { part, group, valid: guidance.valid && group.length === parts.length, reason: guidance.label }
+    }
+    if ((g?.kind === 'fibre' && g.moved) || (tool === 'fiber' && (!g || g.kind === 'place'))) {
+      project(pos)
+      guidance = fibreChoice(live, ray.ray, g?.fibreStart ?? fibreFirst, depthIndex, g?.rewiring)
+      return
+    }
+    if (g?.kind === 'grab' && g.moved && g.part && guided(g.part.model)) {
+      project(pos)
+      return accessory([g.part], g.hand!.grab.turn)
+    }
     if (g?.moved && g.part && g.kind === 'wire') {
       project(pos)
       const at = plane(g.part.y + 5)
@@ -454,6 +583,8 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       const p = g.part,
         group = g.drag ?? [p]
       if (!g.clone && group.some((q) => q.locked || !board.parts.includes(q))) return
+      if (guided(group[0].model) && group.every((q, i) => !i || q.mount))
+        return accessory(group, g.turn ?? p.turn)
       if (group.some((q) => q.loose)) return
       return placeAlongRay(board, group, ray.ray, g.turn ?? p.turn, {
         grab: g.anchor,
@@ -476,6 +607,8 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     if (carry) {
       if (carry.move && carry.parts.some((p) => !board.parts.includes(p))) return
       const root = carry.parts[0]
+      if (guided(root.model) && carry.parts.every((q, i) => !i || q.mount))
+        return accessory(carry.parts, turn)
       const grab = externalItem?.grab?.clone().add(new Vector3(root.x, root.y, root.z))
       return placeAlongRay(board, carry.parts, ray.ray, turn, {
         grab,
@@ -484,6 +617,8 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         cycle: depthIndex,
       })
     }
+    if (guided(tool))
+      return accessory([placement({ ...board, parts: [] }, tool, 0, 0, 0, 0, source).part], turn)
     if (at && g?.wire && g.moved && !g.replace) {
       const run = wireRun(board, g.wire[0], g.wire[1], at.x, at.z)
       if (run) return run
@@ -493,6 +628,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       support &&
       !support.locked &&
       !support.loose &&
+      !support.mount &&
       !support.fibre &&
       !support.driver &&
       !support.lead
@@ -560,7 +696,30 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     const dot = axis.dot(direction)
     if (Math.abs(dot) < 0.9999) return (delta.dot(axis) - dot * delta.dot(direction)) / (1 - dot * dot)
   }
+  function holdBody(g: Gesture, pos: Vector2, pixels = 0, step = 0) {
+    if (!g.hand || !g.part) return
+    project(pos)
+    g.hand = aimGrab(g.hand, ray.ray, pixels, step)
+    const s = props(),
+      now = performance.now()
+    if (g.sent !== undefined && !step && !pixels && now - g.sent < 65) return
+    const p = mountIndex(s.board).byId.get(g.part.id)
+    if (!p || p.locked || (!p.loose && !p.ejected)) return
+    s.change(drop(s.board, [{ ...p, grab: g.hand.grab }]), 'grab')
+    g.sent = now
+  }
+  function releaseBody(g: Gesture, mount?: Part) {
+    const s = props(),
+      p = mountIndex(s.board).byId.get(g.part!.id)
+    if (!p || g.sent === undefined) return
+    if (mount?.mount && !p.locked) s.change(drop(s.board, [mount]))
+    else s.change(drop(s.board, [{ ...p, grab: undefined }]), 'grab')
+  }
   function cancel() {
+    if (gesture?.kind === 'grab') releaseBody(gesture)
+    guidance = undefined
+    rollOffset = 0
+    fibreFirst = undefined
     box.hidden = true
     canvas.parentElement?.classList?.remove('moving-item')
     layer = undefined
@@ -607,11 +766,16 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       } else if (p && hit) {
         g.part = p
         g.anchor = hit.point
+        const pivot = mountAnchor({ ...s.board, runtime: s.runtime }, p)
+        if (pivot) g.mountOffset = hit.point.clone().sub(pivot)
         g.kind = p.loose || hit.channel === 'ejected' ? 'look' : 'move'
         g.pin = terminalAt(p, hit.point)
         g.clone = e.altKey
         const members = s.dragMembers?.(p) ?? [p]
-        const ordered = [p, ...members.filter((q) => q !== p)]
+        let root = p
+        while (root.mount && members.some((q) => q.id === root.mount!.host))
+          root = members.find((q) => q.id === root.mount!.host)!
+        const ordered = [root, ...members.filter((q) => q !== root)]
         g.drag = g.clone ? carryParts(ordered, false, s.board.parts).parts : ordered
         if (g.clone && !p.loose) g.kind = 'move'
         if (
@@ -619,14 +783,36 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
           !e.altKey &&
           !p.loose &&
           (!p.group || p.group === s.inside) &&
-          members.length === 1
+          members.every((q) => q === p || q.mount)
         ) {
           if (flexible(p) && hit.channel) g.kind = 'cable'
           else if (g.pin >= 0 && !p.model.startsWith('wire_')) g.kind = 'wire'
           else if (hit.channel === 'ejected' || (p.model === 'battery' && hit.channel === 'raised'))
             g.kind = 'cell'
         }
-        if (!keys.has('KeyM') && !e.altKey && !p.loose && hit.channel) {
+        if (!e.altKey && !p.locked) {
+          if (p.loose || hit.channel === 'ejected') {
+            g.kind = 'grab'
+            g.hand = beginGrab({ ...s.board, runtime: s.runtime }, p, hit.point, ray.ray)
+          } else if (!keys.has('KeyM') && members.length === 1) {
+            const socket = fibrePort(s.board, p)
+            const source = socket && mountIndex(s.board).linked.get(socket.id)
+            if (socket && source && !source.locked && source.fibre) {
+              g.kind = 'fibre'
+              g.rewiring = source.id
+              g.originalTarget = source.fibre.target
+              g.fibreStart = source.id === socket.id ? source.fibre.target : source.id
+            }
+          }
+        }
+        if (
+          g.kind !== 'grab' &&
+          g.kind !== 'fibre' &&
+          !keys.has('KeyM') &&
+          !e.altKey &&
+          !p.loose &&
+          hit.channel
+        ) {
           if (momentary(p.model)) {
             g.kind = 'press'
             control(p, 1)
@@ -677,7 +863,10 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
   function rotateDrag(step = 1) {
     const g = gesture
     const wrap = (n: number) => (n + step + 4) % 4
-    if (externalItem) externalTurn = wrap(externalTurn)
+    if (g?.kind === 'grab') {
+      g.moved = true
+      holdBody(g, hover ?? g.prev, 0, step)
+    } else if (externalItem) externalTurn = wrap(externalTurn)
     else if (g?.kind === 'move' && g.part) {
       g.turn = wrap(g.turn ?? g.part.turn)
       g.rotated = true
@@ -724,9 +913,10 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         height: Math.abs(pos.y - g.start.y) + 'px',
       })
     }
-    if (['move', 'cable', 'wire', 'cell'].includes(g.kind))
+    if (['move', 'cable', 'wire', 'cell', 'grab', 'fibre'].includes(g.kind))
       canvas.parentElement?.classList?.add('moving-item')
-    if (g.kind === 'look') look(x, y)
+    if (g.kind === 'grab') holdBody(g, pos)
+    else if (g.kind === 'look') look(x, y)
     else if (g.kind === 'pan') pan(x, y)
     else if (g.kind === 'slide' || g.kind === 'spin' || g.kind === 'tilt') {
       const value = measure(g, pos)
@@ -767,7 +957,13 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     const slot = Number(
       document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-slot]')?.dataset.slot,
     )
-    if (slot && p && g.moved && ['move', 'wire', 'cell', 'cable'].includes(g.kind)) {
+    if (g.kind === 'grab' && g.moved) {
+      const result = previewAt(at(e))
+      releaseBody(g, result?.valid ? result.part : undefined)
+    } else if ((g.kind === 'fibre' && g.moved) || (g.kind === 'place' && props().tool === 'fiber')) {
+      previewAt(at(e))
+      connectFibre(g.rewiring)
+    } else if (slot && p && g.moved && ['move', 'wire', 'cell', 'cable'].includes(g.kind)) {
       props().saveSlot?.(slot, props().dragMembers?.(p) ?? [p])
     } else if (g.kind === 'toggle' && p) {
       props().inspect?.(p, 'body', -1, true)
@@ -777,13 +973,15 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     } else if (g.clone && p && !g.moved && !g.rotated) {
       props().pickItem?.(p)
     } else if (g.kind === 'cell' && p && g.moved && !p.locked) {
-      change(drop(board, [{ ...p, ejected: !p.ejected }]))
+      if (coverOn(board, p.id)) notice(t('Remove the battery cover first', '请先取下电池盖'))
+      else change(drop(board, [{ ...p, ejected: !p.ejected }]))
     } else if (g.kind === 'pan' && !g.moved && g.hit) {
       const part = board.parts.find((q) => q.id === g.hit!.id)
       if (part && e.button === 1) props().pickItem?.(part)
     } else if (g.kind === 'place' || (['move', 'wire', 'cable'].includes(g.kind) && (g.moved || g.rotated))) {
       const result = previewAt(at(e))
       if (p?.locked && !g.clone) notice(t('Unlock this part to move it', '请先解锁元件再移动'))
+      else if (!result && guidance) notice(guidance.label)
       else if (result) {
         const next = drop(board, result.group ?? [result.part])
         if (!result.valid) notice(message(result.reason!))
@@ -818,6 +1016,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     } else if (!g.moved) {
       select(null)
     }
+    if (g.kind !== 'place') rollOffset = 0
     gesture = undefined
     layer = undefined
     depthIndex = 0
@@ -879,7 +1078,16 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     (e) => {
       e.preventDefault()
       const rotating = externalItem || props().tool || gesture?.kind === 'move' || gesture?.kind === 'cable'
-      if (e.altKey && rotating) {
+      const rolling = guidance?.roll
+      if (gesture?.kind === 'grab' && !rolling) {
+        gesture.moved = true
+        holdBody(gesture, hover ?? gesture.prev, e.deltaY * (e.deltaMode ? 32 : 1))
+        dirty = true
+      } else if ((rotating || gesture?.kind === 'grab') && rolling && !e.ctrlKey && !e.metaKey) {
+        rollOffset += e.deltaY * (e.deltaMode ? 32 : 1) * 0.009
+        if (gesture?.kind === 'move') gesture.rotated = true
+        dirty = true
+      } else if (e.altKey && rotating) {
         layer = clamp((layer ?? preview?.level ?? preview?.part.y ?? 0) - 5 * Math.sign(e.deltaY), 0, 500)
         dirty = true
       } else if (rotating && !e.ctrlKey && !e.metaKey && !props().flying) {
@@ -964,7 +1172,9 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     const s = props()
     const active = !!(
       externalItem ||
-      (gesture && (gesture.moved || gesture.rotated) && (gesture.kind === 'move' || rotatableEnd(gesture)))
+      (gesture &&
+        (gesture.moved || gesture.rotated) &&
+        (gesture.kind === 'move' || gesture.kind === 'grab' || rotatableEnd(gesture)))
     )
     if (active !== dragging) {
       dragging = active
@@ -974,6 +1184,8 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     last = now
     if (s.board.mode === '3d' && canvas.clientWidth && canvas.clientHeight) {
       if (!externalItem && !gesture && (prev?.tool !== s.tool || prev?.carry !== s.carry)) {
+        if (s.tool !== 'fiber') fibreFirst = undefined
+        rollOffset = 0
         layer = undefined
         depthIndex = 0
       }
@@ -1013,8 +1225,13 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         position()
       }
       if (prev?.shadows !== s.shadows) r.setOptions({ shadows: s.shadows })
-      if (!hover || (s.blocked && !externalItem)) preview = undefined
-      else if (
+      if (fibreFirst && !availableSocket(s.board, fibreFirst)) fibreFirst = undefined
+      if (gesture?.kind === 'grab' && gesture.moved && hover && dirty) holdBody(gesture, hover)
+      if (guidance && dynamic && prev?.runtime !== s.runtime) dirty = true
+      if (!hover || (s.blocked && !externalItem)) {
+        preview = undefined
+        guidance = undefined
+      } else if (
         dirty ||
         prev?.board !== s.board ||
         prev?.tool !== s.tool ||
@@ -1105,6 +1322,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       r.grab(model, vertical, new Vector2(x * 2 - 1, 1 - y * 2), assembly),
     external,
     externalDrop,
+    joiningFibre: () => !!fibreFirst,
     cycleStack,
     capture,
     restore,
@@ -1117,6 +1335,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       r.setOptions({ graphics })
     },
     dispose() {
+      cancel()
       hints.remove()
       box.remove()
       events.abort()

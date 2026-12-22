@@ -40,6 +40,8 @@ export class LightingEncoder {
     for (const p of board.parts)
       if (p.model === 'photo' || p.model === 'photodiode' || p.model === 'solar_panel')
         detectors.set(p.id, detectorColor(board, p, readings).toArray())
+      else if (p.mount && (p.model === 'tree' || p.model === 'guide'))
+        detectors.set(p.id, paths(board).accessoryColor(p, readings))
     if (batch) {
       this.last = undefined
       return { ...batchFrame(board, batch), detectors }

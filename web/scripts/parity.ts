@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { PhysicalWorld } from '../src/sim/physicalWorld'
 import { loadBullet } from '../src/render/physics'
+import { mountFixture } from '../tests/mountFixture'
 import { hybridFixture, impactFixture } from '../tests/hybridFixture'
 import { fieldFixture } from '../tests/fieldFixture'
 import { rotateEnd } from '../src/cables'
@@ -69,6 +70,28 @@ const protectedSensor = fieldFixture()
 protectedSensor.title = 'Sensor input overload'
 protectedSensor.parts.find((p) => p.model === 'color_sensor')!.tripCurrent = 0.01
 const impact = impactFixture()
+impact.parts.push(
+  {
+    id: 'hand',
+    model: 'probe',
+    x: 48,
+    y: 70,
+    z: 18,
+    turn: 0,
+    free: true,
+    loose: true,
+    grab: { target: [52, 72, 18], local: [0, 3, 0], turn: 1 },
+  },
+  {
+    id: 'rider',
+    model: 'hooks',
+    x: 48,
+    y: 70,
+    z: 18,
+    turn: 0,
+    mount: { host: 'hand', port: 'rod', u: 4.375, twist: 1.25 },
+  },
+)
 const cases: [Board, number][] = [
   [protectedSensor, 3],
   [turned, 3],
@@ -117,6 +140,7 @@ const cases: [Board, number][] = [
     ]),
     100,
   ],
+  [mountFixture(false), 4],
   // Paused rooms continue settling free bodies between step requests.
   // Compare this final case on the uninterrupted 50 ms simulation clock.
   [impact, 8],

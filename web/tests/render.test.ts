@@ -282,11 +282,11 @@ test('actual current selects lit skins, meter artwork and the scale hit area wit
   const visible = (name: string) =>
     scene.scene.children.some((m) => m instanceof T.InstancedMesh && m.geometry === models.get(name)!.solid)
   scene.update(circuit, {}, null, 0)
-  for (const id of ['strip0_A', 'strip0_V', 'led_green', 'lamp_6v', 'digit_3']) assert.ok(visible(id))
+  for (const id of ['strip0_A', 'strip0_V', 'led_green', 'lamp_6v', '$digit_off']) assert.ok(visible(id))
   const on = { current: -0.05, voltage: 9 }
-  const readings = { ammeter: on, voltmeter: on, led_green: { ...on, current: 0.05 }, lamp_6v: on }
+  const readings = { ammeter: on, voltmeter: on, led_green: { ...on, current: 0.05 }, lamp_6v: on, digit: on }
   assert.ok(scene.update(circuit, readings, null, 0))
-  for (const id of ['strip4_A', 'strip8_V', 'lit_led_green', 'lit_lamp_6v']) assert.ok(visible(id))
+  for (const id of ['strip4_A', 'strip8_V', 'lit_led_green', 'lit_lamp_6v', 'digit_3']) assert.ok(visible(id))
   assert.equal(scene.update(circuit, { ...readings }, null, 0), false)
   const pick = (x: number, z: number) =>
     scene.pick(new T.Raycaster(new T.Vector3(x, 100, z), new T.Vector3(0, -1, 0)))

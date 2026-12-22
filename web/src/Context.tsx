@@ -3,6 +3,8 @@ import { Group, Ungroup, Lock, LockOpen, PackagePlus, SlidersHorizontal, Trash2,
 import type { SceneProps } from './viewport'
 import { visualBounds } from './board'
 import { Button, label } from './ui'
+import { poseOf } from './worldModel'
+import { attachments, descendants, siteLabels } from './mounts'
 import { Inspector } from './Inspector'
 import { t } from './i18n'
 import { terminalInfo, potentials } from './probes'
@@ -59,7 +61,9 @@ export function Context({
     window.addEventListener('blur', reveal)
     function position() {
       const bounds = visualBounds(part)
-      const [x, y, z] = runtime?.bodies[part.id]?.position ?? [part.x, (bounds[1] + bounds[4]) / 2, part.z]
+      const [x, y, z] = part.mount
+        ? poseOf({ ...board, runtime }, part).elements.slice(12, 15)
+        : (runtime?.bodies[part.id]?.position ?? [part.x, (bounds[1] + bounds[4]) / 2, part.z])
       const center = project(x, y, z)
       el.style.visibility = center ? 'visible' : 'hidden'
       if (center) {
@@ -105,7 +109,7 @@ export function Context({
       if (!name.trim()) return
       if (shelf('3d').some((m) => m.kind === 'module' && m.name.toLowerCase() === name.trim().toLowerCase()))
         return notice(t('Name already used', '名称已被使用'))
-      const parts = moduleParts(board, new Set(group.map((p) => p.id)))
+      const parts = moduleParts(board, new Set(descendants(board, group).map((p) => p.id)))
       storeItem({ kind: 'module', mode: '3d', id: uid(), name: name.trim(), parts })
       saving(false)
       notice(t('Saved in Modules', '已存入模块'))
@@ -187,6 +191,18 @@ export function Context({
               <Trash2 />
             </Button>
           </div>
+          {group.length === 1 && (
+            <>
+              {part.mount && <small>{siteLabels[part.mount.port]()}</small>}
+              <div className="mount-options">
+                {attachments(board, part).map((model) => (
+                  <button key={model} onClick={() => editor.setTool(model)}>
+                    + {label(model)}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
           {save && (
             <form
               className="row"

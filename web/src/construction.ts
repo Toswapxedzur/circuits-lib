@@ -60,6 +60,8 @@ export function carryParts(parts: Part[], move: boolean, all = parts): Carry {
         ...p,
         id: ids.get(p.id)!,
         locked: false,
+        grab: undefined,
+        mount: p.mount && ids.has(p.mount.host) ? { ...p.mount, host: ids.get(p.mount.host)! } : undefined,
         group: groups.get(p.group),
         lead: relink(p, all, ids),
         driver: p.driver && ids.get(p.driver),

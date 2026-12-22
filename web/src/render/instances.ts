@@ -1,11 +1,13 @@
 import { heads, sourceSize } from '../illumination'
-import { brightness, emission, lightSourceId } from '../lightPaths'
+import { brightness, emission, lightSourceId, paths } from '../lightPaths'
 import { drive } from '../emitterPower'
+import { digitFrame } from '../functional'
 import { selectionVolume } from './selection'
 import { flexible, cablePieces } from '../cables'
 import type { Highlight, Silhouette } from './contour'
 import * as T from 'three'
 import { modelOf, angleOf } from '../partState'
+import { adapterModel } from '../mounts'
 import { surfaceOf } from '../opticalMaterials'
 import { opticalChanged, opticalVector } from './surfaceAppearance'
 import { standSpec, standBinding, bindStand } from '../stands'
@@ -42,6 +44,7 @@ class Instance {
 
 const alternate = new Set(['relay', 'limit', 'solenoid', 'fuse', 'breaker', 'bell', 'signal'])
 function frameOf(board: Board, part: Part, readings: Readings) {
+  if (part.model === 'digit') return digitFrame(part, readings)
   const model = modelOf(board, part)
   if (model !== part.model || alternate.has(model)) return model
   return appearance(part, readings[part.id])
@@ -70,6 +73,8 @@ function channelValue(
 // Local coordinates in the baked submesh, before its bearing transform.
 // A face is always depth-tested as part of its original mesh.
 function emittingFace(name: string, p: Part) {
+  if (p.mount && name === 'guide') return new T.Vector4(19.5, 3, 0, 2.5)
+  if (p.mount && name === 'tree') return new T.Vector4(0, 39, 0, 10)
   const half = sourceSize(p)
   if (name === '$spotlight' || name === '$laser') {
     const head = name === '$spotlight' ? heads.spotlight : heads.laser
@@ -105,6 +110,7 @@ export class Instances {
   readonly bounds = new T.Box3()
   private fixedBounds = new T.Box3()
   private mobile = new Set<Instance>()
+  private mounted = new Set<string>()
   private groups = new Map<string, Group>()
   private pickable: T.InstancedMesh[] = []
   private parts?: Part[]
@@ -125,16 +131,21 @@ export class Instances {
   private ejected: Instance[] = []
   private variants = new Map<string, T.ShaderMaterial>()
 
-  private luminous(base: T.Material, face: T.Vector4) {
+  private luminous(base: T.Material, face: T.Vector4, name: string) {
     if (!(base instanceof T.ShaderMaterial)) return base
-    const key = 'emitter:' + base.id + ':' + face.toArray().join(',')
+    const key = 'emitter:' + base.id + ':' + name + ':' + face.toArray().join(',')
     let m = this.variants.get(key)
     if (!m) {
       m = new T.ShaderMaterial({
         vertexShader: base.vertexShader,
         fragmentShader: base.fragmentShader,
         uniforms: { ...base.uniforms, aperture: { value: face } },
-        defines: { ...base.defines, EMITTER: 1 },
+        defines: {
+          ...base.defines,
+          EMITTER: 1,
+          ...(name === 'tree' && { TREE_TIPS: 1 }),
+          ...(name === 'guide' && { GUIDE_END: 1 }),
+        },
         transparent: base.transparent,
         depthWrite: base.depthWrite,
       })
@@ -260,6 +271,7 @@ export class Instances {
     this.pieces.clear()
     this.emitters.length = this.ejected.length = this.animated.length = this.detectors.length = 0
     this.mobile.clear()
+    this.mounted.clear()
     this.fixedBounds.min.set(-6, -2, -6)
     this.fixedBounds.max.set(board.cols * 12 - 6, 1, board.rows * 12 - 6)
     const values = new Map<string, number>()
@@ -270,6 +282,7 @@ export class Instances {
         (instance.binding && standBinding(instance.binding.channel)) ||
         instance.cell ||
         instance.channel?.startsWith('bend:') ||
+        instance.part.mount ||
         instance.part.loose ||
         board.runtime?.rotors[instance.part.id]
       )
@@ -280,7 +293,7 @@ export class Instances {
         if (!g) continue
         if (sensors.has(instance.part.model)) detectorMask(g, instance.part.model)
         const base = this.material(instance, name, g === model.glass)
-        const material = face ? this.luminous(base, face) : base
+        const material = face ? this.luminous(base, face, name) : base
         const key = batchKey(g, material)
         if (!pending.has(key)) {
           const casts =
@@ -308,13 +321,14 @@ export class Instances {
         continue
       }
       const root = poseOf(board, part)
+      if (part.mount) this.mounted.add(part.id)
       const frame = frameOf(board, part, readings)
       if (frame) this.frames.set(part, frame)
       const body = new Instance(part, root)
       const pieces = [body]
       this.pieces.set(part.id, pieces)
       if (sensors.has(part.model)) this.detectors.push(body)
-      register(frame ?? part.model, body)
+      register(adapterModel(board, part) ?? frame ?? part.model, body)
       if (part.ejected) {
         const pose = looseCell(board, part, entities)
         const cell = new Instance(part, pose.clone(), undefined, 0, true)
@@ -442,7 +456,9 @@ export class Instances {
     if (rebuild) this.rebuild(board, readings, entities)
     else if (snapshotChanged) {
       // Include removed bodies so resetting a simulation restores design poses.
-      const ids = new Set<string>()
+      // A mounted piece may move with its host's instruments or with a
+      // parent further up the chain, without having a body of its own.
+      const ids = new Set(this.mounted)
       for (const state of [this.lastBoard?.runtime, board.runtime]) {
         if (!state) continue
         for (const id in state.bodies) ids.add(id)
@@ -470,6 +486,8 @@ export class Instances {
             ? 0
             : drive(part.model, readings[lightSourceId(board, part)]) * brightness(part)
         const color = rgb ? new T.Color().fromArray(rgb).multiplyScalar(power) : new T.Color(0, 0, 0)
+        if (part.model === 'tree' || part.model === 'guide')
+          color.fromArray(colors ? (colors.get(part.id) ?? [0, 0, 0]) : paths(board).accessoryColor(part, readings))
         for (const { mesh, index } of slots) {
           mesh.setColorAt(index, color)
           mesh.instanceColor!.needsUpdate = true
@@ -591,6 +609,7 @@ export class Instances {
       if (p.y >= 6.999 && p.x >= -1.5 && p.x <= 7.5 && Math.abs(p.z) <= 3.5) channel = 'scale'
     } else if (
       !channel &&
+      !entry.part.mount &&
       !entry.part.loose &&
       hit.point.y > entry.part.y + 5.001 &&
       ![

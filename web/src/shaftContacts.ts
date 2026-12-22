@@ -97,7 +97,7 @@ function nearby(board: Board, rig: Rig) {
   if (prev) return prev
   const pairs: Pair[] = []
   const active = (p: Part) => rig.members.has(p.id) || enabled(board, p)
-  const fixed = board.parts.filter((p) => !p.loose && !flexible(p))
+  const fixed = board.parts.filter((p) => !p.loose && !flexible(p) && !(p.mount && p.model === 'adapters'))
   if (fixed.some(active)) {
     const list = fixed.map((p) => {
       const shapes = poseBoxes(board, p),

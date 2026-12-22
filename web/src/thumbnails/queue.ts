@@ -98,6 +98,7 @@ export function previewBoard({ board, runtime }: World, prefix: string): Board {
         },
       }),
       driver: p.driver && prefix + p.driver,
+      ...(p.mount && { mount: { ...p.mount, host: prefix + p.mount.host } }),
       ...(p.fibre && { fibre: { ...p.fibre, target: prefix + p.fibre.target } }),
     })),
     runtime: runtime && {

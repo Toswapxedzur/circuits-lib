@@ -162,6 +162,9 @@ export class LightGeometry {
     this.bounds = this.slab.clone()
     this.bounds.max.y = 1
     for (const part of board.parts) {
+      // Fitted optical caps are represented by the coupling in fibreRoute.
+      // The legacy model is a pair of sleeves on a presentation tray.
+      if (part.mount && part.model === 'adapters') continue
       if (flexible(part)) {
         for (const { name, pose } of cablePieces(board, part)) this.add(part, name, pose)
         continue

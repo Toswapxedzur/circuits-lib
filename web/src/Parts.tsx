@@ -155,7 +155,7 @@ interface DrawerProps extends DeckProps {
   flat: boolean
   update: (deck: string[], i: number) => void
 }
-const snapGroups = { ...families, 'Clear fibre': fibreEnds.join(' ') }
+const snapGroups = { ...families, 'Clear fibre': ['fiber', 'adapters', ...fibreEnds].join(' ') }
 // Keep the schematic motor in Power. All other motion parts are 3D-only.
 const flatGroups = { ...families, Power: families.Power + ' motor', Motion: '' }
 const categories: Record<keyof typeof snapGroups, string> = {
@@ -357,20 +357,16 @@ export function Drawer(props: DrawerProps) {
             ))}
             {!parts.length && <p>{t('No matches', '未找到匹配的元件')}</p>}
           </div>
-          {!flat && (family || query) && parts.some((m) => fibreEnds.includes(m)) && (
-            <small className="fibre-help">
-              {language() === 'zh-CN' ? (
-                <>
-                  先放置光源和接收器，然后在光源属性中选择“<strong>光纤接至</strong>”。
-                </>
-              ) : (
-                <>
-                  To fit clear fibre, place a light and a receiver. Choose <strong>Fibre to</strong> in the
-                  light’s inspector.
-                </>
-              )}
-            </small>
-          )}
+          {!flat &&
+            (family || query) &&
+            parts.some((m) => m === 'fiber' || m === 'adapters' || fibreEnds.includes(m)) && (
+              <small className="fibre-help">
+                {t(
+                  'Fit adapters to a light and a receiver. Select optical fibre and click both sockets.',
+                  '在光源和接收器上安装转接头。选择光纤，依次点击两个接口。',
+                )}
+              </small>
+            )}
           <div className="row insert">
             {!flat && <small>{t('Drag to the board or a slot · 1–9', '拖至底板或快捷栏 · 1–9')}</small>}
             <Button

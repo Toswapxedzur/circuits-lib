@@ -1,7 +1,9 @@
 import { fitsStuds, cableDevices, flexible, validLeads } from './cables'
 import { standSpec } from './stands'
+import { invalidMount } from './mounts'
 import { shaftSeat } from './interfaces'
 import { expanded } from './expansion'
+import { isFunctional } from './functional'
 import metadata from './geometry/metadata.json'
 import ratings from './geometry/ratings.json'
 import { motorResistance, motorEmf } from './mechanics'
@@ -9,7 +11,7 @@ import { paths } from './lightPaths'
 import type { Board, Device, Kind, Part } from './types'
 
 // SnapModelBridge.Electrical. Both transistor models drive the desktop BJT.
-// Speaker and IC have physical pins but no electrical model.
+// The 3D worker expands the speaker and IC. Their schematic roles stay NONE.
 const roles: Record<string, [Kind, ...number[]]> = {
   WIRE: ['CONDUCTOR'],
   SWITCH: ['CONDUCTOR'],
@@ -54,6 +56,7 @@ function rotate(x: number, z: number, turn: number): [number, number] {
 // A catalogue footprint can expand into multiple readings in a worker.
 export const measurable = new Set(catalog.filter((c) => isMetered(c.model, c.kind)).map((c) => c.model))
 function isMetered(model: string, kind: Kind) {
+  if (isFunctional(model)) return true
   if (specs.get(model)?.electrical === 'EXPANSION')
     return !['knife', 'limit', 'rocker', 'selector', 'compass', 'collimator'].includes(model)
   return kind !== 'NONE' && kind !== 'CONDUCTOR'
@@ -62,6 +65,7 @@ function isMetered(model: string, kind: Kind) {
 // Multi-terminal instruments expose the same auxiliary branches to the
 // oscilloscope, the CSV recorder and the solver.
 export function measurementChannels(board: Board, p: Part) {
+  if (board.mode === '2d' && isFunctional(p.model)) return []
   if (!measurable.has(p.model)) return []
   const branches = isExpansion(p.model) ? expanded(board, p, terminals(p)) : undefined
   if (!branches) return [p.id]
@@ -178,8 +182,10 @@ function blockedBy(p: Part, q: Part) {
 function obstacle(board: Board, p: Part): string | undefined {
   if (!specs.has(p.model) || p.pins || !Number.isInteger(p.turn) || ![p.x, p.y, p.z].every(Number.isFinite))
     return 'Invalid physical part'
+  if (p.mount) return invalidMount(board, p) ? 'Incompatible or occupied mount' : undefined
+  if (p.free && p.loose) return
   if (p.y < 0 || p.y > 100000) return 'Invalid physical part'
-  const others = board.parts.filter((q) => q.id !== p.id && !flexible(q))
+  const others = board.parts.filter((q) => q.id !== p.id && !q.mount && !q.free && !flexible(q))
   const pins = anchorPoints(p)
   for (let i = 0; i < pins.length; i += 2) {
     const x = pins[i],
@@ -249,6 +255,7 @@ export function invalidPlacementIndex(board: Board): number {
     return nearby
   })
   return board.parts.findIndex((p, i) => {
+    if (p.mount) return invalidMount(board, p)
     const parts = [...new Set(groups[i].flat())]
     return !validPlacement({ ...board, parts }, p)
   })
@@ -294,7 +301,8 @@ export function snap(
   return { part, valid: !reason, reason }
 }
 
-export const isExpansion = (model: string) => specs.get(model)?.electrical === 'EXPANSION'
+export const isExpansion = (model: string) =>
+  isFunctional(model) || model === 'piezo' || specs.get(model)?.electrical === 'EXPANSION'
 // The socket sends a static footprint for validation. Only the solver workers
 // compile internal branches and the optical links that reference those IDs.
 export const clientDevices = (board: Board) => devices(board, true)
@@ -305,7 +313,7 @@ export function devices(board: Board, client = false, includeOptics = true): Dev
     if (!client && p.lead) return cableDevices(board, p)
     const xz = contacts(p, true)
     if (board.runtime?.tripped?.[p.id]) return { id: p.id, xz, kind: 'NONE', params: [] }
-    if (isExpansion(p.model)) {
+    if (board.mode === '3d' && isExpansion(p.model) && p.model !== 'piezo') {
       if (!client) {
         const branches = expanded(board, p, xz)
         if (branches) {
@@ -407,6 +415,9 @@ export function rotateSnap(board: Board, p: Part): Board {
 // serialize an active pointer into history, local storage or a download.
 export function released(board: Board): Board {
   const held = (p: Part) => momentary(p.model) && !!p.control
-  if (!board.parts.some(held)) return board
-  return { ...board, parts: board.parts.map((p) => (held(p) ? { ...p, control: 0 } : p)) }
+  if (!board.parts.some((p) => held(p) || p.grab)) return board
+  return {
+    ...board,
+    parts: board.parts.map((p) => (p.grab ? { ...p, grab: undefined } : held(p) ? { ...p, control: 0 } : p)),
+  }
 }

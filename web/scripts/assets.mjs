@@ -20,6 +20,15 @@ for (const path of readdirSync(source).sort()) {
 for (const [id, model] of Object.entries(art)) models.set(id, model)
 motion(models)
 
+// The supplied digit face shows all seven segments. Preserve the original
+// edges and use the three dim segment shades from its numbered frames.
+const unlit = structuredClone(models.get('digit'))
+const face = unlit.elements.find((e) => e.faces.up === 'art_689').faces
+const dim = { '16CBF0FF': '303543FF', '59F4FFFF': '383E4DFF', B8FFFFFF: '424958FF' }
+pixels.$digit_off = pixels[face.up].map((row) => row.replace(/.{8}/g, (color) => dim[color] ?? color))
+face.up = '$digit_off'
+models.set('$digit_off', unlit)
+
 // Parts.buildBattery ends with two calls to oneBattery. Only the +Z bay is
 // emptied on ejection. Validate the five boxes making up that cell before
 // baking the alternate holder, preserving the original model and tray walls.

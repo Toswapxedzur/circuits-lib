@@ -9,6 +9,7 @@ export { beamWidth, sourceSize } from './illumination'
 import { direction, fract, launch, type Target } from './raySampler'
 import { signalColor, modelOf, angleOf } from './partState'
 import { acceptsFibreBeam, fibreRoute, type FibreRoute } from './fibre'
+import { AccessoryOptics, mountedOptics } from './accessoryOptics'
 import { Grid, LightGeometry, type Hit } from './lightGeometry'
 import { poseOf } from './worldModel'
 import { defaultSun } from './viewSettings'
@@ -114,7 +115,7 @@ type Ray = Path & {
   diffuse: boolean
   seed: number
 }
-type Transport = { lights: Source[]; segments: Segment[]; crossesRotor?: boolean }
+type Transport = { lights: Source[]; segments: Segment[]; crossesRotor?: boolean; glow?: number[] }
 const vec = () => new T.Vector3()
 const forward = new T.Vector3(0, 0, 1)
 function oriented(point: T.Vector3, axis: T.Vector3) {
@@ -145,6 +146,8 @@ class Paths {
   private targets = new Grid<Target>()
   private sources = new Grid<{ part: Part; origin: T.Vector3; reach: number }>()
   private fibres = new Map<Part, FibreRoute>()
+  private accessories: Map<Part, Part>
+  private hosts = new Map<Part, Part>()
   private relays?: Grid<{ input: T.Vector3; output: T.Vector3 }>
   private cache = new Map<string, Transport>()
   private readings = new Map<string, Map<string, Route[]>>()
@@ -158,6 +161,8 @@ class Paths {
     const count = board.parts.filter((p) => heights.has(p.model) && !p.loose && brightness(p) > 0).length
     this.samples = Math.max(1, Math.min(1024, Math.floor(32768 / Math.max(1, count))))
     this.geometry = new LightGeometry(board)
+    this.accessories = mountedOptics(board)
+    for (const [host, accessory] of this.accessories) this.hosts.set(accessory, host)
     if (previous) {
       // Only built-in shaft angles changed. Reuse an entire source only
       // when none of its rays could have touched any rotating solid.
@@ -189,6 +194,12 @@ class Paths {
       } else if (heights.has(p.model) && brightness(p) > 0) {
         const reach = connected || p.model === 'laser' ? beamRange + 24 : lightRange(p)
         this.sources.insert({ part: p, origin, reach }, origin)
+        const accessory = this.accessories.get(p)
+        if (accessory) {
+          const exit = accessory.model === 'guide' ? vec().set(19.5, 3, 0) : vec().set(0, 43, 0)
+          exit.applyMatrix4(poseOf(board, accessory))
+          this.sources.insert({ part: p, origin: exit, reach }, exit)
+        }
       }
     }
   }
@@ -493,6 +504,17 @@ class Paths {
   source(p: Part): Light | undefined {
     return this.transport(p).lights[0]
   }
+  sourceGlow(p: Part) {
+    return this.transport(p).glow
+  }
+  accessoryColor(part: Part, readings: Readings) {
+    const host = this.hosts.get(part)
+    if (!host) return [0, 0, 0]
+    const gain = drive(host.model, readings[host.id])
+    if (!gain) return [0, 0, 0]
+    const glow = this.preparedGlow.get(host.id) ?? this.sourceGlow(host)
+    return glow?.map((channel) => channel * gain) ?? [0, 0, 0]
+  }
   private transport(part: Part): Transport {
     const cached = this.cache.get(part.id)
     if (cached) return cached
@@ -512,6 +534,8 @@ class Paths {
             : 'led'
     const axis = vec().setFromMatrixColumn(pose, kind === 'led' || kind === 'bulb' ? 1 : 2)
     const fibre = this.fibres.get(part)
+    const mounted = !fibre && this.accessories.get(part)
+    const accessory = mounted ? new AccessoryOptics(this.board, mounted, color) : undefined
     const beam = fibre || kind === 'laser'
     const output = fibre ? this.exit(fibre) : { origin, pose, axis }
     const range = beam ? beamRange : lightRange(part)
@@ -591,7 +615,32 @@ class Paths {
         result.segments,
         false,
         starts.length === 1,
+        accessory,
       )
+    }
+    if (accessory) {
+      if (accessory.part.model === 'tree') {
+        const crown = vec().set(0, 43, 0).applyMatrix4(poseOf(this.board, accessory.part))
+        accessory.scatter(this.samples, this.targets.around(crown, range + 32))
+      }
+      result.glow = accessory.glow(part)
+      for (const [i, ray] of accessory.exits.entries())
+        this.trace(
+          {
+            ...ray,
+            color: accessory.color,
+            range,
+            depth: 1,
+            travelled: 0,
+            pencil: !!beam,
+            diffuse: accessory.part.model === 'tree',
+            seed: i + 1,
+          },
+          undefined,
+          result.segments,
+          false,
+          starts.length === 1,
+        )
     }
     result.crossesRotor = this.geometry.crossesRotor
     return result
@@ -614,6 +663,7 @@ class Paths {
     segments: Segment[],
     directSun = false,
     single = false,
+    accessory?: AccessoryOptics,
   ) {
     const extinction = directSun ? 0 : airOf(this.board).extinction
     const rays = [initial]
@@ -650,6 +700,7 @@ class Paths {
         travelled: ray.travelled,
         diffuse: ray.diffuse,
       })
+      if (!depth && accessory?.capture(segments[segments.length - 1], axis)) continue
       const range = ray.range - hit.distance
       if (!hit.surface || range <= epsilon || depth >= 16 || power < cutoff) continue
       const fibre = hit.part && this.fibres.get(hit.part)
@@ -722,8 +773,10 @@ class Paths {
   // One source can be traced independently against the entire scene.
   // Candidate order and the 32-link limit are still resolved here, once.
   private prepared = new Map<string, Map<string, Route[]>>()
-  prime(source: string, routes: Map<string, Route[]>) {
+  private preparedGlow = new Map<string, number[]>()
+  prime(source: string, routes: Map<string, Route[]>, glow?: number[]) {
     this.prepared.set(source, routes)
+    if (glow) this.preparedGlow.set(source, glow)
   }
   measureSource(part: Part, source: Part) {
     const routes: Route[] = []

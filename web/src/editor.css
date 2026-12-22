@@ -663,3 +663,52 @@ main:has(.hotbar) .bottom.end .zoom-view {
   border-radius: 12px;
   touch-action: none;
 }
+
+.board-hints output.mount-site {
+  padding: 0;
+  width: 13px;
+  height: 13px;
+  border: 2px solid #9ad8ff;
+  background: #337ad777;
+  box-shadow: 0 0 0 2px #091d4044;
+}
+.board-hints output.mount-site.active {
+  background: #448aff;
+  border-color: white;
+  box-shadow: 0 0 0 4px #448aff88;
+}
+.board-hints output.mount-site.busy {
+  background: #475166aa;
+  border-color: #a1abbf;
+}
+.board-hints output.guide.mount-site {
+  width: var(--length);
+  height: 4px;
+  border: 0;
+  background: #82c9ff;
+}
+.board-hints output.guide.mount-site.busy {
+  background: #8c99aa;
+}
+.board-hints output.mount-info {
+  color: #ffe1bf;
+}
+.mount-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 240px;
+}
+.mount-options:empty {
+  display: none;
+}
+.mount-options button {
+  padding: 3px 7px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: #cce1ff;
+  background: #38517d80;
+}
+.mount-options button:hover {
+  background: #42639c;
+}
