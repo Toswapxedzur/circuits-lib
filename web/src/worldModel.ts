@@ -24,7 +24,7 @@ export function massOf(p: Part) {
 export const frictionOf = (p: Part) => p.friction ?? surface(p)[1]
 export const restitutionOf = (p: Part) => p.restitution ?? surface(p)[2]
 export const builtIn = (p: Part) =>
-  ['motor', 'slowmotor', 'fan', 'generator', 'servo_b', 'servo_f', 'winch'].includes(p.model)
+  ['motor', 'slowmotor', 'fan', 'generator', 'servo_b', 'servo_f', 'servo_compact', 'servo_heavy', 'winch'].includes(p.model)
 const one = new Vector3(1, 1, 1)
 export function bodyMatrix(body: BodyState) {
   return new Matrix4().compose(
@@ -130,6 +130,7 @@ export function validateDynamics(board: Board) {
     if (board[k] !== undefined) check(snap && bounded(board[k], limits[k]), k)
   for (const k of ['wind', 'flow'] as const)
     if (board[k] !== undefined) check(snap && vector(board[k], limits[k]), k)
+  if (board.pressure !== undefined) check(snap && bounded(board.pressure, limits.pressure), 'air pressure')
   if (board.waterLevel !== undefined)
     check(snap && bounded(board.waterLevel, limits.waterLevel), 'water level')
   if (board.showFields !== undefined) check(snap && typeof board.showFields === 'boolean', 'overlay')

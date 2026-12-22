@@ -140,5 +140,11 @@
   {"model":"panel_v_24","label":"Vertical panel · 24 px","electrical":"EXPANSION","web":true,"pins":[18,6,-18,6,18,-6],"collision":[-22.5,-1,-10.5,22.5,5,10.5],"visual":[-22.5,-1,-17,22.5,30,17]},
   {"model":"panel_dual_24","label":"Dual-axis panel · 24 px","electrical":"EXPANSION","web":true,"pins":[18,6,-18,6,-18,-6,18,-6],"collision":[-22.5,-1,-10.5,22.5,5,10.5],"visual":[-22.5,-1,-17,22.5,30,17]},
   {"model":"tube_24","label":"Lens tube · 24 px","electrical":"EXPANSION","web":true,"pins":[18,6,-18,6,-18,-6,18,-6],"collision":[-22.5,-1,-10.5,22.5,5,10.5],"visual":[-26,-1,-26,26,51,26]},
-  {"model":"collimator","label":"Collimator","electrical":"EXPANSION","web":true,"pins":[],"collision":[-3.5,1,-3,3.5,8,3],"visual":[-3.5,1,-3,3.5,8,3]}
+  {"model":"collimator","label":"Collimator","electrical":"EXPANSION","web":true,"pins":[],"collision":[-3.5,1,-3,3.5,8,3],"visual":[-3.5,1,-3,3.5,8,3]},
+  {"model":"color_sensor","label":"Light color sensor","electrical":"EXPANSION","web":true,"pins":[-12,6,0,6,12,6,-12,-6,12,-6],"collision":[-16.5,-1,-10.5,16.5,5,10.5],"visual":[-16.5,-1,-10.5,16.5,7,10.5]},
+  {"model":"rangefinder","label":"Optical distance sensor","electrical":"EXPANSION","web":true,"pins":[-12,6,0,6,12,6],"collision":[-16.5,-1,-10.5,16.5,5,10.5],"visual":[-16.5,-1,-10.5,16.5,15,10.5]},
+  {"model":"anemometer","label":"Wind speed sensor","electrical":"EXPANSION","web":true,"pins":[-12,6,0,6,12,6],"collision":[-16.5,-1,-10.5,16.5,5,10.5],"visual":[-16.5,-1,-10.5,16.5,26.624228365658293,10.5]},
+  {"model":"barometer","label":"Air pressure sensor","electrical":"EXPANSION","web":true,"pins":[-12,6,0,6,12,6],"collision":[-16.5,-1,-10.5,16.5,5,10.5],"visual":[-16.5,-1,-10.5,16.5,9,10.5]},
+  {"model":"servo_compact","label":"Compact servo","electrical":"EXPANSION","web":true,"pins":[-12,6,0,6,12,6],"collision":[-16.5,-1,-10.5,16.5,5,10.5],"visual":[-16.5,-1,-10.5,16.5,19,10.5]},
+  {"model":"servo_heavy","label":"Heavy-duty servo","electrical":"EXPANSION","web":true,"pins":[-12,6,0,6,12,6],"collision":[-16.5,-1,-10.5,16.5,5,10.5],"visual":[-16.5,-1,-10.5,16.5,23,10.5]}
 ]

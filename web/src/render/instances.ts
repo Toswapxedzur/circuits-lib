@@ -145,7 +145,7 @@ export class Instances {
 
   private material(item: Instance, name: string, translucent: boolean) {
     const p = item.part
-    if (sensors.has(p.model)) return translucent ? this.glass : this.solid
+    if (sensors.has(p.model) || p.model === 'color_sensor') return translucent ? this.glass : this.solid
     const base = translucent ? this.glass : p.material === 'glass' && !item.cell ? this.clear : this.solid
     if (item.cell || !(base instanceof T.ShaderMaterial)) return base
     const panel = name.startsWith('panel_insert_')

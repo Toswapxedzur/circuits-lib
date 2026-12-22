@@ -1,0 +1,8 @@
+{
+"color_sensor":"Light color sensor",
+"rangefinder":"Optical distance sensor",
+"anemometer":"Wind speed sensor",
+"barometer":"Air pressure sensor",
+"servo_compact":"Compact servo",
+"servo_heavy":"Heavy-duty servo"
+}

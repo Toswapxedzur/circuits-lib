@@ -33,3 +33,7 @@ The 9 V battery and conveyor remain deferred. The USB input, prism, aperture and
 Design revision `7546a49` provides the selected joinable plate A, the varied cloud field from `docs/renders/baseboard/cloud.py` and the BC3b palettes from `docs/renders/base/colours/palettes.txt`. The [offline generator](cloud.py) includes its original run profiles. From web, run `python3 art/cloud.py` to rebuild [cloud.png](../public/cloud.png). Its grayscale values 0–6 encode shade offsets −3 through +3. The generator checks all 56 old tile locations on the 24 × 14 study for distinct patches.
 
 The [plate shader](../src/render/baseboard.ts) reads one texel per model pixel, mirrors the sheet beyond 128 posts per axis and applies the selected whole-plate lighting ramp, contact shadows and moulded rim. The translucent top uses alpha 77/255. The [item palettes](../src/baseboard.ts) supply the solid variants. The slab is 2 units thick with one 3 × 1 × 3 raised post per 12 × 12 cell.
+
+## Environmental sensors and servos
+
+[Design revision 30c6b78](https://github.com/Toswapxedzur/circuits-lib/tree/30c6b781c76e5a7f4f649b64e367ffef4f984488/docs/renders/motion/field) records the selected color A, optical distance A, wind F, pressure A, compact servo B and heavy-duty servo F. Run `sh web/scripts/import-field.sh` at the repository root with the design revision available locally. The importer checks all six stud patterns and uses the designer’s separated rotor meshes, pivots and axes. Rebuild the assets and run tests as above. The older servo IDs remain distinct for saved circuits.

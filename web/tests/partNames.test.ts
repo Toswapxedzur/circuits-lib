@@ -4,7 +4,7 @@ import { physical } from '../src/kit'
 import { drawerName, matchesPart, partName } from '../src/partNames'
 
 test('each physical and schematic model has a searchable Simplified Chinese name and English fallback', () => {
-  assert.equal(physical.length, 142)
+  assert.equal(physical.length, 148)
   for (const model of [...physical, 'junction']) {
     const chinese = partName(model, 'zh-CN')
     assert.match(chinese, /\p{Script=Han}/u, model)

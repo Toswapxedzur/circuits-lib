@@ -241,6 +241,16 @@ export function compile(input: Device[], temperature = 27) {
         }
         if (!Number.isFinite(row.voltage)) throw Error('Invalid voltage')
       }
+      // Sensor divider inputs also draw from the primary supply. Keep the
+      // raw output branches for probes and report total signed input current.
+      // The native solver uses the same ~<channel>_in naming convention.
+      for (const { device: { id } } of outputs) {
+        if (!id?.endsWith('_in')) continue
+        const split = id.indexOf('~')
+        if (split < 0) continue
+        const supply = readings[id.slice(0, split)]
+        if (supply) supply.current += readings[id].current
+      }
       return readings
     },
   }

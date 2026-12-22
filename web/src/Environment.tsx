@@ -135,6 +135,15 @@ function Conditions({ session, notice }: { session: Session; notice: Notice }) {
       />
       {snap && (
         <>
+          <Slider
+            label={t('Air pressure', '气压')}
+            min={limits.pressure[0]}
+            max={limits.pressure[1]}
+            step={0.1}
+            unit=" kPa"
+            value={board.pressure ?? 101.3}
+            change={(pressure) => change({ pressure }, 'pressure')}
+          />
           <VectorInput
             label={t('Wind', '风速')}
             name="wind"
@@ -225,6 +234,7 @@ function Conditions({ session, notice }: { session: Session; notice: Notice }) {
                   temperature: undefined,
                   sun: undefined,
                   waterLevel: undefined,
+                  pressure: undefined,
                   wind: undefined,
                   flow: undefined,
                   showFields: undefined,

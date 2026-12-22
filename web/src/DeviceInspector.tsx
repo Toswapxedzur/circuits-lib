@@ -54,15 +54,25 @@ const hints: Record<string, [string, string]> = {
   counter: ['Counts rising edges at 1.5 V on IN.', 'IN 端电压每次上升至 1.5 V 时计数一次。'],
   scope: ['Measure A and B across separate pairs of probes.', '用两对探头分别测量 A、B 通道。'],
   compass: ['The needle follows the field. Both pins are isolated.', '指针随磁场转动。两个引脚互不相连。'],
+  color_sensor: [
+    'R, G and B output the light received in each channel.',
+    'R、G、B 分别输出各通道接收的光强。',
+  ],
+  anemometer: [
+    'OUT reaches supply voltage at 100 units/s along the shaft.',
+    '沿轴风速达到 100 单位/秒时，OUT 达到电源电压。',
+  ],
+  rangefinder: [
+    'OUT reaches supply voltage at 10 posts or without a return.',
+    '距离达到 10 格或无回波时，OUT 达到电源电压。',
+  ],
+  barometer: ['OUT scales from zero to supply over 30–120 kPa.', '30–120 kPa 对应从零到电源电压。'],
   servo_b: [
     'SIG controls the angle from ground to supply voltage.',
     '在 SIG 端施加从零到电源电压的信号以控制角度。',
   ],
-  servo_f: [
-    'SIG controls the angle from ground to supply voltage.',
-    '在 SIG 端施加从零到电源电压的信号以控制角度。',
-  ],
 }
+for (const id of ['servo_f', 'servo_compact', 'servo_heavy']) hints[id] = hints.servo_b
 
 // Sort each axis separately so a missing centre pin stays blank and the
 // labels follow the board orientation through all four quarter turns.
@@ -254,6 +264,37 @@ export function DeviceControls({ p, scene, update, notice, tick }: Props) {
           {t('Output ·', '输出 ·')} {data?.active ? t('closed', '闭合') : t('open', '断开')}
         </p>
       )
+    case 'color_sensor':
+    case 'rangefinder':
+    case 'barometer':
+    case 'anemometer':
+      if (data?.wet) return <p>{t('Submerged', '已浸水')}</p>
+      if (!data?.active) return <p>{t('Unpowered', '未通电')}</p>
+      if (p.model === 'color_sensor')
+        return (
+          <div className="device-lamps">
+            {['red', 'green', 'blue'].map((channel) => (
+              <div key={channel}>
+                <small>{channel[0].toUpperCase()}</small>
+                <strong>{Math.round((data[channel] ?? 0) * 100)}%</strong>
+              </div>
+            ))}
+          </div>
+        )
+      if (p.model === 'anemometer')
+        return (
+          <p>
+            {(data.speed ?? 0).toFixed(1)} {t('units/s', '单位/秒')}
+          </p>
+        )
+      if (p.model === 'barometer') return <p>{(data.pressure ?? 0).toFixed(2)} kPa</p>
+      return (
+        <p>
+          {data.detected
+            ? ((data.output ?? 0) * 10).toFixed(2) + ' ' + t('posts', '格')
+            : t('No return', '无回波')}
+        </p>
+      )
     case 'range':
       return (
         <p>
@@ -278,6 +319,8 @@ export function DeviceControls({ p, scene, update, notice, tick }: Props) {
         </p>
       )
     case 'gate':
+    case 'servo_compact':
+    case 'servo_heavy':
     case 'servo_b':
     case 'servo_f':
     case 'compass':

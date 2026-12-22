@@ -11,10 +11,10 @@ export const families = {
   Light: 'laser spotlight led led_green rgb lamp lamp_3v lamp_6v signal',
   Optics: 'collimator photodiode mirror splitter lens ' + standRow('tube'),
   Panels: standWidths.map((w) => `panel_h_${w} panel_v_${w} panel_dual_${w}`).join(' '),
-  Motion: 'motor slowmotor fan servo_b servo_f solenoid electromagnet gate pump winch',
+  Motion: 'motor slowmotor fan servo_compact servo_heavy servo_b servo_f solenoid electromagnet gate pump winch',
   Instruments: 'voltmeter ammeter digit scope wave counter compass',
   Controls: 'switch press touch knife rocker limit selector relay varres_bar varres_clock varres_tee',
-  Sensors: 'tilt vibration reed photo ir fork motion range wet',
+  Sensors: 'tilt vibration reed photo ir fork motion range wet color_sensor rangefinder anemometer barometer',
   Wires: 'wire_1 wire_2 wire_3 wire_4 wire_5 wire_6 wire_7 tee_blue',
   Electronics:
     'diode bridge transistor_npn transistor_pnp ic inductor crystal resistor resistor_1k resistor_5k1 resistor_10k resistor_100k trim capacitor_small capacitor_medium capacitor_big capacitor_small_10 capacitor_medium_100 capacitor_big_470 film20 film100',
@@ -43,6 +43,7 @@ const shelves = [
   'bell knife limit rocker selector coin jack inductor',
   'trim bridge crystal fork motion range wet collimator',
   'servo_b servo_f pump winch scope wave counter compass',
+  'color_sensor rangefinder anemometer barometer servo_compact servo_heavy',
   standRow('panel_h'),
   standRow('panel_v'),
   standRow('panel_dual'),
@@ -63,5 +64,5 @@ export function collection(): Board {
       return p
     })
   })
-  return { title: 'Complete kit', mode: '3d', cols: 43, rows: 56, parts }
+  return { title: 'Complete kit', mode: '3d', cols: 43, rows: 59, parts }
 }

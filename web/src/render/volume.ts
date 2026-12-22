@@ -123,7 +123,7 @@ export function packVolume(sources: Sources) {
       a[offset + 9] = 2 * Math.sqrt(s.solidAngle)
       a[offset + 10] = s.travelled
       a[offset + 11] = s.pencil ? 1 : 0
-      if (s.normal && !(s.part && ['photodiode', 'photo', 'solar_panel'].includes(s.part.model)))
+      if (s.normal && !(s.part && ['photodiode', 'photo', 'solar_panel', 'color_sensor'].includes(s.part.model)))
         s.normal.toArray(a, offset + 12)
       else a.fill(0, offset + 12, offset + 15)
       const pane = s.aperture

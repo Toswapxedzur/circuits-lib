@@ -1,5 +1,7 @@
 import { Vector3 } from 'three'
-import { sampleFields } from './fields'
+import { massProp } from './geometry/colliders'
+import { paths } from './lightPaths'
+import { airDensityRatio, sampleFields } from './fields'
 import { motorEmf, motorResistance } from './mechanics'
 import { latched } from './partState'
 import { sensorInputs } from './sensors'
@@ -27,6 +29,12 @@ const pins: Record<string, string[]> = {
   fork: ['+', 'GND', 'IN', 'OUT'],
   range: ['+', 'GND', 'IN', 'OUT'],
   motion: ['+', 'OUT', 'GND'],
+  color_sensor: ['R', 'G', 'B', '+', 'GND'],
+  rangefinder: ['+', 'OUT', 'GND'],
+  anemometer: ['+', 'OUT', 'GND'],
+  barometer: ['+', 'OUT', 'GND'],
+  servo_compact: ['+', 'SIG', 'GND'],
+  servo_heavy: ['+', 'SIG', 'GND'],
   servo_b: ['+', 'SIG', 'GND'],
   servo_f: ['GND', '+', 'SIG'],
   scope: ['A+', 'A−', 'B+', 'B−'],
@@ -132,6 +140,31 @@ export function expanded(board: Board, p: Part, xz: number[]): Device[] | undefi
       return [contact(false)]
     case 'counter':
       return [resistor(1000, 0, 2), meter(1, 2, 'input')]
+    case 'color_sensor':
+    case 'rangefinder':
+    case 'anemometer':
+    case 'barometer': {
+      // Each output is a loaded divider across the actual supply, so a
+      // short draws real current and an unpowered sensor cannot source it.
+      const rgb = model === 'color_sensor'
+      const supply = rgb ? 3 : 0,
+        ground = rgb ? 4 : 2
+      const result = [resistor(1000, supply, ground)]
+      for (const [i, key] of (rgb ? ['red', 'green', 'blue'] : ['output']).entries()) {
+        const out = rgb ? i : 1
+        const ratio = clamp(previous?.[key] ?? 0)
+        result.push(
+          previous?.active
+            ? resistor(1 + 1000 * (1 - ratio), supply, out, key + '_in')
+            : contact(false, supply, out, key + '_in'),
+          resistor(previous?.active ? 1 + 1000 * ratio : 1e6, out, ground, key),
+        )
+      }
+      return result
+    }
+    case 'servo_heavy':
+      return [resistor(50, 0, 2), meter(1, 2, 'input')]
+    case 'servo_compact':
     case 'servo_b':
       return [resistor(100, 0, 2), meter(1, 2, 'input')]
     case 'servo_f':
@@ -244,6 +277,67 @@ export function stepInstruments(
         next[id] = { reset, high, count: clear ? 0 : ((old?.count ?? 0) + Number(rising)) % 1e6 }
         break
       }
+      case 'color_sensor': {
+        const [red, green, blue] = powered ? paths(board).colorChannels(p, readings) : [0, 0, 0]
+        next[id] = { active: Number(powered), red, green, blue }
+        break
+      }
+      case 'rangefinder': {
+        const distance = powered ? paths(board).rangefinder(p) : Infinity
+        const detected = Number.isFinite(distance)
+        next[id] = {
+          active: Number(powered),
+          detected: Number(detected),
+          output: detected ? distance / 120 : Number(powered),
+        }
+        break
+      }
+      case 'barometer':
+      case 'anemometer': {
+        fields ??= sampleFields(board, readings)
+        const pose = poseOf(board, p)
+        const wind = model === 'anemometer'
+        const at = (wind ? new Vector3(0, 16.5, -1) : new Vector3(0, 9, -4)).applyMatrix4(pose)
+        const wet = at.y < (board.waterLevel ?? -Infinity)
+        const active = Number(powered && !wet)
+        const flow = new Vector3(...fields.flow(at.toArray(), id))
+        const body = board.runtime?.bodies[id]
+        if (body) {
+          const arm = at.clone().sub(new Vector3(...massProp(p.model).center).applyMatrix4(pose))
+          flow.sub(new Vector3(...body.velocity)).sub(new Vector3(...body.angular).cross(arm))
+        }
+        const density = airDensityRatio(board)
+        if (wind) {
+          // Broad blades turn about local Z. Integrate finite spin-up and
+          // coasting even when the readout is disconnected. Radius 9.5 px.
+          const axial = wet ? 0 : flow.dot(new Vector3().setFromMatrixColumn(pose, 2))
+          const rate = old?.rate ?? 0
+          const target = axial / 9.5
+          const nextRate = target + (rate - target) * Math.exp(-dt * (wet ? 18 : 6 * density))
+          const angle = ((old?.angle ?? 0) + ((rate + nextRate) * dt * 90) / Math.PI) % 360
+          const speed = Math.abs(nextRate) * 9.5
+          next[id] = {
+            active,
+            wet: Number(wet),
+            rate: nextRate,
+            angle,
+            speed,
+            output: active * clamp(speed / 100),
+          }
+        } else {
+          // Static pressure at the vent plus stagnation pressure from
+          // incident flow. One board unit maps to one millimetre.
+          const inlet = Math.max(0, -flow.dot(new Vector3().setFromMatrixColumn(pose, 1)))
+          const rho = 1.176 * density
+          const pressure =
+            (board.pressure ?? 101.3) +
+            (rho * (0.5 * (inlet / 1000) ** 2 - (9.81 * (board.gravity ?? 1) * at.y) / 1000)) / 1000
+          next[id] = { active, wet: Number(wet), pressure, output: active * clamp((pressure - 30) / 90) }
+        }
+        break
+      }
+      case 'servo_compact':
+      case 'servo_heavy':
       case 'servo_b':
       case 'servo_f':
         next[id] = {

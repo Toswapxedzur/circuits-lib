@@ -119,7 +119,7 @@ const rotary = (p: Part) => !!p.joint && p.joint !== 'spring'
 export function PhysicsInspector({ p, editor, update, section }: Props) {
   const { board, notice, runtime } = editor
   const builtin = builtIn(p)
-  const fixedDrive = ['winch', 'servo_b', 'servo_f'].includes(p.model)
+  const fixedDrive = ['winch', 'servo_b', 'servo_f', 'servo_compact', 'servo_heavy'].includes(p.model)
   const linked = rotary(p) || board.parts.some((q) => q.driver === p.id && rotary(q))
   const rotating = linked || fixedDrive || (builtin && p.motor)
   const rotor = runtime?.rotors[p.id]
@@ -229,7 +229,7 @@ export function PhysicsInspector({ p, editor, update, section }: Props) {
               change={(filter) => update({ filter })}
             />
           )}
-          {!p.empty && !['photo', 'photodiode', 'solar_panel', 'collimator'].includes(p.model) && (
+          {!p.empty && !['photo', 'photodiode', 'solar_panel', 'color_sensor', 'collimator'].includes(p.model) && (
             <SurfaceControls p={p} update={update} notice={notice} />
           )}
           {builtin && !fixedDrive && (

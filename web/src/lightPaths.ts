@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { drive } from './emitterPower'
+import type { Readings } from './types'
 import type { Board, Device, Part } from './types'
 import { elevation } from './render/models'
 import { branches, interfaceRays, diffuseResponse } from './opticalMaterials'
@@ -122,9 +124,10 @@ function oriented(point: T.Vector3, axis: T.Vector3) {
 }
 
 function detector(model: string) {
-  return model === 'photo' || model === 'photodiode' || model === 'solar_panel'
+  return model === 'color_sensor' || model === 'photo' || model === 'photodiode' || model === 'solar_panel'
 }
 export function onDetector(q: T.Vector3, kind: string) {
+  if (kind === 'color_sensor') return q.y >= 6.99 && Math.abs(q.x) <= 4.5 && Math.abs(q.z + 4) <= 3.5
   if (kind === 'photo') return q.y >= 5.99 && Math.abs(q.x) <= 6.51 && Math.abs(q.z) <= 4.51
   if (kind === 'photodiode') return q.y >= 7.99 && Math.abs(q.x) <= 2.51 && Math.abs(q.z) <= 2.51
   return kind === 'solar_panel' && q.y >= 4.99 && Math.abs(q.x) <= 12.51 && Math.abs(q.z + 3) <= 15.51
@@ -211,6 +214,7 @@ class Paths {
     return { pose, origin: vec().setFromMatrixPosition(pose), axis: vec().setFromMatrixColumn(pose, 2) }
   }
   detector(p: Part) {
+    if (p.model === 'color_sensor') return vec().set(0, 7, -4).applyMatrix4(poseOf(this.board, p))
     const center = p.model === 'solar_panel' ? vec().set(0, 5, -3) : vec().setY(p.model === 'photo' ? 8 : 13)
     return center.applyMatrix4(poseOf(this.board, p))
   }
@@ -328,10 +332,19 @@ class Paths {
     if (sun.dot(normal) <= 0) return Math.min(1, redirected)
     const bounds = this.geometry.bounds
     const range = Math.min(bounds.getSize(vec()).length() + 1, (bounds.max.y - bounds.min.y + 1) / sun.y)
-    let lit = 0
-    for (const x of [-8.5, 0, 8.5])
-      for (const z of [-13.5, -3, 7.5]) {
-        const sample = vec().set(x, 5.2, z).applyMatrix4(pose)
+    const lit = this.directSky(p, pose, sun, range)
+    const level = Math.min(1, lit.reduce((sum, leg) => sum + leg.power, 0) / 9 + redirected)
+    this.sunlight.set(p.id, level)
+    return level
+  }
+  private directSky(p: Part, pose: T.Matrix4, sun: T.Vector3, range: number) {
+    const lit: Segment[] = []
+    const rgb = p.model === 'color_sensor'
+    for (const x of rgb ? [-3, 0, 3] : [-8.5, 0, 8.5])
+      for (const z of rgb ? [-6, -4, -2] : [-13.5, -3, 7.5]) {
+        const sample = vec()
+          .set(x, rgb ? 7.01 : 5.2, z)
+          .applyMatrix4(pose)
         // Integrate the direct solar image by tracing back through the
         // same interfaces as local emitters. Sky irradiance is specified
         // at board level, independent of the local fog distance budget.
@@ -356,12 +369,120 @@ class Paths {
           true,
         )
         for (const leg of legs)
-          if (!leg.surface && leg.point.clone().sub(leg.origin).normalize().dot(sun) > 0.99999)
-            lit += leg.power
+          if (!leg.surface && leg.point.clone().sub(leg.origin).normalize().dot(sun) > 0.99999) lit.push(leg)
       }
-    const level = Math.min(1, lit / 9 + redirected)
-    this.sunlight.set(p.id, level)
-    return level
+    return lit
+  }
+  // Split each packet once, including redirected sky and filtered sources.
+  // Only transport is cached. Circuit drive can change at every sample.
+  private colorSky = new Map<string, number[]>()
+  colorChannels(p: Part, readings: Readings) {
+    const add = (out: number[], color: number[], power: number) => {
+      const sum = color[0] + color[1] + color[2]
+      if (sum > 0) for (let i = 0; i < 3; i++) out[i] += (power * color[i]) / sum
+    }
+    let sky = this.colorSky.get(p.id)
+    if (!sky) {
+      sky = [0, 0, 0]
+      const pose = poseOf(this.board, p)
+      const sun = vec()
+        .fromArray(this.board.sun ?? defaultSun)
+        .normalize()
+      const incidence = sun.dot(vec().setFromMatrixColumn(pose, 1))
+      const ambient = this.board.ambient ?? 1
+      if (ambient && incidence > 0) {
+        const range = this.geometry.bounds.getSize(vec()).length() + 1
+        for (const ray of this.directSky(p, pose, sun, range))
+          add(sky, ray.color, (ray.power * ambient * incidence) / 9)
+      }
+      for (const ray of this.skyRoutes(p)) add(sky, ray.color, ray.weight)
+      this.colorSky.set(p.id, sky)
+    }
+    const out = sky.slice()
+    for (const [id, routes] of this.measure(p)) {
+      const gain = drive(this.model(id), readings[id])
+      if (gain) for (const ray of routes) add(out, ray.color, ray.weight * gain)
+    }
+    return out.map((v) => Math.min(1, v))
+  }
+
+  // Invisible ranging pulses use the same transport as the visible sources.
+  // A diffuse return needs an unobstructed path to the separate blue window.
+  private ranges = new Map<string, number>()
+  rangefinder(p: Part) {
+    const cached = this.ranges.get(p.id)
+    if (cached !== undefined) return cached
+    const pose = poseOf(this.board, p)
+    const emitter = vec().set(5, 9.5, 0.51).applyMatrix4(pose)
+    const eye = vec().set(-5, 9.5, 0.51).applyMatrix4(pose)
+    const forward = vec().setFromMatrixColumn(pose, 2)
+    const inverse = pose.clone().invert()
+    let distance = Infinity
+    // Test the actual 9 px receiver face, including specular returns.
+    function receive(ray: Segment, outbound: number) {
+      if (ray.part !== p || ray.diffuse || ray.power < 0.002) return
+      const q = ray.point.clone().applyMatrix4(inverse)
+      if (Math.abs(q.z - 0.5) < 0.01 && Math.hypot(q.x + 5, q.y - 9.5) <= 4.5)
+        distance = Math.min(distance, (outbound + ray.travelled + ray.distance) / 2)
+    }
+    let seed = 0
+    for (const x of [0, -0.06, 0.06])
+      for (const y of [0, -0.05, 0.05]) {
+        const legs: Segment[] = []
+        this.trace(
+          {
+            origin: emitter,
+            axis: vec().set(x, y, 1).transformDirection(pose),
+            power: 1,
+            range: 240,
+            color: primaries.white,
+            points: [emitter],
+            depth: 0,
+            solidAngle: 0,
+            travelled: 0,
+            pencil: false,
+            diffuse: false,
+            seed: ++seed,
+          },
+          p,
+          legs,
+        )
+        for (const leg of legs) {
+          receive(leg, 0)
+          if (!leg.surface || leg.diffuse || leg.part === p || !leg.normal) continue
+          const back = eye.clone().sub(leg.point)
+          const length = back.length()
+          const travel = (leg.travelled + leg.distance + length) / 2
+          if (length <= epsilon || travel >= distance || travel > 120 || back.dot(forward) >= 0) continue
+          back.normalize()
+          const reflection = diffuseResponse(this.geometry, leg, leg.color)
+          const flux = leg.power * reflection.efficiency * Math.max(0, back.dot(leg.normal))
+          if (flux < 0.002) continue
+          const outbound = leg.travelled + leg.distance
+          const returns: Segment[] = []
+          this.trace(
+            {
+              origin: leg.point,
+              axis: back,
+              power: flux,
+              range: 240 - outbound,
+              color: reflection.color,
+              points: [leg.point],
+              depth: 0,
+              solidAngle: 0,
+              travelled: 0,
+              pencil: false,
+              diffuse: false,
+              seed,
+            },
+            undefined,
+            returns,
+          )
+          for (const ray of returns) receive(ray, outbound)
+        }
+      }
+    this.ranges.set(p.id, distance)
+    return distance
   }
   beam(p: Part) {
     return this.segments(p)[0]
@@ -679,6 +800,10 @@ export function opticalKey(board: Board) {
         if (!state) return []
         const model = modelOf(board, p),
           angle = angleOf(board, p)
+        if (p.model === 'anemometer') {
+          spins.push(angle ?? 0)
+          return [[p.id, 'vane']]
+        }
         if (model === p.model && angle === undefined && state.pan === undefined && state.tilt === undefined)
           return []
         return [[p.id, model, angle, state.pan, state.tilt]]

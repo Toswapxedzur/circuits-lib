@@ -62,6 +62,10 @@ export function angleOf(board: Board, p: Part): number | undefined {
       return elevation(p)
     case 'gate':
       return 90 * (board.runtime?.instruments?.[p.id]?.pose ?? 0)
+    case 'anemometer':
+      return board.runtime?.instruments?.[p.id]?.angle ?? 0
+    case 'servo_compact':
+    case 'servo_heavy':
     case 'servo_b':
     case 'servo_f': {
       const shaft = board.runtime?.rotors[p.id]

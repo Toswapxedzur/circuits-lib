@@ -1,3 +1,4 @@
+import { fieldFixture } from '../tests/fieldFixture'
 import { rotateEnd } from '../src/cables'
 import { studFixture, cableFixture } from '../tests/cableFixture'
 // Node 22+. Run from web/ against a local :server:runWeb instance.
@@ -60,8 +61,13 @@ stopped.parts.find((p) => p.model === 'slowmotor')!.tripCurrent = 0.08
 const turned = studFixture()
 turned.title = 'Rotated jumper clip'
 turned.parts[2] = rotateEnd(turned.parts[2], 1)
+const protectedSensor = fieldFixture()
+protectedSensor.title = 'Sensor input overload'
+protectedSensor.parts.find((p) => p.model === 'color_sensor')!.tripCurrent = 0.01
 const cases: [Board, number][] = [
+  [protectedSensor, 3],
   [turned, 3],
+  [fieldFixture(), 12],
   [cableFixture(), 3],
   [studFixture(), 3],
   [{ ...bench(), finish: 'azure' }, 24],
@@ -148,6 +154,7 @@ try {
       }),
     )
     const state = await receive('state', ++revision, 0)
+    if (board === protectedSensor) assert.equal(state.board.pressure, 93)
     if (board === turned) assert.deepEqual(state.board.parts[2].lead, turned.parts[2].lead)
     if (board.finish) assert.equal(state.board.finish, board.finish)
     let maxError = 0
@@ -170,6 +177,7 @@ try {
       await receive('state', ++revision, tick)
       const frame = await receive('frame', revision, tick)
       const remote: Readings = frame.readings
+      if (board === protectedSensor && tick === 2) assert.ok(frame.runtime.tripped.color_sensor)
       if (board.title === 'Stud loop')
         assert.ok(Math.abs(remote.load.current) > 0.001 && Math.abs(local.load.current) > 0.001)
       if (runtime) {

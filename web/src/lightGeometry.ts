@@ -181,7 +181,22 @@ export class LightGeometry {
         const turns = binding.channel === 'spin' ? spinOf(board, part) : undefined
         const value = angleOf(board, part) ?? turns ?? animate(0, part, undefined, 0)
         let sweep: T.Box3 | undefined
-        if (turns !== undefined && binding.bindingType === 'rotate' && binding.axis?.[1] === 1) {
+        if (part.model === 'anemometer') {
+          // The blades turn about local Z. Rays outside their full sweep
+          // stay cached while the vane coasts or accelerates.
+          const { min, max } = solid(binding.part).bounds
+          const pivot = vec().fromArray(binding.pivot!)
+          const radius = Math.hypot(
+            Math.max(pivot.x - min.x, max.x - pivot.x),
+            Math.max(pivot.y - min.y, max.y - pivot.y),
+          )
+          sweep = new T.Box3(
+            vec().set(pivot.x - radius, pivot.y - radius, min.z),
+            vec().set(pivot.x + radius, pivot.y + radius, max.z),
+          )
+            .applyMatrix4(root)
+            .expandByScalar(0.001)
+        } else if (turns !== undefined && binding.bindingType === 'rotate' && binding.axis?.[1] === 1) {
           const { min, max } = solid(binding.part).bounds
           const pivot = vec().fromArray(binding.pivot!)
           const radius = Math.hypot(

@@ -70,6 +70,7 @@ function absorber(hit: Hit) {
   const model = hit.part?.model
   return (
     !hit.surface ||
+    model === 'color_sensor' ||
     model === 'photo' ||
     model === 'photodiode' ||
     model === 'solar_panel' ||

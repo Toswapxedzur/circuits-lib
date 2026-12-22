@@ -20,6 +20,8 @@ const shafts = new Map<string, V3>([
   ['fan', [0, 18.5, 0]],
   ['generator', [4, 19, -4.5]],
   ['winch', [0, 13, -0.5]],
+  ['servo_compact', [2, 17, -3]],
+  ['servo_heavy', [3, 19, -4]],
   ['servo_b', [2, 18, -3]],
   ['servo_f', [2, 17, -3]],
 ])

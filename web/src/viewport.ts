@@ -248,7 +248,10 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       const host = s.board.parts.find((p) => p.id === highlight?.id)
       if (host && highlight) {
         const pin = terminalAt(host, highlight.point)
-        if (pin >= 0) net = network(devices(s.board, false, false), true)(host.id, pin).split(' ')
+        if (pin >= 0) {
+          const plan = devices({ ...s.board, runtime: s.runtime }, false, false)
+          net = network(plan, true)(host.id, pin, contacts(host, true)).split(' ')
+        }
       }
       for (const p of s.board.parts) {
         const label = powerInfo(p, s.readings)
@@ -273,7 +276,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     yaw = top ? 0 : aspect < 0.85 && board.cols > board.rows ? -1.47 : -0.27
     elevation = top ? Math.PI / 2 - 0.0001 : aspect < 0.85 ? 1.08 : 0.89
     camera.clearViewOffset()
-    camera.fov = 36
+    camera.fov = 50
     camera.near = 0.25
     camera.far = 300000
     camera.aspect = aspect
@@ -328,7 +331,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         box.expandByPoint(new Vector3().fromArray(bounds, 3))
       }
       box.getCenter(target)
-      distance = Math.max(40, (box.getSize(new Vector3()).length() * 2.3) / Math.min(1, camera.aspect))
+      distance = Math.max(40, (box.getSize(new Vector3()).length() * 1.65) / Math.min(1, camera.aspect))
       camera.clearViewOffset()
       camera.updateProjectionMatrix()
       position()
@@ -1005,7 +1008,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         hover = new Vector2(width / 2, height / 2)
       }
       if (x || vertical || z) {
-        const speed = s.flying ? 60 : distance * Math.tan((camera.fov * Math.PI) / 360) * 1.16
+        const speed = s.flying ? 96 : distance * Math.tan((camera.fov * Math.PI) / 360) * 1.8
         target.add(new Vector3(x, vertical, z).applyAxisAngle(up, yaw).multiplyScalar(speed * dt))
         position()
       }

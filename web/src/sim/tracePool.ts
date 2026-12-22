@@ -24,7 +24,7 @@ export class TracePool {
     // A sensor may receive drive in the correction solve. Otherwise avoid
     // scheduling dark lamps and let final drive select the ordinary path.
     if (
-      !board.parts.some((p) => ['photo', 'photodiode', 'solar_panel'].includes(p.model)) &&
+      !board.parts.some((p) => ['photo', 'photodiode', 'solar_panel', 'color_sensor'].includes(p.model)) &&
       ids.some((id) => drive(guide.model(id), readings[id]) <= 1e-8)
     )
       return

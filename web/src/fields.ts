@@ -221,6 +221,9 @@ function interact(a: Source, b: Source, apply: Apply) {
 // and short distances. Use the solid volume, not the enclosing box, for
 // Archimedes' force so open shells displace less than solid blocks.
 const air = 0.00018
+// Relative gas density preserves the existing calibration at 27 °C and 101.3 kPa.
+export const airDensityRatio = (board: Board) =>
+  ((board.pressure ?? 101.3) / 101.3) * (300.15 / (273.15 + (board.temperature ?? 27)))
 const water = 0.0015
 const clamp = (v: number) => Math.max(0, Math.min(1, v))
 
@@ -276,7 +279,7 @@ function fluidForces(
       if (speed < 1e-8) continue
       const unit = relative.divideScalar(speed)
       const projected = axes.reduce((a, axis, i) => a + Math.abs(axis.dot(unit)) * area[i], 0)
-      const density = submerged ? water : air
+      const density = submerged ? water : air * airDensityRatio(board)
       const drag = 0.5 * density * projected * speed
       // Bound the change of velocity in one 1/60 s step, even on very
       // light, wide plates. Lift is perpendicular to the relative flow.
@@ -305,7 +308,7 @@ function fanForces(board: Board, p: Part, pose: Matrix4, samples: Samples, speed
   // Signed slip permits windmilling. Calibration at 28 rad/s in still air
   // leaves about 1.5 mN m of nominal motor torque for bearing friction.
   const slip = (speed - axial / 3) / 28
-  const density = board.waterLevel !== undefined && at.y < board.waterLevel ? water : air
+  const density = board.waterLevel !== undefined && at.y < board.waterLevel ? water : air * airDensityRatio(board)
   // Thrust accelerates a free housing as the load slows the rotor. Bound
   // their combined impulse by the current slip so a light submerged fan
   // cannot reverse its slip and gain energy in a single explicit step.

@@ -43,6 +43,7 @@ const propertyNames: Record<string, string> = {
   ambient: '环境光',
   gravity: '重力',
   temperature: '温度',
+  pressure: '气压',
   wind: '风速',
   waterLevel: '水位',
   flow: '水流',

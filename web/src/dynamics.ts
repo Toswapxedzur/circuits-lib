@@ -70,6 +70,7 @@ export interface PhysicalBoard {
   plateAbsorption?: number
   plateIndex?: number
   plateFilter?: string
+  pressure?: number // kPa at board level
   wind?: V3
   waterLevel?: number
   flow?: V3
@@ -124,6 +125,7 @@ export const limits = {
   lift: [-4, 4],
   brightness: [0, 2],
   refractiveIndex: [1, 2.5],
+  pressure: [30, 120],
   wind: [-100, 100],
   flow: [-100, 100],
   waterLevel: [-20, 100],

@@ -90,7 +90,7 @@ for (const [id, label, multiplier] of [
 // Preserve the original ids for existing files. Expanded circuits are
 // compiled from registered sockets by the shared simulation worker.
 const expansion = []
-for (const family of ['expansion', 'square', 'fibre']) {
+for (const family of ['expansion', 'square', 'fibre', 'field']) {
   const names = read(family + '-labels')
   for (const id of Object.keys(names)) {
     if (labels[id]) throw Error('Duplicate part ' + id)

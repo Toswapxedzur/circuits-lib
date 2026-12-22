@@ -5,7 +5,8 @@ import type { Board, Part, Readings, RotorState, V3, Wrench } from './types'
 
 const bounded = (x: number, limit = 1e6) => Math.max(-limit, Math.min(limit, x))
 const rotary = (p: Part) => p.joint === 'shaft' || p.joint === 'gear' || p.joint === 'hinge'
-const servo = (p: Part) => p.model === 'servo_b' || p.model === 'servo_f'
+const compact = (p: Part) => p.model === 'servo_b' || p.model === 'servo_compact'
+const servo = (p: Part) => compact(p) || p.model === 'servo_f' || p.model === 'servo_heavy'
 
 // The winch drum lies across the strip. The two horns have opposite
 // positive quarter turns in their baked drawings.
@@ -71,7 +72,7 @@ export function inertia(p: Part) {
   if (p.inertia !== undefined) return p.inertia
   // The low-speed motor includes a reduction box with reflected armature inertia.
   if (p.model === 'slowmotor' || p.model === 'winch') return 0.0015
-  if (servo(p)) return p.model === 'servo_b' ? 0.00012 : 0.00035
+  if (servo(p)) return compact(p) ? 0.00012 : 0.00035
   if (p.model === 'generator') return 0.001
   if (p.model === 'motor' || p.model === 'fan')
     return 0.00008 + massProp(p.model === 'fan' ? '$fan' : 'motor_rotor').inertia[1] * inertiaScale
@@ -102,6 +103,8 @@ function bearing(p: Part) {
     case 'slowmotor':
     case 'winch':
       return (constant(p) * 0.05) / (2 * Math.PI)
+    case 'servo_compact':
+    case 'servo_heavy':
     case 'servo_b':
     case 'servo_f':
       return 0.002
@@ -147,8 +150,8 @@ function shaftAt(
     // Include the speed term implicitly so gear loads can stall the arm.
     const input = board.runtime?.instruments?.[id]
     const power = Math.max(0, Math.min(1, input?.power ?? 0))
-    const speedLimit = part.model === 'servo_b' ? 9 : 5
-    feedbackDrag = (power * (part.model === 'servo_b' ? 0.055 : 0.14)) / speedLimit
+    const speedLimit = compact(part) ? 9 : 5
+    feedbackDrag = (power * (compact(part) ? 0.055 : 0.14)) / speedLimit
     motor = feedbackDrag * bounded(18 * ((input?.target ?? angle) - angle), speedLimit)
   }
   // The circuit holds current for 50 ms. Treat the change in back EMF

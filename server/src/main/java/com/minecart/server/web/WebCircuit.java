@@ -102,6 +102,7 @@ final class WebCircuit {
                 case "plateReflectivity", "plateRoughness", "plateOpacity", "plateAbsorption" ->
                         number(board.get(key), 0, 1);
                 case "wind", "flow" -> vector(board, key, 3, 100);
+                case "pressure" -> number(board.get(key), 30, 120);
                 case "waterLevel" -> number(board.get(key), -20, 100);
                 case "showFields" -> bool(board, key);
                 default -> throw new IllegalArgumentException("Unknown board property");
@@ -643,6 +644,15 @@ final class WebCircuit {
                 throw new SolveFailed();
             }
             readings.put(id, new Reading(current, voltage, charge, lights.get(id)));
+        });
+        // Match web/src/sim/spice.ts. Each sensor divider input draws
+        // additional current at the primary supply terminal.
+        readings.forEach((id, branch) -> {
+            if (!id.endsWith("_in")) return;
+            int split = id.indexOf('~');
+            if (split < 0) return;
+            readings.computeIfPresent(id.substring(0, split), (key, supply) ->
+                    new Reading(supply.current + branch.current, supply.voltage, supply.charge, supply.light));
         });
         return readings;
     }

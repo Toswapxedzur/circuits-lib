@@ -11,7 +11,7 @@ const batches = new WeakMap<ReturnType<typeof paths>, Batch>()
 // only by source so a ray can still cross any number of component groups.
 export function traceBatch(board: Board, ids: string[]): Batch {
   const guide = paths(board)
-  const detectors = board.parts.filter((p) => ['photo', 'solar_panel', 'photodiode'].includes(p.model))
+  const detectors = board.parts.filter((p) => ['photo', 'solar_panel', 'photodiode', 'color_sensor'].includes(p.model))
   return board.parts
     .filter((p) => ids.includes(p.id))
     .map((p) => {
