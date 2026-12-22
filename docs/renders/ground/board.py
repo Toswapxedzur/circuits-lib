@@ -77,6 +77,12 @@ assert renderer.count(bind)==1
     '\n        shader.setUniformf("u_weather",Ground.weather,Ground.cover);'))
 shader=work/'InstancedShader.java'
 fragment=shader.read_text()
+# At sunset adjacent shadow samples on the same flat plate can occlude
+# each other. Scale the comparison bias with the grazing angle.
+bias='u_shadowBias * (2.0 - ndl)'
+assert fragment.count(bias)==1
+fragment=fragment.replace(bias,
+    'u_shadowBias * max(2.0 - ndl, 0.65 / max(abs(dot(N,u_lightDir)),0.05))')
 lighting='gl_FragColor = vec4(texel.rgb * shade(N, v_worldPos, mix(sf, 1.0, abs(N.y) < 0.5 ? 0.72 : 0.38)), texel.a);'
 assert fragment.count(lighting)==1
 shader.write_text(fragment.replace('uniform vec3 u_ambient;',

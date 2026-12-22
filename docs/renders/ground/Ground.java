@@ -168,7 +168,7 @@ public final class Ground extends ApplicationAdapter {
         return new byte[][]{
             ScreenUtils.getFrameBufferPixels(0,4*h/5,w,h/5,false),
             ScreenUtils.getFrameBufferPixels(w/6,2*h/5,w/10,h/8,false),
-            ScreenUtils.getFrameBufferPixels(3*w/5,42*h/100,w/14,h/28,false)
+            ScreenUtils.getFrameBufferPixels(3*w/5,38*h/100,w/10,h/12,false)
         };
     }
 
@@ -177,6 +177,7 @@ public final class Ground extends ApplicationAdapter {
         clouds=0;
         byte[][] clear=samples();
         sunX=-sunX;
+        sunY=.098f;
         byte[][] moved=samples();
         clouds=1;
         byte[][] cloudy=samples();
