@@ -119,6 +119,7 @@ export class Instances {
   private lastBoard?: Board
   private pieces = new Map<string, Instance[]>()
   private animated: Instance[] = []
+  private colors?: Map<string, number[]>
   private detectors: Instance[] = []
   private emitters: Instance[] = []
   private ejected: Instance[] = []
@@ -386,6 +387,7 @@ export class Instances {
     dt: number,
     running = true,
     entities?: Cells,
+    colors?: Map<string, number[]>,
   ) {
     const resized = board.cols !== this.cols || board.rows !== this.rows
     if (resized) this.base(board)
@@ -459,7 +461,8 @@ export class Instances {
         }
       }
     }
-    if (rebuild || readingsChanged || board !== this.lastBoard) {
+    if (rebuild || readingsChanged || board !== this.lastBoard || colors !== this.colors) {
+      this.colors = colors
       for (const { part, slots } of this.emitters) {
         const rgb = emission(part, board)
         const power =
@@ -473,7 +476,9 @@ export class Instances {
         }
       }
       for (const { part, slots } of this.detectors) {
-        const color = detectorColor(board, part, readings)
+        const color = colors
+          ? new T.Color().fromArray(colors.get(part.id) ?? [0, 0, 0])
+          : detectorColor(board, part, readings)
         for (const { mesh, index } of slots) {
           mesh.setColorAt(index, color)
           mesh.instanceColor!.needsUpdate = true

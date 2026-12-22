@@ -114,13 +114,39 @@ function material() {
   })
 }
 
+export function packBeams(active: RadiantSource[]) {
+  let count = 0
+  for (const s of active) for (const hit of s.segments) if (hit.pencil) count++
+  const beams = new Float32Array(count * 19)
+  let offset = 0
+  const pose = new T.Matrix4(),
+    span = new T.Vector3(),
+    color = new T.Color()
+  for (const source of active) {
+    for (const hit of source.segments) {
+      if (!hit.pencil) continue
+      span.subVectors(hit.point, hit.origin)
+      pose.identity().setPosition(hit.origin)
+      pose.elements[0] = hit.surface ? 2 : 1
+      pose.elements[5] = Math.min(0.5, sourceSize(source.part))
+      span.toArray(pose.elements, 8)
+      pose.toArray(beams, offset)
+      color
+        .fromArray(hit.color)
+        .multiplyScalar(hit.startPower * source.gain)
+        .toArray(beams, offset + 16)
+      offset += 19
+    }
+  }
+  return beams
+}
+
 export class Optics {
   private previous?: RadiantSource[]
   private beam?: T.InstancedMesh
   private ray = material()
   private pose = new T.Matrix4()
   private color = new T.Color()
-  private span = new T.Vector3()
 
   constructor(
     private scene: T.Scene,
@@ -150,30 +176,20 @@ export class Optics {
     const active = activeSources(board, readings)
     if (active === this.previous) return
     this.previous = active
+    this.apply(board, packBeams(active))
+  }
+  apply(board: Board, beams: Float32Array) {
     const air = airOf(board)
     this.ray.uniforms.scattering.value = air.scattering
     this.ray.uniforms.extinction.value = air.extinction
-    const beams = active.map((s) => s.segments.filter((h) => h.pencil))
-    const count = beams.reduce((n, b) => n + b.length, 0)
-    this.beam = this.batch(this.beam, count, this.ray)
-    for (const [i, source] of active.entries()) {
-      // A wide aperture already spreads the pencil positions in transport.
-      const size = Math.min(0.5, sourceSize(source.part))
-      for (const hit of beams[i]) {
-        this.span.subVectors(hit.point, hit.origin)
-        this.pose.identity().setPosition(hit.origin)
-        this.pose.elements[0] = hit.surface ? 2 : 1
-        this.pose.elements[5] = size
-        this.span.toArray(this.pose.elements, 8)
-        this.color.fromArray(hit.color).multiplyScalar(hit.startPower * source.gain)
-        this.beam!.setColorAt(this.beam!.count, this.color)
-        this.beam!.setMatrixAt(this.beam!.count++, this.pose)
-      }
+    this.beam = this.batch(this.beam, beams.length / 19, this.ray)
+    if (!this.beam || !beams.length) return
+    for (let i = 0; i < beams.length; i += 19) {
+      this.beam.setMatrixAt(this.beam.count, this.pose.fromArray(beams, i))
+      this.beam.setColorAt(this.beam.count++, this.color.fromArray(beams, i + 16))
     }
-    if (this.beam?.count) {
-      this.beam.instanceMatrix.needsUpdate = true
-      this.beam.instanceColor!.needsUpdate = true
-    }
+    this.beam.instanceMatrix.needsUpdate = true
+    this.beam.instanceColor!.needsUpdate = true
   }
 
   dispose() {

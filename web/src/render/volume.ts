@@ -102,11 +102,49 @@ void main(){
   }
 }`
 
+type Sources = Pick<RadiantSource, 'gain' | 'segments'>[]
+export const stride = 23
+
+// The worker writes the exact vertex attributes used by both optical passes.
+// Only these numbers cross threads, never the ray trees or scene graph.
+export function packVolume(sources: Sources) {
+  let count = 0
+  for (const s of sources) for (const ray of s.segments) if (!ray.pencil || ray.normal) count++
+  const a = new Float32Array(count * stride)
+  const local = new T.Vector3()
+  let offset = 0
+  for (const source of sources) {
+    for (const s of source.segments) {
+      if (s.pencil && !s.normal) continue
+      s.origin.toArray(a, offset)
+      s.point.toArray(a, offset + 3)
+      const power = s.startPower * source.gain * exposure
+      for (let c = 0; c < 3; c++) a[offset + 6 + c] = power * s.color[c]
+      a[offset + 9] = 2 * Math.sqrt(s.solidAngle)
+      a[offset + 10] = s.travelled
+      a[offset + 11] = s.pencil ? 1 : 0
+      if (s.normal && !(s.part && ['photodiode', 'photo', 'solar_panel'].includes(s.part.model)))
+        s.normal.toArray(a, offset + 12)
+      else a.fill(0, offset + 12, offset + 15)
+      const pane = s.aperture
+      if (pane) {
+        local.subVectors(s.point, pane.center)
+        pane.right.toArray(a, offset + 15)
+        a[offset + 18] = local.dot(pane.right) / pane.right.lengthSq()
+        pane.up.toArray(a, offset + 19)
+        a[offset + 22] = local.dot(pane.up) / pane.up.lengthSq()
+      } else a.fill(0, offset + 15, offset + 23)
+      offset += stride
+    }
+  }
+  return a
+}
+
 export class Volume {
   private material: T.ShaderMaterial
   private geometry = new T.InstancedBufferGeometry()
   private mesh: T.Mesh
-  private previous?: Pick<RadiantSource, 'gain' | 'segments'>[]
+  private previous?: Sources | Float32Array
   private data = new Float32Array(0)
   private buffer?: T.InstancedInterleavedBuffer
   constructor(depth: T.DepthTexture) {
@@ -141,12 +179,11 @@ export class Volume {
     this.mesh.frustumCulled = false
   }
 
-  private pack(sources: Pick<RadiantSource, 'gain' | 'segments'>[]) {
+  private pack(sources: Sources | Float32Array) {
     if (sources === this.previous) return
     this.previous = sources
-    const stride = 23
-    let count = 0
-    for (const s of sources) for (const ray of s.segments) if (!ray.pencil || ray.normal) count++
+    const data = sources instanceof Float32Array ? sources : packVolume(sources)
+    const count = data.length / stride
     this.geometry.instanceCount = count
     if (!count) return
     if (count * stride > this.data.length) {
@@ -158,40 +195,16 @@ export class Volume {
       this.geometry.setAttribute('paneRight', new T.InterleavedBufferAttribute(this.buffer, 4, 15))
       this.geometry.setAttribute('paneUp', new T.InterleavedBufferAttribute(this.buffer, 4, 19))
     }
-    const local = new T.Vector3()
-    let offset = 0
-    const a = this.data
-    for (const source of sources) {
-      for (const s of source.segments) {
-        if (s.pencil && !s.normal) continue
-        s.origin.toArray(a, offset)
-        s.point.toArray(a, offset + 3)
-        const power = s.startPower * source.gain * exposure
-        for (let c = 0; c < 3; c++) a[offset + 6 + c] = power * s.color[c]
-        a[offset + 9] = 2 * Math.sqrt(s.solidAngle)
-        a[offset + 10] = s.travelled
-        a[offset + 11] = s.pencil ? 1 : 0
-        if (s.normal && !(s.part && ['photodiode', 'photo', 'solar_panel'].includes(s.part.model)))
-          s.normal.toArray(a, offset + 12)
-        else a.fill(0, offset + 12, offset + 15)
-        const pane = s.aperture
-        if (pane) {
-          local.subVectors(s.point, pane.center)
-          pane.right.toArray(a, offset + 15)
-          a[offset + 18] = local.dot(pane.right) / pane.right.lengthSq()
-          pane.up.toArray(a, offset + 19)
-          a[offset + 22] = local.dot(pane.up) / pane.up.lengthSq()
-        } else a.fill(0, offset + 15, offset + 23)
-        offset += stride
-      }
-    }
+    this.data.set(data)
+    this.buffer!.clearUpdateRanges()
+    this.buffer!.addUpdateRange(0, data.length)
     this.buffer!.needsUpdate = true
   }
 
   draw(
     gl: T.WebGLRenderer,
     camera: T.PerspectiveCamera,
-    sources: Pick<RadiantSource, 'gain' | 'segments'>[],
+    sources: Sources | Float32Array,
     air: ReturnType<typeof airOf>,
     scatter: boolean,
   ) {

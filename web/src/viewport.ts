@@ -1080,6 +1080,8 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         s.running,
         {
           optical,
+          lighting: s.isolated ? undefined : s.lighting,
+          editing: !s.isolated && !!s.previewReadings,
           group: preview?.group,
           pivot: preview?.pivot,
           selection: net.length ? [...new Set([...(s.selection ?? []), ...net])] : s.selection,

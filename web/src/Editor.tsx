@@ -347,6 +347,7 @@ export function Editor({
     pickItem,
     blocked: !!menu,
     previewReadings: s.frame.preview,
+    lighting: s.frame.lighting,
     select,
     tool,
     setTool: (id) => choose(Math.max(0, deck.indexOf(id))),

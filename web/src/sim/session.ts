@@ -236,6 +236,7 @@ export class Session {
     this.schedule()
   }
   private spawn() {
+    let lighting: Frame['lighting']
     const worker = (this.worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }))
     worker.onerror = () =>
       worker === this.worker && this.fail('Could not load ngspice. Check the offline cache or reconnect.')
@@ -260,7 +261,8 @@ export class Session {
         if (this.stepping) this.moving = hasBodies(this.s.board, data.runtime)
         this.stepping = false
         const runtime = this.s.board.mode === '3d' ? data.runtime : undefined
-        this.frame({ ms: data.ms, tick: this.s.tick + 1, readings: data.readings, runtime })
+        lighting = data.light ?? lighting
+        this.frame({ lighting, ms: data.ms, tick: this.s.tick + 1, readings: data.readings, runtime })
       }
       this.schedule()
     }
@@ -282,7 +284,7 @@ export class Session {
   // Gravity continues while the electrical clock and its feedback are paused.
   private physics(runtime: PhysicalState) {
     if (this.acknowledged) this.acknowledged = { ...this.acknowledged, runtime }
-    this.set({ runtime, frame: { ...this.s.frame, runtime } })
+    this.set({ runtime, frame: { ...this.s.frame, lighting: undefined, runtime } })
     this.saveSoon()
   }
   private fail(error: string) {
@@ -314,6 +316,7 @@ export class Session {
         this.worker.postMessage({
           version: this.version,
           physics,
+          render: true,
           ...(configure && {
             board: this.s.board,
             runtime: this.s.runtime,

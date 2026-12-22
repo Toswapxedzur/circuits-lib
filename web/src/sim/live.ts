@@ -15,6 +15,7 @@ export class Live {
   constructor(
     private engine: Engine,
     private world = new PhysicalWorld(),
+    private prepare?: (board: Board, readings: Readings) => Promise<void>,
   ) {}
 
   configure(board: Board, runtime?: PhysicalState, readings: Readings = {}) {
@@ -53,6 +54,7 @@ export class Live {
       const runtime = await this.world.advance(this.board!, this.runtime, readings)
       // Measure the final optical paths, reed contacts, overloads and back
       // EMF from the original capacitor state. Only one 50 ms interval elapses.
+      if (this.prepare && runtime !== this.runtime) await this.prepare({ ...this.board!, runtime }, readings)
       const corrected = this.update(runtime)
       if (corrected) readings = await this.engine.solve(charges, lights)
       if (

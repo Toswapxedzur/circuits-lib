@@ -250,6 +250,10 @@ export async function createSolver() {
   const engine = new Simulation()
   await engine.start()
   let plan = compile([])
+  // Each deck fully specifies the interval including charge, temperature,
+  // back EMF and sensor drive. When a correction repeats a deck, read its
+  // validated final vectors through the current device mapping.
+  const recent = new Map<string, Map<string, number>>()
   return {
     info: engine.getInitInfo().match(/ngspice-[\d.]+/)?.[0] ?? 'ngspice',
     configure(devices: Device[], temperature?: number) {
@@ -266,6 +270,8 @@ export async function createSolver() {
   async function run(charges: Charges): Promise<Readings> {
     const netlist = plan.netlist(charges)
     if (!netlist) return {}
+    const cached = recent.get(netlist)
+    if (cached) return plan.read(cached)
     engine.setNetList(netlist)
     // On an aborted run ngspice may leave the previous raw file in memory,
     // or produce no file and never resolve runSim. Check both paths.
@@ -287,6 +293,10 @@ export async function createSolver() {
     })
     check()
     if (result.dataType !== 'real' || !result.numPoints) throw Error('Could not solve this circuit')
-    return plan.read(new Map(result.data.map((vec) => [vec.name.toLowerCase(), vec.values.at(-1)!])))
+    const values = new Map(result.data.map((vec) => [vec.name.toLowerCase(), vec.values.at(-1)!]))
+    const readings = plan.read(values)
+    if (recent.size >= 3) recent.delete(recent.keys().next().value!)
+    recent.set(netlist, values)
+    return readings
   }
 }

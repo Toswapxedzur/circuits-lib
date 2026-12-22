@@ -37,6 +37,8 @@ export type Aperture = {
   up: T.Vector3
 }
 type Body = {
+  sweep?: T.Box3
+  visited?: number
   cell: boolean
   part: Part
   bounds: T.Box3
@@ -91,13 +93,9 @@ export class Grid<V> {
       sz = Math.sign(dz)
     let tx = dx ? ((x + (dx > 0 ? 1 : 0)) * size - ray.origin.x) / dx : Infinity
     let tz = dz ? ((z + (dz > 0 ? 1 : 0)) * size - ray.origin.z) / dz : Infinity
-    const visited = new Set<V>()
+
     const inspect = (bucket: V[]) => {
-      for (const v of bucket)
-        if (!visited.has(v)) {
-          visited.add(v)
-          visit(v)
-        }
+      for (const v of bucket) visit(v)
     }
     // A fallen loose body can be very far outside the board. Never walk
     // millions of empty cells just because it enlarged the world bounds.
@@ -120,14 +118,15 @@ export class Grid<V> {
   }
 }
 
+function side(v: number, low: number, high: number) {
+  return Math.abs(v - low) < 1e-6 ? -1 : Math.abs(v - high) < 1e-6 ? 1 : 0
+}
+
 function boxNormal(box: T.Box3, point: T.Vector3, direction: T.Vector3) {
-  const near = (axis: 'x' | 'y' | 'z') =>
-    Math.abs(point[axis] - box.min[axis]) < 1e-6 ? -1 : Math.abs(point[axis] - box.max[axis]) < 1e-6 ? 1 : 0
-  // At an edge, prefer the face the ray actually crosses over one
-  // parallel to its travel (e.g. sunlight tracing down a stud wall).
-  const x = near('x'),
-    y = near('y'),
-    z = near('z')
+  // At an edge prefer a face the ray crosses over a parallel face.
+  const x = side(point.x, box.min.x, box.max.x)
+  const y = side(point.y, box.min.y, box.max.y)
+  const z = side(point.z, box.min.z, box.max.z)
   const dx = Math.abs(x * direction.x),
     dy = Math.abs(y * direction.y),
     dz = Math.abs(z * direction.z)
@@ -138,6 +137,18 @@ function boxNormal(box: T.Box3, point: T.Vector3, direction: T.Vector3) {
 // A board snapshot owns the exact transformed boxes, planes and double-sided
 // quads used by every component ray, optical interaction and solar sample.
 export class LightGeometry {
+  // A spin envelope is included even when the current pose misses. This
+  // also observes incoming sky rays, blocked paths and secondary bounces.
+  crossesRotor = false
+  private serial = 0
+  // Scratch space never escapes the synchronous nearest-intersection query.
+  private ray = new T.Ray()
+  private local = new T.Ray()
+  private hit = vec()
+  private worldHit = vec()
+  private stud = new T.Box3()
+  private probe = vec()
+  private testPoint = vec()
   private bodies = new Grid<Body>()
   private volumes = new Map<Part, Body[]>()
   readonly plate: ReturnType<typeof plateSurface>
@@ -169,16 +180,37 @@ export class LightGeometry {
         }
         const turns = binding.channel === 'spin' ? spinOf(board, part) : undefined
         const value = angleOf(board, part) ?? turns ?? animate(0, part, undefined, 0)
-        this.add(part, binding.part, bind(new T.Matrix4(), root, binding, value))
+        let sweep: T.Box3 | undefined
+        if (turns !== undefined && binding.bindingType === 'rotate' && binding.axis?.[1] === 1) {
+          const { min, max } = solid(binding.part).bounds
+          const pivot = vec().fromArray(binding.pivot!)
+          const radius = Math.hypot(
+            Math.max(Math.abs(min.x - pivot.x), Math.abs(max.x - pivot.x)),
+            Math.max(Math.abs(min.z - pivot.z), Math.abs(max.z - pivot.z)),
+          )
+          const center = vec().fromArray(binding.at)
+          sweep = new T.Box3(
+            vec()
+              .set(pivot.x - radius, min.y, pivot.z - radius)
+              .add(center),
+            vec()
+              .set(pivot.x + radius, max.y, pivot.z + radius)
+              .add(center),
+          )
+            .applyMatrix4(root)
+            .expandByScalar(0.001)
+        }
+        this.add(part, binding.part, bind(new T.Matrix4(), root, binding, value), sweep)
       }
     }
   }
-  private add(part: Part, id: string, pose: T.Matrix4) {
+  private add(part: Part, id: string, pose: T.Matrix4, sweep?: T.Box3) {
     const shape = solid(id)
     if (shape.bounds.isEmpty()) return
     const bounds = shape.bounds.clone().applyMatrix4(pose)
     this.bounds.union(bounds)
     const body: Body = {
+      sweep,
       cell: id === 'battery_cell' && !!part.ejected,
       part,
       bounds,
@@ -214,7 +246,8 @@ export class LightGeometry {
       this.apertures.insert(body.aperture, center)
       this.panes.push(body.aperture)
     }
-    this.bodies.insert(body, bounds.min, bounds.max)
+    const region = sweep ?? bounds
+    this.bodies.insert(body, region.min, region.max)
     if (!body.cell && solidSurface(part).opacity < 1) {
       if (!this.volumes.has(part)) this.volumes.set(part, [])
       this.volumes.get(part)!.push(body)
@@ -253,8 +286,8 @@ export class LightGeometry {
         (hit.part ? !this.volumes.has(hit.part) : this.plate.opacity === 1)
       )
         return hit
-      const before = this.inside(hit.part, hit.point.clone().addScaledVector(direction, -0.001))
-      const after = this.inside(hit.part, hit.point.clone().addScaledVector(direction, 0.001))
+      const before = this.inside(hit.part, this.testPoint.copy(hit.point).addScaledVector(direction, -0.001))
+      const after = this.inside(hit.part, this.testPoint.copy(hit.point).addScaledVector(direction, 0.001))
       if (before !== after) {
         hit.exiting = before
         return hit
@@ -267,12 +300,10 @@ export class LightGeometry {
   }
 
   private nearest(origin: T.Vector3, direction: T.Vector3, range: number, source?: Part, target?: Part): Hit {
-    const ray = new T.Ray(origin, direction)
+    const ray = this.ray.set(origin, direction)
     const point = ray.at(range, vec())
     const result: Hit = { distance: range, point, surface: false }
-    const hit = vec(),
-      worldHit = vec(),
-      local = new T.Ray()
+    const { hit, worldHit, local } = this
     const record = (box?: T.Box3, body?: Body, aperture?: Aperture, quad?: T.Vector3[]) => {
       const distance = body
         ? worldHit.copy(hit).applyMatrix4(body.pose).distanceTo(origin)
@@ -296,9 +327,9 @@ export class LightGeometry {
     if (Math.min(point.y, origin.y) <= 1 && Math.max(point.y, origin.y) >= 0) {
       // Only inspect posts in the ray segment at slab height.
       const t = direction.y ? T.MathUtils.clamp((1 - origin.y) / direction.y, 0, result.distance) : 0
-      const a = ray.at(t, vec())
+      const a = ray.at(t, this.probe)
       const b = direction.y > 0 ? origin : point
-      const stud = new T.Box3()
+      const stud = this.stud
       const x0 = Math.max(0, Math.ceil((Math.min(a.x, b.x) - 1.5) / 12))
       const z0 = Math.max(0, Math.ceil((Math.min(a.z, b.z) - 1.5) / 12))
       const x1 = Math.min(this.slab.max.x - 6, Math.max(a.x, b.x) + 1.5)
@@ -310,8 +341,31 @@ export class LightGeometry {
           if (ray.intersectBox(stud, hit)) record(stud)
         }
     }
+    // A body may span several grid cells. A stamp avoids allocating a
+    // Set for every ray and is local to this synchronous nearest query.
+    const serial = ++this.serial
     this.bodies.along(ray, result, (b) => {
-      if (b.part === source || b.part === target || !ray.intersectsBox(b.bounds)) return
+      if (b.visited === serial) return
+      b.visited = serial
+      if (
+        b.sweep &&
+        !this.crossesRotor &&
+        (b.sweep.containsPoint(origin) ||
+          (ray.intersectBox(b.sweep, hit) && hit.distanceToSquared(origin) <= result.distance ** 2))
+      )
+        this.crossesRotor = true
+      if (b.part === source || b.part === target) return
+      const { min, max } = b.bounds
+      if (
+        (origin.y > max.y && point.y > max.y) ||
+        (origin.y < min.y && point.y < min.y) ||
+        (origin.x > max.x && point.x > max.x) ||
+        (origin.x < min.x && point.x < min.x) ||
+        (origin.z > max.z && point.z > max.z) ||
+        (origin.z < min.z && point.z < min.z) ||
+        !ray.intersectsBox(b.bounds)
+      )
+        return
       local.copy(ray).applyMatrix4(b.inverse)
       for (const box of b.shape.boxes) if (local.intersectBox(box, hit)) record(box, b)
       if (b.aperture && Math.abs(local.direction.z) > 1e-8)

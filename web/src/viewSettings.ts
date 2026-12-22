@@ -97,3 +97,41 @@ export function sunDirection(azimuth: number, altitude: number): NonNullable<Boa
   const horizon = Math.cos(altitude * rad)
   return [Math.cos(azimuth * rad) * horizon, Math.sin(altitude * rad), Math.sin(azimuth * rad) * horizon]
 }
+
+// On dense displays, shed supersampling before dropping animation frames.
+// Work in sustained windows so startup, single edits and tab changes cannot
+// trigger a resize. Never reduce the optical sample count or change CSS pixels.
+export class RenderScale {
+  private viewport = ''
+  private ratio = 1
+  private elapsed = 0
+  private frames = 0
+  private slow = 0
+  private cooldown = 0
+  next(width: number, height: number, requested: number, dt: number) {
+    const key = [width, height, requested].join('/')
+    if (key !== this.viewport) {
+      this.viewport = key
+      this.ratio = requested
+      this.elapsed = this.frames = this.slow = 0
+      this.cooldown = 0.45
+    }
+    if (requested <= 1 || dt <= 0) return this.ratio
+    dt = Math.min(dt, 0.1)
+    if (this.cooldown > 0) {
+      this.cooldown -= dt
+      return this.ratio
+    }
+    this.elapsed += dt
+    this.frames++
+    if (dt > 0.022) this.slow++
+    if (this.elapsed >= 0.7) {
+      if (this.slow > this.frames * 0.2 && this.ratio > 1) {
+        this.ratio = Math.max(1, this.ratio * 0.8)
+        this.cooldown = 0.22
+      }
+      this.frames = this.elapsed = this.slow = 0
+    }
+    return this.ratio
+  }
+}

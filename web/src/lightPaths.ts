@@ -5,7 +5,7 @@ import { branches, interfaceRays, diffuseResponse } from './opticalMaterials'
 import { airOf, beamWidth, sourceSize, heads } from './illumination'
 export { beamWidth, sourceSize } from './illumination'
 import { direction, fract, launch, type Target } from './raySampler'
-import { signalColor } from './partState'
+import { signalColor, modelOf, angleOf } from './partState'
 import { acceptsFibreBeam, fibreRoute, type FibreRoute } from './fibre'
 import { Grid, LightGeometry, type Hit } from './lightGeometry'
 import { poseOf } from './worldModel'
@@ -112,7 +112,7 @@ type Ray = Path & {
   diffuse: boolean
   seed: number
 }
-type Transport = { lights: Source[]; segments: Segment[] }
+type Transport = { lights: Source[]; segments: Segment[]; crossesRotor?: boolean }
 const vec = () => new T.Vector3()
 const forward = new T.Vector3(0, 0, 1)
 function oriented(point: T.Vector3, axis: T.Vector3) {
@@ -146,12 +146,22 @@ class Paths {
   private cache = new Map<string, Transport>()
   private readings = new Map<string, Map<string, Route[]>>()
   private sunlight = new Map<string, number>()
-  constructor(private board: Board) {
+  constructor(
+    private board: Board,
+    previous?: Paths,
+  ) {
     // Keep the launch budget deterministic and independent of camera,
     // graphics quality and instantaneous drive, including on large boards.
     const count = board.parts.filter((p) => heights.has(p.model) && !p.loose && brightness(p) > 0).length
     this.samples = Math.max(1, Math.min(1024, Math.floor(32768 / Math.max(1, count))))
     this.geometry = new LightGeometry(board)
+    if (previous) {
+      // Only built-in shaft angles changed. Reuse an entire source only
+      // when none of its rays could have touched any rotating solid.
+      for (const [id, path] of previous.cache) if (!path.crossesRotor) this.cache.set(id, path)
+      if (!previous.skyCrossesRotor && this.geometry.bounds.equals(previous.geometry.bounds))
+        this.redirected = previous.redirected
+    }
     for (const p of board.parts) {
       if (detector(p.model)) {
         const center = this.detector(p)
@@ -230,6 +240,7 @@ class Paths {
     if (peer || base === 1) return base
     return Math.min(1, base + this.skyRoutes(p).reduce((sum, r) => sum + r.weight, 0))
   }
+  private skyCrossesRotor = false
   private redirected?: Segment[]
   // Sample the parallel solar field over the projected area of each optical
   // window. Require that exact window to be the first intersection. This
@@ -237,6 +248,7 @@ class Paths {
   daylight() {
     if (this.redirected) return this.redirected
     const result: Segment[] = (this.redirected = [])
+    this.geometry.crossesRotor = false
     const { panes, bounds } = this.geometry
     if (!panes.length) return result
     const sun = vec()
@@ -291,6 +303,7 @@ class Paths {
         }
       }
     }
+    this.skyCrossesRotor = this.geometry.crossesRotor
     return result
   }
   solar(p: Part) {
@@ -433,6 +446,7 @@ class Paths {
         head: kind === 'spot' ? heads.spotlight : kind === 'laser' ? heads.laser : undefined,
       },
     )
+    this.geometry.crossesRotor = false
     for (const [i, start] of starts.entries()) {
       const { origin: at, axis: dir, fraction, solidAngle } = start
       this.trace(
@@ -458,11 +472,13 @@ class Paths {
         starts.length === 1,
       )
     }
+    result.crossesRotor = this.geometry.crossesRotor
     return result
   }
 
+  private start = vec()
   private onward(point: T.Vector3, axis: T.Vector3, range: number) {
-    const start = point.clone().addScaledVector(axis, epsilon)
+    const start = this.start.copy(point).addScaledVector(axis, epsilon)
     const hit = this.geometry.trace(start, axis, range - epsilon)
     hit.distance += epsilon
     return hit
@@ -488,10 +504,20 @@ class Paths {
         depth || !source
           ? this.onward(origin, axis, ray.range)
           : this.geometry.trace(origin, axis, ray.range, source)
-      const points = [...ray.points, hit.point]
+      const points = new Array<T.Vector3>(ray.points.length + 1)
+      for (let j = 0; j < ray.points.length; j++) points[j] = ray.points[j]
+      points[ray.points.length] = hit.point
       const power = ray.power * Math.exp(-extinction * hit.distance)
       segments.push({
-        ...hit,
+        point: hit.point,
+        distance: hit.distance,
+        part: hit.part,
+        cell: hit.cell,
+        surface: hit.surface,
+        normal: hit.normal,
+        aperture: hit.aperture,
+        thin: hit.thin,
+        exiting: hit.exiting,
         origin,
         color,
         points,
@@ -529,7 +555,10 @@ class Paths {
         const outgoing = power * branch.efficiency
         if (outgoing < cutoff) continue
         rays.push({
-          ...ray,
+          solidAngle: ray.solidAngle,
+          seed,
+          pencil: ray.pencil,
+          diffuse: ray.diffuse,
           axis: branch.axis,
           color: branch.color ?? color,
           origin: hit.point,
@@ -569,23 +598,35 @@ class Paths {
     }
   }
 
+  // One source can be traced independently against the entire scene.
+  // Candidate order and the 32-link limit are still resolved here, once.
+  private prepared = new Map<string, Map<string, Route[]>>()
+  prime(source: string, routes: Map<string, Route[]>) {
+    this.prepared.set(source, routes)
+  }
+  measureSource(part: Part, source: Part) {
+    const routes: Route[] = []
+    const pose = poseOf(this.board, part)
+    const inverse = pose.clone().invert()
+    const solar = part.model === 'solar_panel'
+    for (const hit of this.segments(source)) {
+      if (hit.part !== part || !onDetector(hit.point.clone().applyMatrix4(inverse), part.model)) continue
+      if (solar && hit.normal && hit.normal.clone().transformDirection(inverse).y < 0.99) continue
+      const weight = hit.power * response(part, hit.color) * (solar ? 0.03 : 1)
+      if (weight > 0) routes.push({ points: hit.points, color: hit.color, weight })
+    }
+    return routes
+  }
+
   private measure(part: Part) {
     const cached = this.readings.get(part.id)
     if (cached) return cached
     const result = new Map<string, Route[]>()
     this.readings.set(part.id, result)
     const center = this.detector(part)
-    const pose = poseOf(this.board, part)
-    const inverse = pose.clone().invert()
-    const solar = part.model === 'solar_panel'
     for (const source of this.candidates(center)) {
-      const routes: Route[] = []
-      for (const hit of this.segments(source)) {
-        if (hit.part !== part || !onDetector(hit.point.clone().applyMatrix4(inverse), part.model)) continue
-        if (solar && hit.normal && hit.normal.clone().transformDirection(inverse).y < 0.99) continue
-        const weight = hit.power * response(part, hit.color) * (solar ? 0.03 : 1)
-        if (weight > 0) routes.push({ points: hit.points, color: hit.color, weight })
-      }
+      const prepared = this.prepared.get(source.id)
+      const routes = prepared ? (prepared.get(part.id) ?? []) : this.measureSource(part, source)
       if (routes.length) result.set(lightSourceId(this.board, source), routes)
     }
     return result
@@ -611,14 +652,53 @@ class Paths {
 // transport per parts array and verify all inputs before sharing it. The
 // identity check matters because hits carry references to the actual parts.
 const cache = new WeakMap<Board, Paths>()
-const recent = new WeakMap<Part[], { key: string; guide: Paths }>()
+const recent = new WeakMap<Part[], { key: string; angles: string; guide: Paths }>()
+export function opticalKey(board: Board) {
+  // Mechanical speed and torque do not move any optical surface. Keep the
+  // angles of driven mirrors, stands and loose bodies in the full scene key.
+  const { runtime } = board
+  const rotors = runtime?.rotors
+  const spins: number[] = []
+  const angles =
+    rotors &&
+    board.parts.flatMap((p) => {
+      const rotor = rotors[p.id]
+      if (!rotor) return []
+      if (p.model === 'motor' || p.model === 'slowmotor' || p.model === 'fan') {
+        spins.push(rotor.angle)
+        return [[p.id, 'shaft']]
+      }
+      return [[p.id, rotor.angle]]
+    })
+  // Instrument samples, phase and body velocities can change on every tick.
+  // Only projected geometry, moving controls, trips and cord shape affect rays.
+  const instruments = runtime?.instruments
+  const poses = instruments
+    ? board.parts.flatMap((p) => {
+        const state = instruments[p.id]
+        if (!state) return []
+        const model = modelOf(board, p),
+          angle = angleOf(board, p)
+        if (model === p.model && angle === undefined && state.pan === undefined && state.tilt === undefined)
+          return []
+        return [[p.id, model, angle, state.pan, state.tilt]]
+      })
+    : []
+  const bodies = runtime && Object.entries(runtime.bodies).map(([id, b]) => [id, b.position, b.rotation])
+  const key = JSON.stringify({
+    ...board,
+    runtime: runtime && { bodies, cords: runtime.cords, tripped: runtime.tripped, rotors: angles, poses },
+  })
+  return { key, shaft: JSON.stringify(spins) }
+}
 export function paths(board: Board) {
   const cached = cache.get(board)
   if (cached) return cached
-  const key = JSON.stringify(board)
+  const { key, shaft } = opticalKey(board)
   const last = recent.get(board.parts)
-  const guide = last?.key === key ? last.guide : new Paths(board)
+  const previous = last?.key === key ? last.guide : undefined
+  const guide = previous && last?.angles === shaft ? previous : new Paths(board, previous)
   cache.set(board, guide)
-  recent.set(board.parts, { key, guide })
+  recent.set(board.parts, { key, angles: shaft, guide })
   return guide
 }

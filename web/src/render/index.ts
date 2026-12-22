@@ -1,16 +1,16 @@
 import { EditMotion } from './editMotion'
 import { Contour, type Highlight } from './contour'
-import { paths } from '../lightPaths'
+import { LightingQueue } from './lightingQueue'
+import { LightingEncoder, type LightingFrame } from './lightingFrame'
 import { airOf } from '../illumination'
 import { updatePlate } from './baseboard'
 import { Finish } from './finish'
 import { Volume } from './volume'
 import * as T from 'three'
 import type { Board, Part, Readings } from '../types'
-import { defaults, defaultSun, pixelRatio, type Graphics } from '../viewSettings'
+import { defaults, defaultSun, pixelRatio, RenderScale, type Graphics } from '../viewSettings'
 import { Fibres } from './fibre'
 import { Instances } from './instances'
-import { activeSources, type RadiantSource } from './lights'
 import { Optics } from './optics'
 import { loadAssets } from './models'
 import { Previews } from './previews'
@@ -23,6 +23,8 @@ export interface Overlay {
   pivot?: T.Vector3
   group?: Part[]
   optical?: Board
+  lighting?: LightingFrame
+  editing?: boolean
 }
 export interface Renderer {
   camera: T.PerspectiveCamera
@@ -93,8 +95,11 @@ export async function createRenderer(
   const camera = new T.PerspectiveCamera(55, 1, 0.1, 10000)
   const ray = new T.Raycaster()
   const stats = { drawCalls: 0, triangles: 0, lights: 0, shadowPasses: 0, entities: 0 }
-  let lights: Pick<RadiantSource, 'gain' | 'segments'>[] = []
+  let base: LightingFrame | undefined, lighting: LightingFrame | undefined
+  const previewQueue = new LightingQueue()
+  const encoder = new LightingEncoder()
   const finish = new Finish(gl)
+  const scale = new RenderScale()
   let graphics = defaults
 
   const sun = new T.Vector3()
@@ -152,6 +157,8 @@ export async function createRenderer(
   const optics = new Optics(instances.scene, models.get('$light')!.solid!)
   const fields = new FieldOverlay(instances.scene, models.get('$light')!.solid!)
   const previews = new Previews(gl, models, atlas, octant)
+  let lastEditing: boolean | undefined
+  let lastLighting: LightingFrame | undefined
   let lastBoard: Board | undefined
   let lastPreview: Board | undefined
   let lastReadings: Readings | undefined
@@ -177,7 +184,8 @@ export async function createRenderer(
     draw(board, readings, ghost, valid, selected, dt, running = true, overlay = {}) {
       const w = Math.max(1, size?.width ?? canvas.clientWidth),
         h = Math.max(1, size?.height ?? canvas.clientHeight)
-      const ratio = size?.pixelRatio ?? pixelRatio(graphics.quality, window.devicePixelRatio || 1)
+      const ratio =
+        size?.pixelRatio ?? scale.next(w, h, pixelRatio(graphics.quality, window.devicePixelRatio || 1), dt)
       if (canvas.width !== Math.floor(w * ratio) || canvas.height !== Math.floor(h * ratio)) {
         gl.setDrawingBufferSize(w, h, ratio)
       }
@@ -195,19 +203,38 @@ export async function createRenderer(
         board.cols !== lastBoard.cols ||
         board.rows !== lastBoard.rows ||
         (uniforms.shadows.value && shadowDirty)
-      if (edited || board !== lastBoard || readings !== lastReadings || lastPreview !== overlay.optical) {
+      if (
+        edited ||
+        lastEditing !== overlay.editing ||
+        lastLighting !== overlay.lighting ||
+        board !== lastBoard ||
+        readings !== lastReadings ||
+        lastPreview !== overlay.optical
+      ) {
         lastPreview = overlay.optical
-        const trace = overlay.optical ?? board
         fibres.update(board)
-        const local = activeSources(trace, readings)
-        const gain = board.ambient ?? 1
-        const segments = gain && trace.parts.length ? paths(trace).daylight() : []
-        lights = segments.length ? [...local, { gain, segments }] : local
-        optics.update(trace, readings)
+        // Angle and brightness sliders can emit multiple unsolved edits per
+        // frame. Treat these like a drag until a solved snapshot supersedes them.
+        const edit = overlay.editing && base ? board : undefined
+        if (overlay.lighting) base = overlay.lighting
+        else if (!edit && (lastEditing || lastLighting || board !== lastBoard || readings !== lastReadings)) {
+          // Thumbnails and cloud snapshots have no local simulation packet.
+          base = encoder.encode(board, readings, !!size || !base || !!lastLighting || !!lastEditing) ?? base
+        }
+        lastLighting = overlay.lighting
+        lastEditing = overlay.editing
+        const pending = overlay.optical ?? edit
+        if (pending) previewQueue.request(pending, readings)
+        else previewQueue.cancel()
         fields.update(board, readings)
         stats.entities = board.runtime ? Object.keys(board.runtime.bodies).length : 0
         lastBoard = board
         lastReadings = readings
+      }
+      const current = previewQueue.result ?? base
+      if (current && current !== lighting) {
+        lighting = current
+        optics.apply(board, current.beams)
       }
       uniforms.ambientLight.value = board.ambient ?? 1
       direction.fromArray(board.sun ?? defaultSun)
@@ -221,7 +248,15 @@ export async function createRenderer(
       dt = T.MathUtils.clamp(dt, 0, 0.1)
       // The simulation clock lives in the worker or on the server. Drawing a
       // second view of a snapshot must never advance a body or a drive.
-      const moving = instances.update(size ? board : edits.frame(board, dt), readings, selected, dt, running)
+      const moving = instances.update(
+        size ? board : edits.frame(board, dt),
+        readings,
+        selected,
+        dt,
+        running,
+        undefined,
+        lighting?.detectors,
+      )
       size?.fit?.(camera, instances.bounds)
       if (moving) shadowDirty = true
       // Moving the eye and interacting with a preview never invalidate a
@@ -241,7 +276,9 @@ export async function createRenderer(
       finish.draw(
         instances.scene,
         camera,
-        lights.length ? () => volume.draw(gl, camera, lights, air, graphics.volumes) : undefined,
+        current?.volume.length
+          ? () => volume.draw(gl, camera, current.volume, air, graphics.volumes)
+          : undefined,
       )
       const selectedIds = overlay.selection ?? (selected ? [selected] : [])
       if (selectedIds.length)
@@ -255,7 +292,7 @@ export async function createRenderer(
       previews.ghost(camera, ghost, valid, dt, board, overlay.group, overlay.pivot)
       stats.drawCalls = gl.info.render.calls
       stats.triangles = gl.info.render.triangles
-      stats.lights = lights.length
+      stats.lights = current?.count ?? 0
     },
     pickRay: (ray, skip, cycle) => instances.pick(ray, skip, cycle),
     touching: (a, b) => instances.touching(camera, a, b),
@@ -266,6 +303,7 @@ export async function createRenderer(
     },
     dispose() {
       canvas.removeEventListener('webglcontextrestored', restored)
+      previewQueue.dispose()
       fields.dispose()
       fibres.dispose()
       optics.dispose()

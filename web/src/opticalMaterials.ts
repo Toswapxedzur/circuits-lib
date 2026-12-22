@@ -131,16 +131,16 @@ export function interfaceRays(
   const { normal } = hit
   if (!normal || absorber(hit) || hit.aperture) return []
   const surface = material(geometry, hit)
+  if(surface.opacity===1&&surface.roughness===1)return []
   const { roughness, refractiveIndex: n } = surface
   const output = filterLight(surface, color)
-  const reflected = incoming.clone().reflect(normal)
   const rays: Branch[] = []
   let reflection = output.reflect * (1 - roughness)
   if (surface.opacity < 1) {
     const eta = hit.exiting ? n : 1 / n
     const cosine = Math.min(1, -incoming.dot(normal))
     const k = 1 - eta * eta * (1 - cosine * cosine)
-    if (!hit.thin && k < 0) return [{ axis: reflected, efficiency: 1, color }]
+    if (!hit.thin && k < 0) return [{ axis: incoming.clone().reflect(normal), efficiency: 1, color }]
     const axis =
       hit.thin || n === 1
         ? incoming
@@ -162,7 +162,7 @@ export function interfaceRays(
   }
   if (reflection > 0)
     rays.push({
-      axis: reflected,
+      axis: incoming.clone().reflect(normal),
       efficiency: reflection,
       color: hit.exiting ? color : output.color,
       roughness,

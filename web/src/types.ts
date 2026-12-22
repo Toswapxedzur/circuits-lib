@@ -67,12 +67,14 @@ export interface Board extends PhysicalBoard {
 }
 export type Charges = Record<string, number>
 export interface Frame {
+  lighting?: import('./render/lightingFrame').LightingFrame
   runtime?: PhysicalState
   readings: Readings
   ms: number
   tick: number
 }
 export interface EditorProps {
+  lighting?: Frame['lighting']
   previewReadings?: Readings
   runtime?: PhysicalState
   board: Board
