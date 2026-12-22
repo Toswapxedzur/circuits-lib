@@ -1,4 +1,5 @@
 import { t } from './i18n'
+import { blockedEdit } from './clearance'
 import { catalog, invalidPlacementIndex, released } from './board'
 import type { Board, Part } from './types'
 import { design, uid, validate, type World } from './worlds'
@@ -199,6 +200,9 @@ const partKeys: (keyof Part)[] = [
   'locked',
   'rigid',
   'ejected',
+  'caseCells',
+  'free',
+  'mount',
   'oriented',
   'pivot',
   'angle',
@@ -245,7 +249,24 @@ const partKeys: (keyof Part)[] = [
 export type Value = Board[(typeof settings)[number]] | Part
 export type Change = { key: string; before: Value; after: Value }
 
-const comparisonKeys = [...partKeys, 'target', 'width', 'links', 'ends', 'bends', 'ohms', 'at', 'pin', 'stud']
+const comparisonKeys = [
+  ...partKeys,
+  'host',
+  'port',
+  'u',
+  'v',
+  'w',
+  'twist',
+  'target',
+  'width',
+  'links',
+  'ends',
+  'bends',
+  'ohms',
+  'at',
+  'pin',
+  'stud',
+]
 function equal(key: string, a: Value, b: Value) {
   // Resizing a legacy board can make its translucent default explicit.
   if (key === 'finish') return (a ?? 'clear') === (b ?? 'clear')
@@ -276,9 +297,12 @@ export function dirty(p: Project, b = branch(p)) {
 export type Choices = Partial<Record<string, 'ours' | 'theirs'>>
 export type Merge = { board: Board; conflicts: Change[]; blocked?: string }
 
-function checkBoard(board: Board) {
+function checkBoard(board: Board, previous?: Board) {
   validate(board)
-  if (board.mode === '3d' && invalidPlacementIndex(board) >= 0)
+  if (
+    board.mode === '3d' &&
+    (invalidPlacementIndex(board, 'restore') >= 0 || (previous && blockedEdit(board, previous)))
+  )
     throw Error('The layout contains overlapping or unsupported parts.')
 }
 
@@ -372,7 +396,7 @@ export function previewMerge(p: Project, name: string, choices: Choices = {}): M
   }
   if (!conflicts.some(({ key }) => !choices[key])) {
     try {
-      checkBoard(board)
+      checkBoard(board, ours)
       if (board.mode === '2d') checkSchematicMerge(board)
     } catch {
       // Independent valid edits can remove a support, orphan a driver or

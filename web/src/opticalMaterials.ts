@@ -19,7 +19,8 @@ const hasInsert = (part: Pick<Part, 'model'>) => isOptic(part.model) || !!standS
 // Keep the stand and lens rim solid when light passes through the insert.
 export function solidSurface(part: Pick<Part, 'model' | 'material'> & Partial<Surface>): Surface {
   const p: Partial<Part> = hasInsert(part) ? {} : part
-  const material = part.material ?? 'plastic'
+  const lightConductor = part.model === 'guide' || part.model === 'tree' || part.model === 'fiber'
+  const material = part.material ?? (lightConductor ? 'glass' : 'plastic')
   const refractiveIndex = p.refractiveIndex ?? 1.5
   return {
     reflectivity: p.reflectivity ?? (material === 'glass' ? fresnel(refractiveIndex) : reflectance[material]),
@@ -62,6 +63,7 @@ export function plateSurface(board: Board): Surface {
 
 function material(geometry: LightGeometry, hit: Hit) {
   if (hit.cell) return solidSurface({ model: 'battery_cell', material: 'steel' })
+  if (hit.collar) return solidSurface({ model: 'holder' })
   if (hit.aperture) return surfaceOf(hit.aperture.part)
   return hit.part ? solidSurface(hit.part) : geometry.plate
 }

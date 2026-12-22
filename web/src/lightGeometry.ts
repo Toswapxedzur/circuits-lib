@@ -49,6 +49,7 @@ type Body = {
 }
 export type Hit = {
   cell?: boolean
+  collar?: boolean
   part?: Part
   distance: number
   point: T.Vector3
@@ -330,6 +331,7 @@ export class LightGeometry {
         result.surface = true
         result.part = body?.part
         result.cell = body?.cell
+        result.collar = body?.part.model === 'tree' && !!box && box.max.y <= 8
         result.aperture = aperture
         result.thin = !!quad
         result.distance = distance

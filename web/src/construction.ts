@@ -1,4 +1,5 @@
-import { anchorPoints, invalidPlacementIndex, validPlacement, snap } from './board'
+import { isHolder, anchorPoints, invalidPlacementIndex, validPlacement, snap } from './board'
+import { blockedEdit } from './clearance'
 import { flexible, placedCable, relink, validLeads } from './cables'
 import { configured } from './inventory'
 import { uid } from './worlds'
@@ -27,7 +28,8 @@ export function drop(board: Board, parts: Part[]) {
 }
 
 export function groupPlacement(board: Board, parts: Part[]): Placement {
-  const valid = invalidPlacementIndex(drop(board, parts)) === -1
+  const next = drop(board, parts)
+  const valid = invalidPlacementIndex(next, 'restore') === -1 && !blockedEdit(next, board)
   return { part: parts[0], group: parts, valid, reason: valid ? undefined : 'This space is occupied' }
 }
 // All relative coordinates, including half-pitch centres, turn around one real socket.
@@ -81,6 +83,8 @@ export function placement(
 ): Placement {
   const result = snap(board, model, x, z, turn, pin)
   result.part = configured(result.part, source)
+  if (board.mode === '3d' && isHolder(model))
+    result.part = { ...result.part, caseCells: true, params: undefined, ejected: undefined }
   if (flexible(result.part)) {
     const part = placedCable(board, result.part)
     if (!validPlacement(board, part))

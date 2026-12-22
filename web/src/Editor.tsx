@@ -35,7 +35,7 @@ import { message as localizeMessage } from './messages'
 import { Inspector } from './Inspector'
 import { Hotbar, Drawer } from './Parts'
 import { loadList, saveList, slotFor, slots, remember } from './inventory'
-import { descendants, turnMount, settleMounts } from './mounts'
+import { sealedCell, descendants, turnMount, settleMounts } from './mounts'
 import { carryParts, drop, transform, type Carry } from './construction'
 import { anchorPoints } from './board'
 import { Context, type Target } from './Context'
@@ -276,6 +276,15 @@ export function Editor({
   }
   function remove() {
     if (!p) return
+    if (
+      group.some(
+        (q) =>
+          sealedCell(b, q) &&
+          !selection.includes(q.mount!.host) &&
+          !group.some((c) => c.mount?.host === q.mount!.host && c.model === 'cover'),
+      )
+    )
+      return notice(t('Remove the battery cover first', '请先取下电池盖'))
     if (descendants(b, group).some((q) => q.locked))
       return notice(t('Unlock the part and its attachments first', '请先解锁元件再删除'))
     const remaining = new Map(b.parts.filter((q) => !selection.includes(q.id)).map((q) => [q.id, q.id]))

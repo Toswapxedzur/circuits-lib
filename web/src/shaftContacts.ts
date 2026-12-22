@@ -2,6 +2,7 @@ import { Box3, Matrix3, Matrix4, Vector3 } from 'three'
 import { OBB } from 'three/examples/jsm/math/OBB.js'
 import { isExpansion, visualBounds } from './board'
 import { flexible } from './cables'
+import { adapterModel } from './mounts'
 import { colliders, skin } from './geometry/colliders'
 import type { Rig, Train } from './interfaces'
 import { enabled, servo, stoppedTorques } from './mechanics'
@@ -38,12 +39,12 @@ function localBox(piece: Piece) {
 }
 const axis = (p: Part) =>
   p.axis === 'x' ? new Vector3(1, 0, 0) : p.axis === 'z' ? new Vector3(0, 0, 1) : new Vector3(0, 1, 0)
-function poseBoxes(board: Board, p: Part) {
+export function poseBoxes(board: Board, p: Part) {
   const root = poseOf(board, p),
     builtin = builtIn(p)
   const value = angleOf(board, p) ?? spinOf(board, p) ?? animate(0, p, undefined, 0)
   const transforms = new Map<Binding, Matrix4>()
-  return colliders(modelOf(board, p), p.empty).map((piece) => {
+  return colliders(adapterModel(board, p) ?? modelOf(board, p), p.empty).map((piece) => {
     const m = piece.binding
     let pose = root
     if (m) {
@@ -97,7 +98,7 @@ function nearby(board: Board, rig: Rig) {
   if (prev) return prev
   const pairs: Pair[] = []
   const active = (p: Part) => rig.members.has(p.id) || enabled(board, p)
-  const fixed = board.parts.filter((p) => !p.loose && !flexible(p) && !(p.mount && p.model === 'adapters'))
+  const fixed = board.parts.filter((p) => !p.loose && !flexible(p))
   if (fixed.some(active)) {
     const list = fixed.map((p) => {
       const shapes = poseBoxes(board, p),

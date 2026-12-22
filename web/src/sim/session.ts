@@ -1,5 +1,6 @@
 import { receiveCables } from '../cables'
 import { clientDevices, devices, released } from '../board'
+import { blockedEdit } from '../clearance'
 import { settleMounts } from '../mounts'
 import { reconcile, validateRuntime } from '../worldModel'
 import {
@@ -661,7 +662,11 @@ export class Session {
     if (this.s.connection !== 'connected' || board === this.s.board) return
     board = design(board)
     try {
-      if (board.mode === '3d' && group !== 'grab') board = settleMounts(board, this.s.board)
+      if (board.mode === '3d' && group !== 'grab') {
+        board = settleMounts(board, this.s.board)
+        if (blockedEdit({ ...board, runtime: this.s.runtime }, this.s.board))
+          throw Error('This space is occupied')
+      }
       validate(board)
     } catch (e) {
       this.set({ error: e instanceof Error ? e.message : 'Invalid change' })

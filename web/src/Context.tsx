@@ -6,7 +6,9 @@ import { Button, label } from './ui'
 import { poseOf } from './worldModel'
 import { attachments, descendants, siteLabels } from './mounts'
 import { Inspector } from './Inspector'
-import { t } from './i18n'
+import { t, language } from './i18n'
+import { drawerName } from './partNames'
+import { caseVoltage } from './cells'
 import { terminalInfo, potentials } from './probes'
 import type { Part } from './types'
 import { moduleParts, storeItem, shelf } from './modules'
@@ -141,7 +143,11 @@ export function Context({
             <strong>
               {group.length > 1
                 ? t(group.length + ' selected', '选中 ' + group.length + ' 个')
-                : label(part.model)}
+                : part.caseCells
+                  ? drawerName(part.model, language()) + ' · ' + caseVoltage(board, part) + ' V'
+                  : part.model === 'battery_cell' && (part.mount || part.free)
+                    ? drawerName(part.model, language())
+                    : label(part.model)}
             </strong>
             <Button label={t('Close', '关闭')} onClick={close}>
               <X />
@@ -197,7 +203,7 @@ export function Context({
               <div className="mount-options">
                 {attachments(board, part).map((model) => (
                   <button key={model} onClick={() => editor.setTool(model)}>
-                    + {label(model)}
+                    + {drawerName(model, language())}
                   </button>
                 ))}
               </div>

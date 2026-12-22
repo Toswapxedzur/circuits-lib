@@ -1,0 +1,154 @@
+import { Box3, Matrix3, Matrix4, Vector3 } from 'three'
+import { OBB } from 'three/examples/jsm/math/OBB.js'
+import { cablePieces, flexible } from './cables'
+import { colliders, skin } from './geometry/colliders'
+import { carriedMount, descendants, mountIndex, sealedCell } from './mounts'
+import { poseBoxes } from './shaftContacts'
+import { cellPose } from './worldModel'
+import type { Board, Part } from './types'
+
+// Use the same local solids and articulated poses as the shaft solver.
+// Keep the empty space inside clips, windows and trays available for mating.
+function plainBoxes(name: string, pose: Matrix4) {
+  const scale = new Vector3().setFromMatrixScale(pose)
+  const rotation = new Matrix3().setFromMatrix4(new Matrix4().extractRotation(pose))
+  return colliders(name).map(
+    ({ center, half }) => new OBB(center.clone().applyMatrix4(pose), half.clone().multiply(scale), rotation),
+  )
+}
+function shape(board: Board, p: Part) {
+  const boxes = flexible(p)
+    ? cablePieces(board, p).flatMap((piece) => plainBoxes(piece.name, piece.pose))
+    : poseBoxes(board, p).map((q) => q.box)
+  const cell = cellPose(board, p)
+  if (cell) boxes.push(...plainBoxes('battery_cell', cell))
+  const bounds = new Box3()
+  const spans = boxes.map((box) => {
+    const v = box.halfSize
+    const r = box.rotation.elements.map(Math.abs)
+    const extent = new Vector3(
+      r[0] * v.x + r[3] * v.y + r[6] * v.z,
+      r[1] * v.x + r[4] * v.y + r[7] * v.z,
+      r[2] * v.x + r[5] * v.y + r[8] * v.z,
+    )
+    const b = new Box3(box.center.clone().sub(extent), box.center.clone().add(extent))
+    bounds.union(b)
+    // Bullet gives sheets a contact skin. Exact face contact is valid for placement.
+    for (const k of ['x', 'y', 'z'] as const) v[k] = Math.max(0.001, v[k] - skin)
+    return b
+  })
+  return { boxes, bounds, spans }
+}
+type Solid = ReturnType<typeof shape>
+const cached = new WeakMap<Part, Solid>()
+function solid(board: Board, p: Part) {
+  if (
+    p.mount ||
+    p.loose ||
+    p.ejected ||
+    flexible(p) ||
+    board.runtime?.rotors[p.id] ||
+    board.runtime?.instruments?.[p.id]
+  )
+    return shape(board, p)
+  let s = cached.get(p)
+  if (!s) cached.set(p, (s = shape(board, p)))
+  return s
+}
+export function fittedBounds(board: Board, p: Part) {
+  const { min, max } = solid(board, p).bounds
+  return [...min.toArray(), ...max.toArray()]
+}
+function overlaps(a: Solid, b: Solid) {
+  if (!a.bounds.intersectsBox(b.bounds)) return false
+  for (let i = 0; i < a.boxes.length; i++) {
+    if (!a.spans[i].intersectsBox(b.bounds)) continue
+    for (let j = 0; j < b.boxes.length; j++)
+      if (a.spans[i].intersectsBox(b.spans[j]) && a.boxes[i].intersectsOBB(b.boxes[j])) return true
+  }
+  return false
+}
+function mates(child: Part, parent: Part) {
+  if (child.mount?.host !== parent.id) return false
+  // These sockets wrap or enter their own receiving geometry. Only the
+  // intended pair is exempt. Siblings and all neighbouring parts still count.
+  return ['adapters', 'guide', 'hooks', 'rotor', 'cover'].includes(child.model)
+}
+export function obstruction(
+  board: Board,
+  p: Part,
+  nearby = board.parts,
+  mode: 'edit' | 'validate' | 'restore' = 'edit',
+) {
+  if (p.loose || (!p.mount && flexible(p))) return
+  const restoring = mode === 'restore'
+  const casePart = (part: Part) =>
+    part.caseCells || (part.mount && mountIndex(board).byId.get(part.mount.host)?.caseCells)
+  const a = solid(board, p)
+  if (!restoring && p.mount && a.bounds.min.y < -0.05 && !carriedMount(board, p)) return p
+  for (const q of nearby) {
+    if (q.id === p.id || mates(p, q) || mates(q, p)) continue
+    // The live simulation owns moving bodies. An old spawn pose must never
+    // block a saved assembly after the object has fallen or moved away.
+    if (!board.runtime && (q.loose || carriedMount(board, q))) continue
+    // Existing plate-only layouts follow the original interlock rules on load.
+    // Enforce solid clearance on new edits and every fitted assembly.
+    if (restoring && !casePart(p) && !casePart(q)) continue
+    if (mode !== 'edit' && !p.mount && !q.mount && !p.caseCells && !q.caseCells) continue
+    const ordinary =
+      !p.mount &&
+      !q.mount &&
+      !p.caseCells &&
+      !q.caseCells &&
+      p.model !== 'battery' &&
+      p.model !== 'battery_3v' &&
+      q.model !== 'battery' &&
+      q.model !== 'battery_3v'
+    if (ordinary && flexible(q)) continue
+    // Existing packs are one pixel wider than the gap between parallel
+    // nine-pixel strips. Preserve seated terminal strips at their edges.
+    if (!ordinary && !p.caseCells && !q.caseCells && !p.mount && !q.mount) {
+      const pack = p.model === 'battery' || p.model === 'battery_3v' ? p : q
+      const other = pack === p ? q : p
+      if (flexible(other)) continue
+      const b = solid(board, other).bounds
+      const k = pack.turn % 2 ? 'z' : 'x'
+      if (b.min[k] >= pack[k] + 7.49 || b.max[k] <= pack[k] - 7.49) continue
+    }
+    if (overlaps(a, solid(board, q))) return q
+  }
+}
+// Recheck the changed subtree as a unit. Unrelated edits remain possible
+// in older designs with already overlapping parts.
+export function blockedEdit(board: Board, old: Board) {
+  const index = mountIndex(old)
+  const next = mountIndex(board)
+  for (const p of old.parts) {
+    const lid = sealedCell(old, p)
+    if (!lid || !next.children.get(p.mount!.host)?.some((q) => q.mount?.port === 'tray')) continue
+    const placed = next.byId.get(p.id)
+    if (!placed?.mount || placed.mount.host !== p.mount?.host || placed.mount.port !== p.mount?.port)
+      return true
+  }
+  const changed = board.parts.filter((p) => {
+    const q = index.byId.get(p.id)
+    if (p === q || p.loose) return false
+    return (
+      !q ||
+      q.model !== p.model ||
+      p.x !== q.x ||
+      p.y !== q.y ||
+      p.z !== q.z ||
+      p.turn !== q.turn ||
+      p.loose !== q.loose ||
+      p.ejected !== q.ejected ||
+      p.empty !== q.empty ||
+      p.pan !== q.pan ||
+      p.tilt !== q.tilt ||
+      p.caseCells !== q.caseCells ||
+      JSON.stringify(p.mount) !== JSON.stringify(q.mount) ||
+      (p.control !== q.control && mountIndex(board).children.has(p.id))
+    )
+  })
+  return descendants(board, changed).some((p) => obstruction(board, p))
+}

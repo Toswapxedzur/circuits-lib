@@ -4,14 +4,22 @@ import { paths, type Route } from '../lightPaths'
 import { drive } from '../emitterPower'
 import { packVolume, stride } from '../render/volume'
 
-type Batch = { id: string; volume: Float32Array; routes: Map<string, Route[]>; glow?: number[] }[]
+type Batch = {
+  id: string
+  volume: Float32Array
+  routes: Map<string, Route[]>
+  glow?: number[]
+  cables?: Map<string, number[]>
+}[]
 const batches = new WeakMap<ReturnType<typeof paths>, Batch>()
 
 // Keep the entire scene and full launch budget in each worker. Partition
 // only by source so a ray can still cross any number of component groups.
 export function traceBatch(board: Board, ids: string[]): Batch {
   const guide = paths(board)
-  const detectors = board.parts.filter((p) => ['photo', 'solar_panel', 'photodiode', 'color_sensor'].includes(p.model))
+  const detectors = board.parts.filter((p) =>
+    ['photo', 'solar_panel', 'photodiode', 'color_sensor'].includes(p.model),
+  )
   return board.parts
     .filter((p) => ids.includes(p.id))
     .map((p) => {
@@ -22,7 +30,7 @@ export function traceBatch(board: Board, ids: string[]): Batch {
         const hits = guide.measureSource(part, p)
         if (hits.length) routes.set(part.id, hits)
       }
-      return { id: p.id, volume, routes, glow: guide.sourceGlow(p) }
+      return { id: p.id, volume, routes, glow: guide.sourceGlow(p), cables: guide.sourceCables(p) }
     })
 }
 
@@ -35,7 +43,7 @@ export function installBatch(board: Board, batch: Batch) {
     if (!s) continue
     for (const list of s.routes.values())
       for (const r of list) r.points = r.points.map((q) => new Vector3(q.x, q.y, q.z))
-    guide.prime(p.id, s.routes, s.glow)
+    guide.prime(p.id, s.routes, s.glow, s.cables)
     ordered.push(s)
   }
   batches.set(guide, ordered)

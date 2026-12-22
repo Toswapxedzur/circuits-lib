@@ -13,7 +13,7 @@ varying vec4 detector;
   varying vec3 localPoint;
   varying vec3 radiance;
   varying float front;
-#elif defined(USE_INSTANCING_COLOR)
+#elif defined(USE_INSTANCING_COLOR) && !defined(FIBRE)
   attribute float sensor;
 #endif
 uniform float octant;
@@ -29,9 +29,11 @@ void main(){
     front=normal.z;
     #ifdef TREE_TIPS
       // Unit beads are grid-aligned boxes. The sloped fibre quads that
-      // join them have off-grid vertices and keep their painted shading.
+      // join them have off-grid vertices and a softer side glow.
       front=step(abs(position.y-floor(position.y+.5)),.0001);
     #endif
+  #elif defined(FIBRE)
+    detector=vec4(instanceColor,0.);
   #elif defined(USE_INSTANCING_COLOR)
     detector = vec4(instanceColor, sensor);
   #endif
@@ -109,18 +111,27 @@ void main() {
   if(detector.w>.999) light=vec3(.08)+detector.rgb*${exposure};
   vec3 surface=texel.rgb*tint*light;
   applyOptics(surface,n,light,texel.a);
-  #ifdef EMITTER
-    vec3 q=localPoint-aperture.xyz;
-    #if defined(TREE_TIPS)
-    bool exposed=q.y>=-.001 && front>.999;
-    #elif defined(GUIDE_END)
-    bool exposed=q.x>=-1.;
+  #if defined(TREE_TIPS) || defined(GUIDE_END) || defined(FIBRE)
+    // Radiance is supplied only by conducted rays. Combine it with the
+    // painted jacket before blending so an unpowered path stays clear.
+    #if defined(FIBRE)
+      vec3 carried = detector.rgb;
+    #elif defined(TREE_TIPS)
+      float bead = step(aperture.y-.001,localPoint.y)*step(.999,front);
+      vec3 carried = radiance*mix(1.,3.,bead)*step(8.001,localPoint.y);
     #else
+      vec3 carried = radiance*(.55+.45*step(aperture.x-.001,localPoint.x));
+    #endif
+    vec3 glow = carried*${exposure};
+    float strength = 1.-exp(-max(glow.r,max(glow.g,glow.b)));
+    surface = surface*(1.-.7*strength)+glow*(.36+.64*texel.rgb);
+    texel.a = mix(texel.a,1.,strength);
+  #elif defined(EMITTER)
+    vec3 q=localPoint-aperture.xyz;
     bool windowFace=aperture.z>0.;
     vec2 edge=abs(windowFace?q.xy:q.xz);
     bool onFace=windowFace ? (front>.99 && abs(q.z)<.001) : q.y>=0.;
     bool exposed=onFace && max(edge.x,edge.y)<=aperture.w+.001;
-    #endif
     if(exposed) surface+=(.36+.64*texel.rgb)*radiance*${exposure};
   #endif
   float peak=max(surface.r,max(surface.g,surface.b));

@@ -1,7 +1,8 @@
-import { flexible, cablePieces, placedCable } from '../cables'
+import { flexible, cablePieces, endPoint, leadOf, local, placedCable } from '../cables'
 import * as T from 'three'
 import type { Board, Part } from '../types'
-import { adapterModel } from '../mounts'
+import { adapterModel, mountAnchor, mountIndex } from '../mounts'
+import { modelOf } from '../partState'
 import { poseOf } from '../worldModel'
 import { isOptic, opticYaw } from '../opticalParts'
 import { bindStand, standBinding, standSpec } from '../stands'
@@ -19,6 +20,69 @@ function previewPose(board: Board, p: Part) {
     : new T.Matrix4().makeRotationY((p.turn * Math.PI) / 2).setPosition(p.x, p.y, p.z)
 }
 
+// Keep all interpolation in the renderer. The board and pointer always use the
+// exact candidate, even if the user releases during the first frame of a turn.
+class GhostMotion {
+  private readonly reduced =
+    typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)')
+  private readonly local = new T.Vector3()
+  private readonly offset = new T.Vector3()
+  private readonly goal = new T.Vector3()
+  private readonly rotation = new T.Quaternion()
+
+  advance(scene: T.Scene, pose: T.Matrix4, anchor: T.Vector3 | undefined, dt: number) {
+    const { position, quaternion } = scene
+    this.goal.setFromMatrixPosition(pose)
+    this.rotation.setFromRotationMatrix(pose).normalize()
+    if (dt <= 0 || (this.reduced && this.reduced.matches)) {
+      position.copy(this.goal)
+      quaternion.copy(this.rotation)
+      return 1
+    }
+    // Interpolate the picked point (or the mating socket) through world
+    // space. Holding it still while turning describes an arc around it.
+    const k = -Math.expm1(-28 * dt)
+    if (anchor) {
+      this.local.copy(anchor).applyMatrix4(pose.clone().invert())
+      position.add(this.offset.copy(this.local).applyQuaternion(quaternion))
+      this.goal.copy(anchor)
+    }
+    position.lerp(this.goal, k)
+    quaternion.slerp(this.rotation, k)
+    if (position.distanceToSquared(this.goal) < 1e-5) position.copy(this.goal)
+    if (Math.abs(quaternion.dot(this.rotation)) > 1 - 1e-9) quaternion.copy(this.rotation)
+    if (anchor) position.sub(this.offset.copy(this.local).applyQuaternion(quaternion))
+    return k
+  }
+}
+
+// An individual clip can move while the cable origin stays still. Let the
+// rope solver follow the interpolated pins so the jacket remains connected.
+function followLead(p: Part, parts: Part[], previous: Part, old: Part[], k: number): Part {
+  const lead = leadOf(p)
+  const prior = leadOf(previous)
+  let moving = false
+  const ends = lead.ends.map((e, i) => {
+    const a = endPoint(previous, i, old)
+    const b = endPoint(p, i, parts)
+    const turn = prior.ends[i].turn ?? 0
+    const delta = T.MathUtils.euclideanModulo((e.turn ?? 0) - turn + 2, 4) - 2
+    if (a.distanceToSquared(b) < 1e-5 && Math.abs(delta) < 1e-4) return e
+    moving = true
+    return { at: local(p, a.lerp(b, k)), turn: turn + delta * k }
+  })
+  const bends = lead.bends?.map((b, i) => {
+    const a = prior.bends?.[i]
+    if (!a || !b) return b
+    const start = new T.Vector3(...a)
+    const end = new T.Vector3(...b)
+    if (start.distanceToSquared(end) < 1e-5) return b
+    moving = true
+    return start.lerp(end, k).toArray()
+  })
+  return moving ? { ...p, lead: { ...lead, ends, bends } } : p
+}
+
 // Ghost and inventory cards use the actual scene geometry, sharing the atlas
 // and WebGL context. No canvas resizing or visible camera changes for readback.
 export class Previews {
@@ -26,16 +90,16 @@ export class Previews {
   private target = new T.WebGLRenderTarget(size, size)
   private scene = new T.Scene()
   private cards = new T.Scene()
-  private lastLayout?: Part[]
-  private wasGroup = false
+  private lastBoard?: Board
+  private lastGroup?: Part[]
+  private groupLayout?: Board
   private last?: Part
   private tint = new T.Vector4()
   private material: T.ShaderMaterial
   private depth: T.ShaderMaterial
   private card: T.ShaderMaterial
   private pane: T.ShaderMaterial
-  private position = new T.Vector3()
-  private rotation = new T.Quaternion()
+  private motion = new GhostMotion()
 
   constructor(
     private gl: T.WebGLRenderer,
@@ -88,7 +152,8 @@ export class Previews {
     }
     // Retain the selected mid-scale meter art on the inventory cards.
     const fitting = board && adapterModel(board, part)
-    add(fitting ?? (scene === this.cards ? part.model : (appearance(part) ?? part.model)), origin)
+    const base = board ? modelOf(board, part) : part.model
+    add(fitting ?? (scene === this.cards ? base : (appearance(part) ?? base)), origin)
     for (const binding of this.models.get(part.model)!.movables) {
       if (standBinding(binding.channel)) {
         const insert = binding.channel === 'standInsert'
@@ -115,20 +180,44 @@ export class Previews {
   ) {
     if (!p || !this.models.has(p.model)) {
       this.last = undefined
+      this.lastBoard = this.groupLayout = undefined
+      this.lastGroup = undefined
       return
     }
     const last = this.last
-    const k =
-      !p.mount && p.model === last?.model && !matchMedia('(prefers-reduced-motion: reduce)').matches
-        ? 1 - Math.exp(-dt * 22)
-        : 1
+    const groupChanged = group !== this.lastGroup || (!!group && board !== this.lastBoard)
+    let layout = board
+    if (group && (group.length > 1 || !flexible(p))) {
+      // Resolve mounts against their moved hosts, even when the old assembly
+      // is still on the board under the shadow.
+      if (groupChanged || !this.groupLayout) {
+        const moving = new Set(group.map((q) => q.id))
+        this.groupLayout = { ...board, parts: [...group, ...board.parts.filter((q) => !moving.has(q.id))] }
+      }
+      layout = this.groupLayout
+    } else this.groupLayout = undefined
+    const pose = previewPose(layout, p)
+    const anchor = mountAnchor(layout, p) ?? (pivot && new T.Vector3().setFromMatrixPosition(pose).add(pivot))
+    let previous = last
+    if (p.model !== last?.model) {
+      // Start dragging from the real part. A fresh tool starts at the pointer.
+      previous = mountIndex(board).byId.get(p.id)
+      if (previous?.model === p.model) {
+        this.motion.advance(this.scene, poseOf(board, previous), undefined, 0)
+      } else dt = 0
+    }
+    const k = this.motion.advance(this.scene, pose, anchor, dt)
+    if (k < 1 && !group && !pivot && flexible(p) && previous?.model === p.model && p !== previous) {
+      p = followLead(p, board.parts, previous, previous === last ? this.lastBoard!.parts : board.parts, k)
+    }
     if (
-      group ||
-      p.mount ||
-      last?.mount ||
-      (flexible(p) && (p !== last || board.parts !== this.lastLayout)) ||
-      this.wasGroup ||
+      groupChanged ||
+      p.mount?.host !== last?.mount?.host ||
+      (p.mount && board.parts !== this.lastBoard?.parts) ||
+      (flexible(p) && (p !== last || board.parts !== this.lastBoard?.parts)) ||
       p.model !== last?.model ||
+      p.caseCells !== last.caseCells ||
+      p.ejected !== last.ejected ||
       p.control !== last.control ||
       p.empty !== last.empty ||
       p.power !== last.power ||
@@ -136,38 +225,15 @@ export class Previews {
       p.tilt !== last.tilt
     ) {
       this.scene.clear()
-      const inv = new T.Matrix4()
-        .makeRotationY((p.turn * Math.PI) / 2)
-        .setPosition(p.x, p.y, p.z)
-        .invert()
-      let layout = board
-      if (group && (group.length > 1 || !flexible(p))) {
-        // Every mount in the preview must find the moved host, even when
-        // its old position is still visible on the board during the drag.
-        const moving = new Set(group.map((q) => q.id))
-        layout = { ...board, parts: [...group, ...board.parts.filter((q) => !moving.has(q.id))] }
-      }
+      const inv = pose.clone().invert()
       for (const q of group ?? [p]) {
-        const pose = previewPose(layout, q)
-        this.populate(this.scene, q, this.material, pose.premultiply(inv), layout)
+        const relative = q === p ? origin : previewPose(layout, q).premultiply(inv)
+        this.populate(this.scene, q, this.material, relative, layout)
       }
-      this.wasGroup = !!group
     }
-    this.lastLayout = board.parts
+    this.lastBoard = board
+    this.lastGroup = group
     this.last = p
-    this.scene.position.set(p.x, p.y, p.z)
-    this.scene.quaternion.slerp(this.rotation.setFromAxisAngle(axis, (p.turn * Math.PI) / 2), k)
-    // Turn smoothly about the snapped grab. Translation never trails the
-    // mouse, even when dropping halfway through the turn.
-    if (pivot)
-      this.scene.position
-        .add(pivot)
-        .sub(
-          this.position
-            .copy(pivot)
-            .applyQuaternion(this.rotation.invert())
-            .applyQuaternion(this.scene.quaternion),
-        )
     this.tint.set(1, valid ? 1 : 0.45, valid ? 1 : 0.4, 0.5)
     // Draw the translucent shell last so lower layers remain visible
     // through the old part or another plate.
@@ -190,12 +256,13 @@ export class Previews {
       const offset = new T.Matrix4().makeTranslation(-x, -y, -z)
       for (const q of assembly)
         this.populate(scene, q, this.card, previewPose(board, q).premultiply(offset), board)
-    } else if (flexible(part)) {
-      // The inventory and its raycast must use mounted clip positions too.
+    } else {
+      // The raycast and thumbnail use the same empty bays and mounted clips.
       const board: Board = { mode: '3d', cols: 1, rows: 1, title: '', parts: [] }
-      const cable = { ...placedCable(board, part), x: 0, z: 0 }
-      this.populate(scene, cable, this.card, origin, board)
-    } else this.populate(scene, part, this.card)
+      if (model === 'battery' || model === 'battery_3v') part.caseCells = true
+      const shown = flexible(part) ? { ...placedCable(board, part), x: 0, z: 0 } : part
+      this.populate(scene, shown, this.card, origin, board)
+    }
     // A single fixed isometric camera keeps all ten slots aligned.
     const cam = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 500)
     if (vertical) cam.position.set(-1, 1, -1)

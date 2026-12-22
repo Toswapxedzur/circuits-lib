@@ -37,6 +37,8 @@ export class LightingEncoder {
       this.priorBatch = { guide, gains, ids: batch.map((s) => s.id) }
     } else this.priorBatch = undefined
     const detectors = new Map<string, number[]>()
+    if (board.parts.some((p) => p.fibre))
+      for (const [id, rgb] of paths(board).cableColors(readings)) detectors.set('fibre:' + id, rgb)
     for (const p of board.parts)
       if (p.model === 'photo' || p.model === 'photodiode' || p.model === 'solar_panel')
         detectors.set(p.id, detectorColor(board, p, readings).toArray())

@@ -68,7 +68,8 @@ const { motion } = await import('./motion.mjs')
 const models = new Map(Object.entries(art))
 motion(models)
 const shapes = {}
-const used = new Set(included)
+const used = new Set([...included, '$emptyCase', '$seatedCell', '$caseLid'])
+for (const id of models.keys()) if (/^\$fibre_(spot|laser|lamp|eye|led|tube)/.test(id)) used.add(id)
 for (const id of models.keys()) if (/^\$(cord_|on_|red_|amber_|green_)/.test(id)) used.add(id)
 for (const id of included) for (const m of models.get(id).movables ?? []) used.add(m.part)
 for (const id of used) {

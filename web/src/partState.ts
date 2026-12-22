@@ -28,6 +28,10 @@ export function latched(p: Part, state?: Record<string, number>) {
 
 // Discrete states use the matching baked pose for rendering, contact and shade.
 export function modelOf(board: Board, p: Part): string {
+  if (p.model === 'cover' && p.mount && board.parts.some((q) => q.id === p.mount!.host && q.caseCells))
+    return '$caseLid'
+  if (p.caseCells) return '$emptyCase'
+  if (p.model === 'battery_cell' && p.mount) return '$seatedCell'
   if (p.ejected) return '$openHolder'
   switch (p.model) {
     case 'limit':

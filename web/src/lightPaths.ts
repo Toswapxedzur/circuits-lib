@@ -115,7 +115,20 @@ type Ray = Path & {
   diffuse: boolean
   seed: number
 }
-type Transport = { lights: Source[]; segments: Segment[]; crossesRotor?: boolean; glow?: number[] }
+type Transport = {
+  lights: Source[]
+  segments: Segment[]
+  crossesRotor?: boolean
+  glow?: number[]
+  cables?: Map<string, number[]>
+}
+// Power per cable at unit drive. A free-space receiver can collect
+// different spectra from several emitters and several reflected paths.
+function carried(cables: Map<string, number[]>, id: string, color: number[], power: number) {
+  if (!cables.has(id)) cables.set(id, [0, 0, 0])
+  const rgb = cables.get(id)!
+  for (let i = 0; i < 3; i++) rgb[i] += color[i] * power
+}
 const vec = () => new T.Vector3()
 const forward = new T.Vector3(0, 0, 1)
 function oriented(point: T.Vector3, axis: T.Vector3) {
@@ -507,6 +520,21 @@ class Paths {
   sourceGlow(p: Part) {
     return this.transport(p).glow
   }
+  sourceCables(p: Part) {
+    return this.transport(p).cables
+  }
+  cableColors(readings: Readings) {
+    const colors = new Map<string, number[]>()
+    if (!this.fibres.size) return colors
+    for (const p of this.board.parts) {
+      if (p.loose || !heights.has(p.model) || (!this.relays && !p.fibre)) continue
+      const gain = drive(p.model, readings[lightSourceId(this.board, p)])
+      if (!gain) continue
+      const cables = this.prepared.has(p.id) ? this.preparedCables.get(p.id) : this.sourceCables(p)
+      if (cables) for (const [id, rgb] of cables) carried(colors, id, rgb, gain)
+    }
+    return colors
+  }
   accessoryColor(part: Part, readings: Readings) {
     const host = this.hosts.get(part)
     if (!host) return [0, 0, 0]
@@ -543,6 +571,8 @@ class Paths {
     // Relative flux at rated electrical drive (one pencil beam is the unit).
     // Intensity falls with the solid angle actually intercepted by a surface.
     const flux = power * (beam ? 1 : kind === 'spot' ? 40 : kind === 'led' ? 48 : 160)
+    if (fibre || this.relays) result.cables = new Map()
+    if (fibre) carried(result.cables!, part.id, color, flux)
     const primary: Source = {
       part,
       color,
@@ -616,6 +646,7 @@ class Paths {
         false,
         starts.length === 1,
         accessory,
+        result.cables,
       )
     }
     if (accessory) {
@@ -640,6 +671,8 @@ class Paths {
           result.segments,
           false,
           starts.length === 1,
+          undefined,
+          result.cables,
         )
     }
     result.crossesRotor = this.geometry.crossesRotor
@@ -664,6 +697,7 @@ class Paths {
     directSun = false,
     single = false,
     accessory?: AccessoryOptics,
+    cables?: Map<string, number[]>,
   ) {
     const extinction = directSun ? 0 : airOf(this.board).extinction
     const rays = [initial]
@@ -684,6 +718,7 @@ class Paths {
         distance: hit.distance,
         part: hit.part,
         cell: hit.cell,
+        collar: hit.collar,
         surface: hit.surface,
         normal: hit.normal,
         aperture: hit.aperture,
@@ -706,6 +741,7 @@ class Paths {
       const fibre = hit.part && this.fibres.get(hit.part)
       if (!directSun && fibre && acceptsFibreBeam(this.board, hit.part!, hit.point, axis)) {
         const output = this.exit(fibre)
+        if (cables) carried(cables, hit.part!.id, color, power * fibre.efficiency)
         rays.push({
           ...ray,
           ...output,
@@ -774,9 +810,11 @@ class Paths {
   // Candidate order and the 32-link limit are still resolved here, once.
   private prepared = new Map<string, Map<string, Route[]>>()
   private preparedGlow = new Map<string, number[]>()
-  prime(source: string, routes: Map<string, Route[]>, glow?: number[]) {
+  private preparedCables = new Map<string, Map<string, number[]>>()
+  prime(source: string, routes: Map<string, Route[]>, glow?: number[], cables?: Map<string, number[]>) {
     this.prepared.set(source, routes)
     if (glow) this.preparedGlow.set(source, glow)
+    if (cables) this.preparedCables.set(source, cables)
   }
   measureSource(part: Part, source: Part) {
     const routes: Route[] = []

@@ -1,7 +1,9 @@
 import { fitsStuds, cableDevices, flexible, validLeads } from './cables'
 import { standSpec } from './stands'
-import { invalidMount } from './mounts'
+import { blockedEdit, fittedBounds, obstruction } from './clearance'
+import { settleMounts, invalidMount } from './mounts'
 import { shaftSeat } from './interfaces'
+import { caseVoltage } from './cells'
 import { expanded } from './expansion'
 import { isFunctional } from './functional'
 import metadata from './geometry/metadata.json'
@@ -79,6 +81,7 @@ export function terminals(p: Part): number[] {
 
 // Long wires have more studs on top than mounting sockets underneath.
 export function contacts(p: Part, top: boolean): number[] {
+  if (p.model === 'battery_cell' && (p.mount || p.free)) return []
   if (p.pins) return [...p.pins]
   if (p.model === 'junction') return [p.x, p.z]
   const spec = specs.get(p.model)!
@@ -209,7 +212,7 @@ function obstacle(board: Board, p: Part): string | undefined {
 }
 
 export function validPlacement(board: Board, p: Part): boolean {
-  return obstacle(board, p) === undefined
+  return obstacle(board, p) === undefined && !obstruction(board, p)
 }
 
 // Include the full sweep of moving heads in the camera fit and the placement grid.
@@ -227,7 +230,7 @@ export function visualBounds(p: Part) {
 
 // Batch check for imports. Compare a part only with the nearby plates
 // which can intersect it, regardless of placement order.
-export function invalidPlacementIndex(board: Board): number {
+export function invalidPlacementIndex(board: Board, mode: 'validate' | 'restore' = 'validate'): number {
   // Keep the bucket loops in the range where an increment is exact.
   const bad = board.parts.findIndex(
     (p) => !specs.has(p.model) || ![p.x, p.y, p.z].every((v) => Number.isSafeInteger(Math.floor(v))),
@@ -237,7 +240,7 @@ export function invalidPlacementIndex(board: Board): number {
   if (stretched >= 0) return stretched
   const buckets = new Map<string, Part[]>()
   const groups = board.parts.map((p) => {
-    const box = visualBounds(p)
+    const box = p.mount ? fittedBounds(board, p) : visualBounds(p)
     const nearby: Part[][] = []
     // Include the 1.6 unit support tolerance on bucket boundaries.
     const cell = (v: number) => Math.floor(v / (2 * pitch))
@@ -255,9 +258,9 @@ export function invalidPlacementIndex(board: Board): number {
     return nearby
   })
   return board.parts.findIndex((p, i) => {
-    if (p.mount) return invalidMount(board, p)
     const parts = [...new Set(groups[i].flat())]
-    return !validPlacement({ ...board, parts }, p)
+    if (p.mount) return invalidMount(board, p) || !!obstruction(board, p, parts, mode)
+    return !!obstacle({ ...board, parts }, p) || !!obstruction(board, p, parts, mode)
   })
 }
 
@@ -297,7 +300,7 @@ export function snap(
       const seat = shaftSeat(q, part)
       if (seat !== undefined) part.y = Math.max(part.y, seat)
     }
-  const reason = obstacle(board, part)
+  const reason = obstacle(board, part) ?? (obstruction(board, part) ? 'This space is occupied' : undefined)
   return { part, valid: !reason, reason }
 }
 
@@ -309,10 +312,17 @@ export const clientDevices = (board: Board) => devices(board, true)
 export function devices(board: Board, client = false, includeOptics = true): Device[] {
   const simplify = client && board.parts.some((p) => isExpansion(p.model))
   return board.parts.flatMap((p): Device | Device[] => {
-    if (p.loose) return { id: p.id, xz: [], kind: 'NONE', params: [] }
+    if (p.loose || (p.model === 'battery_cell' && p.mount))
+      return { id: p.id, xz: [], kind: 'NONE', params: [] }
     if (!client && p.lead) return cableDevices(board, p)
     const xz = contacts(p, true)
     if (board.runtime?.tripped?.[p.id]) return { id: p.id, xz, kind: 'NONE', params: [] }
+    if (p.caseCells) {
+      const volts = caseVoltage(board, p)
+      return volts
+        ? { id: p.id, xz, kind: 'BATTERY', params: [volts, p.params?.[1] ?? 0.01] }
+        : { id: p.id, xz, kind: 'NONE', params: [] }
+    }
     if (board.mode === '3d' && isExpansion(p.model) && p.model !== 'piezo') {
       if (!client) {
         const branches = expanded(board, p, xz)
@@ -404,9 +414,9 @@ export function rotateSnap(board: Board, p: Part): Board {
     candidates.push({ ...turned, x: p.x + from[i] - to[i], z: p.z + from[i + 1] - to[i + 1] })
   }
   for (const q of candidates) {
-    if (!validPlacement(board, q)) continue
     const next = { ...board, parts: board.parts.map((item) => (item.id === p.id ? q : item)) }
-    if (invalidPlacementIndex(next) < 0) return next
+    if (invalidPlacementIndex(next, 'restore') < 0 && !blockedEdit(next, board))
+      return settleMounts(next, board)
   }
   return board
 }

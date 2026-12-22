@@ -4,7 +4,7 @@ import * as T from 'three'
 import { enabled, inertiaScale, servo } from '../mechanics'
 import { interfaces } from '../interfaces'
 import { visualBounds } from '../board'
-import { carriedMount, localFittings, mountIndex } from '../mounts'
+import { adapterModel, carriedMount, localFittings, mountIndex } from '../mounts'
 import { bindings, colliders, initialBody, massProp, skin } from '../geometry/colliders'
 import { angleOf, modelOf } from '../partState'
 import { bindStand, standBinding, standSpec } from '../stands'
@@ -446,7 +446,7 @@ export class BoardPhysics {
     }
     for (const [id, entries] of this.fixed) {
       const p = next.get(id)
-      if (p && !p.loose && !carriedMount(board, p) && !(p.mount && p.model === 'adapters')) continue
+      if (p && !p.loose && !carriedMount(board, p)) continue
       for (const entry of entries) this.world.remove(entry.body)
       this.fixed.delete(id)
       changed = true
@@ -457,7 +457,7 @@ export class BoardPhysics {
 
   private mount(board: Board, p: Part, value: number, movingRoot: boolean) {
     let changed = false
-    const model = modelOf(board, p)
+    const model = adapterModel(board, p) ?? modelOf(board, p)
     const root = poseOf(board, p)
     const entries = this.fixed.get(p.id) ?? []
     const mount = (index: number, name: string, pose: T.Matrix4, moving: boolean) => {
@@ -638,7 +638,7 @@ export class BoardPhysics {
     let changed = (edited || resized) && this.syncTray(board)
     if (edited && this.prune(board)) changed = true
     for (const p of board.parts) {
-      if (carriedMount(board, p) || (p.mount && p.model === 'adapters')) continue
+      if (carriedMount(board, p)) continue
       const rotor = board.runtime?.rotors[p.id]
       if (
         !edited &&

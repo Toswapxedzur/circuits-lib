@@ -1,6 +1,7 @@
 import { Matrix4, Ray, Vector3 } from 'three'
 import type { Board, Part } from './types'
 import { endOf, isFibreSource, isFibreTarget, suggestedLinks, fibreRoute } from './fibre'
+import { obstruction } from './clearance'
 import { shaftSeat } from './interfaces'
 import { poseOf } from './worldModel'
 import { constrainMount, mountDistance, mountFrame, projectMount, type MountShape } from './mountGeometry'
@@ -28,7 +29,7 @@ const freeRoll: MountShape = { kind: 'point', twist: true }
 const rail: MountShape = { kind: 'line', u: { min: -18, max: 18 }, twist: true }
 const upperLights = new Set(['lamp', 'lamp_3v', 'lamp_6v', 'led', 'led_green', 'rgb'])
 const mountOnly = new Set(['adapters', 'fiber', 'tree', 'cover', 'holder', 'guide'])
-export const physicalTools = new Set(['probe', 'hooks', 'magnet', 'rotor'])
+export const physicalTools = new Set(['probe', 'hooks', 'magnet', 'rotor', 'battery_cell'])
 export const needsMount = (model: string) => mountOnly.has(model)
 export const guided = (model: string) => needsMount(model) || physicalTools.has(model)
 const indexCache = new WeakMap<Part[], ReturnType<typeof makeIndex>>()
@@ -63,7 +64,7 @@ export function adapterModel(board: Board, p: Part) {
 
 // Sites are expressed in the host's live frame. Shape, allowed motion,
 // mating transform and capacity are independent of signal transmission.
-function site(board: Board, host: Part, model: string): Site | undefined {
+function site(board: Board, host: Part, model: string, port?: string): Site | undefined {
   const h = host.model
   if (host.loose && !(model === 'hooks' && h === 'probe')) return
   const make = (
@@ -75,6 +76,10 @@ function site(board: Board, host: Part, model: string): Site | undefined {
     spacing = Infinity,
   ): Site => ({ host, port, frame, radius, fit, shape, spacing })
   const at = (x: number, y: number, z: number) => poseOf(board, host).multiply(translation(x, y, z))
+  if (model === 'battery_cell' && host.caseCells) {
+    const front = port !== 'cellB'
+    return make(front ? 'cellA' : 'cellB', at(0, 7, front ? 3.5 : -3.5).multiply(ry(front ? 0 : Math.PI)), 12)
+  }
   if (model === 'adapters' && h !== 'collimator' && (isFibreSource(h) || isFibreTarget(h)))
     return make('optic', endOf(board, host).pose, 5)
   if (model === 'guide' && h !== 'collimator' && isFibreSource(h))
@@ -83,12 +88,13 @@ function site(board: Board, host: Part, model: string): Site | undefined {
     return make(
       'optic',
       endOf(board, host).pose,
-      5,
-      rx(half).multiply(translation(0, 4 - (h.startsWith('lamp') ? 11 : 13), 0)),
-      quadrant,
+      18,
+      rx(half)
+        .multiply(ry(half))
+        .multiply(translation(0, -(h.startsWith('lamp') ? 11 : 13), 0)),
     )
   if (model === 'tree' && h === 'holder')
-    return make('crown', at(0, 18, 0).multiply(top), 5, rx(half).multiply(translation(0, -6, 0)), freeRoll)
+    return make('crown', at(0, 18, 0).multiply(top), 18, rx(half).multiply(translation(0, -6, 0)), freeRoll)
   if (model === 'cover' && (h === 'battery' || h === 'battery_3v'))
     return make('tray', at(0, 10, 0).multiply(top), 8, rx(half).multiply(translation(0, -6, 0)))
   if (model === 'rotor' && h === 'slowmotor')
@@ -115,6 +121,15 @@ function site(board: Board, host: Part, model: string): Site | undefined {
       21,
     )
 }
+function sites(board: Board, host: Part, model: string) {
+  const one = site(board, host, model)
+  if (!one) return []
+  if (one.port === 'cellA') return [one, site(board, host, model, 'cellB')!]
+  return [one]
+}
+export function sealedCell(board: Board, p: Part) {
+  return p.model === 'battery_cell' && p.mount && coverOn(board, p.mount.host)
+}
 export function carriedMount(board: Board, p: Part) {
   return p.mount && mountIndex(board).byId.get(p.mount.host)?.loose
 }
@@ -128,13 +143,13 @@ export function mountAnchor(board: Board, p: Part) {
   const m = p.mount
   if (!m) return
   const host = mountIndex(board).byId.get(m.host)
-  const s = host && site(board, host, p.model)
+  const s = host && site(board, host, p.model, p.mount?.port)
   if (s) return new Vector3().setFromMatrixPosition(mountFrame(s.shape, s.frame, m))
 }
 export function mountedPose(board: Board, p: Part) {
   if (!p.mount) return
   const host = mountIndex(board).byId.get(p.mount.host)
-  const s = host && site(board, host, p.model)
+  const s = host && site(board, host, p.model, p.mount?.port)
   if (s && s.port === p.mount.port) return mountFrame(s.shape, s.frame, p.mount).multiply(s.fit)
 }
 export function coverOn(board: Board, id: string) {
@@ -197,9 +212,12 @@ export function invalidMount(board: Board, p: Part) {
     return true
   const host = mountIndex(board).byId.get(m.host)
   if (!host || host.empty) return true
-  const s = site(board, host, p.model)
+  const s = site(board, host, p.model, p.mount?.port)
   if (!s || s.port !== m.port || occupied(board, s, m, p.id)) return true
   const allowed = constrainMount(s.shape, m)
+  // Earlier files stored a quarter-turn even on a keyed clamp. Its new
+  // pose is aligned with the host regardless of the old saved setting.
+  if (p.model === 'holder' && m.twist !== undefined) allowed.twist = constrainMount(quadrant, m).twist
   for (const key of Object.keys(m)) {
     if (key === 'host' || key === 'port') continue
     if (!Object.hasOwn(allowed, key)) return true
@@ -216,6 +234,14 @@ export function invalidMount(board: Board, p: Part) {
 
 export function validateMounts(board: Board) {
   for (const p of board.parts) {
+    if (
+      p.caseCells !== undefined &&
+      (p.caseCells !== true ||
+        board.mode !== '3d' ||
+        !['battery', 'battery_3v'].includes(p.model) ||
+        p.ejected)
+    )
+      throw Error('Invalid battery case')
     const g = p.grab
     if (p.free !== undefined && (!p.loose || p.free !== true || !physicalTools.has(p.model)))
       throw Error('Invalid free body')
@@ -259,7 +285,7 @@ export function settleMounts(board: Board, previous?: Board) {
     let q = p
     if (m) {
       const host = current.byId.get(m.host)
-      const s = host && site(board, host, p.model)
+      const s = host && site(board, host, p.model, p.mount?.port)
       if (host && (!s || m.port !== s.port) && !physicalTools.has(p.model))
         throw Error(t('Detach accessories first', '请先取下配件'))
       if (!host || !s || m.port !== s.port || !resolve(host)) {
@@ -269,7 +295,13 @@ export function settleMounts(board: Board, previous?: Board) {
           removed.add(p.id)
           return
         }
-      } else q = fullPose(p, mountFrame(s.shape, s.frame, m).multiply(s.fit))
+      } else {
+        q = fullPose(p, mountFrame(s.shape, s.frame, m).multiply(s.fit))
+        if (q.model === 'battery_cell') {
+          const turn = (host.turn + (m.port === 'cellA' ? 0 : 2)) % 4
+          if (q.turn !== turn) q = { ...q, turn }
+        }
+      }
     }
     next.set(p.id, q)
     return q
@@ -308,6 +340,8 @@ export type Guidance = {
 export const siteLabels: Record<string, () => string> = {
   optic: () => t('Optical port', '光学接口'),
   crown: () => t('Tree socket', '光纤树插座'),
+  cellA: () => t('1.5 V cell · A', '1.5 V 电池 · A'),
+  cellB: () => t('1.5 V cell · B', '1.5 V 电池 · B'),
   tray: () => t('Battery tray', '电池槽'),
   shaft: () => t('Square shaft', '方轴'),
   rod: () => t('Slide · scroll to roll', '滑动 · 滚轮旋转'),
@@ -318,64 +352,104 @@ export function mountChoice(board: Board, p: Part, ray: Ray, cycle = 0, roll?: n
   const choices: { s: Site; marker: Marker; depth: number; error: number; mount: Mount }[] = []
   for (const host of board.parts) {
     if (host.id === p.id) continue
-    const s = site(board, host, p.model)
-    if (!s) continue
-    const twist = wrapRoll(roll ?? p.mount?.twist ?? p.turn * half)
-    const hit = projectMount(s.shape, s.frame, ray, { twist })
-    const m = { host: host.id, port: s.port, ...constrainMount(s.shape, { ...hit?.coords, twist }) }
-    const marker: Marker = {
-      at: new Vector3().setFromMatrixPosition(s.frame),
-      host: host.id,
-      busy: occupied(board, s, m, p.id) || host.empty,
+    for (const s of sites(board, host, p.model)) {
+      const twist = wrapRoll(
+        (roll ?? p.mount?.twist ?? p.turn * half) + (p.model === 'hooks' && !p.mount ? half : 0),
+      )
+      const hit = projectMount(s.shape, s.frame, ray, { twist })
+      const m = { host: host.id, port: s.port, ...constrainMount(s.shape, { ...hit?.coords, twist }) }
+      const marker: Marker = {
+        at: new Vector3().setFromMatrixPosition(s.frame),
+        host: host.id,
+        busy:
+          occupied(board, s, m, p.id) ||
+          host.empty ||
+          (p.model === 'battery_cell' && coverOn(board, host.id)),
+      }
+      if (s.shape.kind === 'line') {
+        marker.at = new Vector3(0, 0, s.shape.u.min).applyMatrix4(s.frame)
+        marker.end = new Vector3(0, 0, s.shape.u.max).applyMatrix4(s.frame)
+      }
+      if (s.shape.kind === 'plane') {
+        const { u, v } = s.shape
+        marker.corners = [
+          [u.min, v.min],
+          [u.min, v.max],
+          [u.max, v.max],
+          [u.max, v.min],
+        ].map(([x, y]) => new Vector3(x, y, 0).applyMatrix4(s.frame))
+      }
+      marker.cursor = hit?.point
+      markers.push(marker)
+      const pointCapture = s.shape.kind === 'point' ? Math.max(12, s.radius) : s.radius
+      const capture = p.mount?.host === host.id && s.shape.kind !== 'point' ? s.radius * 2 : pointCapture
+      if (hit && hit.depth > 0 && hit.error <= capture)
+        choices.push({ s, marker, depth: hit.depth, error: hit.error, mount: m })
     }
-    if (s.shape.kind === 'line') {
-      marker.at = new Vector3(0, 0, s.shape.u.min).applyMatrix4(s.frame)
-      marker.end = new Vector3(0, 0, s.shape.u.max).applyMatrix4(s.frame)
-    }
-    if (s.shape.kind === 'plane') {
-      const { u, v } = s.shape
-      marker.corners = [
-        [u.min, v.min],
-        [u.min, v.max],
-        [u.max, v.max],
-        [u.max, v.min],
-      ].map(([x, y]) => new Vector3(x, y, 0).applyMatrix4(s.frame))
-    }
-    marker.cursor = hit?.point
-    markers.push(marker)
-    const capture = p.mount?.host === host.id && s.shape.kind !== 'point' ? s.radius * 2 : s.radius
-    if (hit && hit.depth > 0 && hit.error <= capture)
-      choices.push({ s, marker, depth: hit.depth, error: hit.error, mount: m })
   }
   choices.sort((a, b) => a.error - b.error || a.depth - b.depth)
-  const best = choices[cycle % choices.length]
-  if (!best)
-    return {
-      markers,
-      valid: false,
-      label: markers.length ? t('Aim at a highlighted mount', '对准高亮安装点') : mountHelp(p.model),
+  // Prefer the nearest clear socket. Keep occupied/blocked locations visible
+  // when there is no available alternative within the capture radius.
+  let failed: Guidance | undefined, selected: Marker | undefined
+  let clear = 0
+  for (const { s, marker, mount } of choices) {
+    const candidate = fullPose(
+      {
+        ...p,
+        mount,
+        loose: undefined,
+        free: undefined,
+        grab: undefined,
+        driver: undefined,
+        joint: undefined,
+        axis: undefined,
+        turn: p.model === 'battery_cell' ? (s.host.turn + (s.port === 'cellA' ? 0 : 2)) % 4 : p.turn,
+      },
+      mountFrame(s.shape, s.frame, mount).multiply(s.fit),
+    )
+    let blocked = false
+    if (!marker.busy) {
+      if (mountIndex(board).children.has(candidate.id)) {
+        const moved = { ...board, parts: board.parts.map((q) => (q.id === candidate.id ? candidate : q)) }
+        blocked = descendants(moved, [candidate]).some((q) => !!obstruction(moved, q))
+      } else blocked = !!obstruction(board, candidate)
     }
-  const { s, marker, mount } = best
-  marker.active = true
-  const candidate = fullPose(
-    {
-      ...p,
-      mount,
-      loose: undefined,
-      free: undefined,
-      grab: undefined,
-      driver: undefined,
-      joint: undefined,
-      axis: undefined,
-    },
-    mountFrame(s.shape, s.frame, mount).multiply(s.fit),
-  )
+    const valid = !marker.busy && !blocked
+    const result = {
+      markers,
+      candidate,
+      roll: s.shape.twist === true,
+      valid,
+      label: blocked
+        ? t('This space is occupied', '此位置已被占用')
+        : marker.busy
+          ? p.model === 'battery_cell' && coverOn(board, s.host.id)
+            ? t('Remove the battery cover first', '请先取下电池盖')
+            : t('Mount occupied', '安装点已占用')
+          : siteLabels[s.port](),
+    }
+    if (!valid) {
+      marker.busy = true
+      if (!failed) {
+        failed = result
+        selected = marker
+      }
+      continue
+    }
+    if (clear++ === cycle) {
+      marker.active = true
+      return result
+    }
+  }
+  if (clear) return mountChoice(board, p, ray, cycle % clear, roll)
+  if (failed && selected) {
+    selected.active = true
+    return failed
+  }
   return {
     markers,
-    candidate,
-    roll: s.shape.twist === true,
-    valid: !marker.busy,
-    label: marker.busy ? t('Mount occupied', '安装点已占用') : siteLabels[s.port](),
+    valid: false,
+    label: markers.length ? t('Aim at a highlighted mount', '对准高亮安装点') : mountHelp(p.model),
   }
 }
 
@@ -422,39 +496,68 @@ export function fibreChoice(board: Board, ray: Ray, first?: string, cycle = 0, r
     markers.push(marker)
     const error = ray.distanceToPoint(at),
       depth = at.clone().sub(ray.origin).dot(ray.direction)
-    if (error < 6 && depth > 0 && start !== host) choices.push({ part: host, marker, error, depth })
+    if (error <= 12 && depth > 0 && start !== host) choices.push({ part: host, marker, error, depth })
   }
   choices.sort((a, b) => a.error - b.error || a.depth - b.depth)
-  const best = choices[cycle % choices.length]
-  if (best) best.marker.active = true
-  const label = best?.marker.busy
-    ? t('Socket occupied', '接口已占用')
-    : !markers.length
-      ? t('Fit an adapter first', '请先安装光纤转接头')
-      : start
-        ? t('Connect other end', '连接另一端')
-        : t('Choose first socket', '选择第一个接口')
-  if (!best || best.marker.busy || !start)
-    return { markers, label, socket: best?.part, valid: !!best && !best.marker.busy }
-  const [source, target] =
-    isFibreSource(start.model) && isFibreTarget(best.part.model) ? [start, best.part] : [best.part, start]
-  const prior = replacing ? index.byId.get(replacing)?.fibre : undefined
-  const links = prior?.links ?? suggestedLinks(board, source, target)
-  const candidate = { ...source, fibre: { target: target.id, links, width: prior?.width ?? (3 as const) } }
-  const route = fibreRoute(board, candidate)
-  const valid = route?.status === 'connected'
-  return {
-    markers,
-    valid,
-    socket: best.part,
-    candidate,
-    label: valid ? t('Connect fibre', '连接光纤') : t('Check fibre length and bend', '检查光纤长度和弯曲'),
+  let failed: Guidance | undefined
+  let count = 0
+  for (const { part, marker } of choices) {
+    if (marker.busy) continue
+    let result: Guidance
+    if (!start)
+      result = { markers, valid: true, socket: part, label: t('Choose first socket', '选择第一个接口') }
+    else {
+      const [source, target] =
+        isFibreSource(start.model) && isFibreTarget(part.model) ? [start, part] : [part, start]
+      const prior = replacing ? index.byId.get(replacing)?.fibre : undefined
+      const links = prior?.links ?? suggestedLinks(board, source, target)
+      const candidate = {
+        ...source,
+        fibre: { target: target.id, links, width: prior?.width ?? (3 as const) },
+      }
+      const valid = fibreRoute(board, candidate)?.status === 'connected'
+      result = {
+        markers,
+        valid,
+        socket: part,
+        candidate,
+        label: valid
+          ? t('Connect fibre', '连接光纤')
+          : t('Check fibre length and bend', '检查光纤长度和弯曲'),
+      }
+      if (!valid) {
+        marker.busy = true
+        failed ??= result
+        continue
+      }
+    }
+    if (count++ === cycle) {
+      marker.active = true
+      return result
+    }
   }
+  if (count) return fibreChoice(board, ray, first, cycle % count, replacing)
+  const best = choices.find((c) => c.part === failed?.socket) ?? choices[0]
+  if (best) best.marker.active = true
+  return (
+    failed ?? {
+      markers,
+      valid: false,
+      socket: best?.part,
+      label: best
+        ? t('Socket occupied', '接口已占用')
+        : !markers.length
+          ? t('Fit an adapter first', '请先安装光纤转接头')
+          : start
+            ? t('Connect other end', '连接另一端')
+            : t('Choose first socket', '选择第一个接口'),
+    }
+  )
 }
 
 const wrapRoll = (a: number) => ((a % (4 * half)) + 4 * half) % (4 * half)
 export function turnMount(p: Part) {
-  if (!p.mount || p.mount.twist === undefined) return
+  if (!p.mount || p.model === 'holder' || p.mount.twist === undefined) return
   return { ...p, turn: (p.turn + 1) % 4, mount: { ...p.mount, twist: wrapRoll(p.mount.twist + half) } }
 }
 function mountHelp(model: string) {
@@ -477,11 +580,14 @@ export function attachments(board: Board, host: Part) {
   if (fibrePort(board, host) && !mountIndex(board).linked.has(fibrePort(board, host)!.id))
     options.push('fiber')
   for (const model of [...mountOnly, ...physicalTools]) {
-    const s = site(board, host, model)
+    if (model === 'battery_cell' && coverOn(board, host.id)) continue
     if (
-      s &&
-      !host.empty &&
-      (s.spacing !== Infinity || !occupied(board, s, { host: host.id, port: s.port }, ''))
+      sites(board, host, model).some(
+        (s) =>
+          s &&
+          !host.empty &&
+          (s.spacing !== Infinity || !occupied(board, s, { host: host.id, port: s.port }, '')),
+      )
     )
       options.push(model)
   }

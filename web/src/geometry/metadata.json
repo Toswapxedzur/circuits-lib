@@ -71,7 +71,7 @@
   {"model":"wire","label":"Metal wire","electrical":"NONE","web":true,"pins":[],"collision":[-14.5,1,-12.5,14.5,4,12.48185746410538],"visual":[-14.5,1,-12.5,14.5,4,12.48185746410538]},
   {"model":"fiber","label":"Optical fiber","electrical":"NONE","web":true,"pins":[],"collision":[-19.5,1,-11.45279471061184,19.5,5.601176198413501,10.597820274394955],"visual":[-19.5,1,-11.45279471061184,19.5,5.601176198413501,10.597820274394955]},
   {"model":"tree","label":"Fiber-optic tree","electrical":"NONE","web":true,"pins":[],"collision":[-9.64027741489562,1,-7.643569747088988,9.64027741489562,46,7.646391669345185],"visual":[-9.64027741489562,1,-7.643569747088988,9.64027741489562,46,7.646391669345185]},
-  {"model":"holder","label":"Tree holder","electrical":"NONE","web":true,"pins":[],"collision":[-7.5,1,-5.5,7.5,18,5.5],"visual":[-7.5,1,-5.5,7.5,18,5.5]},
+  {"model":"holder","label":"Tree holder","electrical":"NONE","web":true,"pins":[],"collision":[-5.5,0,-5.5,5.5,18,5.5],"visual":[-5.5,0,-5.5,5.5,18,5.5]},
   {"model":"guide","label":"Light guide","electrical":"NONE","web":true,"pins":[],"collision":[-19.5,1,-2.5,19.5,5,2.5],"visual":[-19.5,1,-2.5,19.5,5,2.5]},
   {"model":"adapters","label":"Fiber adapters","electrical":"NONE","web":true,"pins":[],"collision":[-11.5,1,-11.5,11.5,10,11.5],"visual":[-11.5,1,-11.5,11.5,10,11.5]},
   {"model":"hooks","label":"Metal hooks","electrical":"NONE","web":true,"pins":[],"collision":[-14.5,1,-10.5,14.5,3,13.5],"visual":[-14.5,1,-10.5,14.5,3,13.5]},

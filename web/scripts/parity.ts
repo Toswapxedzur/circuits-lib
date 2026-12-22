@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { PhysicalWorld } from '../src/sim/physicalWorld'
 import { loadBullet } from '../src/render/physics'
+import { fitFixture } from '../tests/fitFixture'
 import { mountFixture } from '../tests/mountFixture'
 import { hybridFixture, impactFixture } from '../tests/hybridFixture'
 import { fieldFixture } from '../tests/fieldFixture'
@@ -140,6 +141,9 @@ const cases: [Board, number][] = [
     ]),
     100,
   ],
+  [fitFixture(0, false, false), 2],
+  [fitFixture(1), 2],
+  [fitFixture(), 4],
   [mountFixture(false), 4],
   // Paused rooms continue settling free bodies between step requests.
   // Compare this final case on the uninterrupted 50 ms simulation clock.

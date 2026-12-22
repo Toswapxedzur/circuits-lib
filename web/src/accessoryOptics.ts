@@ -76,7 +76,7 @@ export class AccessoryOptics {
   }
 
   // Only replace a direct host ray whose nearest hit was the inlet itself.
-  // The sides still occlude ordinary light, including rays from other parts.
+  // Side hits use the same surface optics as rays from other parts.
   capture(hit: Segment, direction: Vector3) {
     if (hit.part !== this.part) return false
     const at = hit.point.clone().applyMatrix4(this.inverse)

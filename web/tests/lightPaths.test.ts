@@ -90,15 +90,19 @@ test('only optical components cast local light, with a square beam even in crowd
   )
 })
 
-test('double-sided artwork and raised board posts interrupt the beam', () => {
+test('the tree strands attenuate a crossing beam while the solid collar and raised posts block it', () => {
   const laser = part('laser', 36, 0, 26.5 / 65)
   const tree = part('tree', 36, 24)
   const diode = part('photodiode', 36, 48)
   assert.equal(link(diode, laser), 1)
-  const blocked = board(laser, tree, diode)
-  validate(blocked)
-  assert.equal(paths(blocked).beam(laser)?.part, tree)
-  assert.equal(link(diode, laser, tree), 0)
+  const crossing = board(laser, tree, diode)
+  validate(crossing)
+  assert.equal(paths(crossing).beam(laser)?.part, tree)
+  const transmitted = link(diode, laser, tree)
+  assert.ok(transmitted > 0 && transmitted < 1)
+  const raised = { ...tree, y: 6 }
+  assert.ok(paths(board(laser, raised, diode)).beam(laser)?.collar)
+  assert.equal(link(diode, laser, raised), 0)
   const angled = { ...laser, control: (25 - (Math.atan2(10.5, 36) * 180) / Math.PI) / 65 }
   assert.ok(Math.abs(paths(board(angled)).beam(angled)!.point.y - 1) < 1e-5)
 })

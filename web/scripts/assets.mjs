@@ -88,6 +88,35 @@ function sprite(name) {
   return sprites.get(name)
 }
 
+// Keep the approved grids and silhouette, but bake optical plastic in the
+// transparent pass. The connector collar remains solid. Clone shared paint
+// first so a strand never changes a texture on a different component.
+function translucentOptics(id, alpha, select = () => true) {
+  const model = structuredClone(models.get(id))
+  function glaze(sprite) {
+    const key = '$clear_' + alpha + '_' + sprite
+    pixels[key] ??= pixels[sprite].map((row) =>
+      row.replace(/(.{6})(..)/g, (_, rgb, a) =>
+        rgb + Math.round((parseInt(a, 16) * alpha) / 255).toString(16).padStart(2, '0'),
+      ),
+    )
+    return key
+  }
+  for (const e of model.elements) {
+    if (!select(e)) continue
+    e.translucent = true
+    for (const face in e.faces) e.faces[face] = glaze(e.faces[face])
+  }
+  for (const q of model.quads) {
+    q.translucent = true
+    q.sprite = glaze(q.sprite)
+  }
+  models.set(id, model)
+}
+translucentOptics('guide', 100)
+translucentOptics('tree', 145, (e) => e.from[1] >= 8)
+translucentOptics('fiber', 112)
+
 const resolved = new Map()
 function resolve(id, stack = []) {
   if (resolved.has(id)) return resolved.get(id)

@@ -21,7 +21,7 @@ void main() {
   vec3 edge = mat3(ring) * vec3(-normal.y, normal.x, 0.);
   worldNormal = normalize(cross(b.xyz-a.xyz, edge));
   faceUV = vec2(uv.x,(octant+uv.y)*.25);
-  detector = vec4(0.);
+  detector = vec4(instanceColor, 0.);
   gl_Position = projectionMatrix * viewMatrix * vec4(worldPosition,1.);
 }
 `
@@ -69,20 +69,25 @@ export class Fibres {
   private fitted = new Set<string>()
   private sources: Board['parts'] = []
   private batches = new Map<string, T.InstancedMesh>()
+  private channels = new Map<string, string[]>()
+  private colors?: Map<string, number[]>
   private jacket: T.ShaderMaterial
+  private plug: T.ShaderMaterial
 
   constructor(
     private scene: T.Scene,
     private models: Models,
     private glass: T.ShaderMaterial,
   ) {
-    this.jacket = new T.ShaderMaterial({
-      vertexShader: linkVertex,
+    const cable = {
+      defines: { FIBRE: 1 },
       fragmentShader: glass.fragmentShader,
       uniforms: glass.uniforms,
       transparent: true,
       depthWrite: false,
-    })
+    }
+    this.jacket = new T.ShaderMaterial({ ...cable, vertexShader: linkVertex })
+    this.plug = new T.ShaderMaterial({ ...cable, vertexShader: glass.vertexShader })
   }
 
   private remove(mesh: T.InstancedMesh) {
@@ -91,36 +96,61 @@ export class Fibres {
     mesh.dispose()
   }
 
-  update(board: Board) {
+  private illuminate(colors?: Map<string, number[]>) {
+    this.colors = colors
+    const color = new T.Color()
+    for (const [id, ids] of this.channels) {
+      const mesh = this.batches.get(id)!
+      for (let i = 0; i < ids.length; i++) {
+        if (!i || ids[i - 1] !== ids[i]) {
+          const glow = colors?.get(ids[i])
+          if (glow) color.fromArray(glow)
+          else color.setRGB(0, 0, 0)
+        }
+        mesh.setColorAt(i, color)
+      }
+      mesh.instanceColor!.needsUpdate = true
+    }
+  }
+
+  update(board: Board, colors?: Map<string, number[]>) {
     if (this.parts !== board.parts) {
       this.sources = board.parts.filter((p) => p.fibre)
       this.fitted.clear()
       if (this.sources.length)
         for (const p of board.parts)
           if (p.model === 'adapters' && p.mount?.port === 'optic') this.fitted.add(p.mount.host)
-    } else if (!this.sources.length || (this.runtime === board.runtime && this.gravity === board.gravity))
+    } else if (!this.sources.length || (this.runtime === board.runtime && this.gravity === board.gravity)) {
+      if (this.sources.length && this.colors !== colors) this.illuminate(colors)
       return
+    }
     this.parts = board.parts
     this.runtime = board.runtime
     this.gravity = board.gravity
+    this.channels.clear()
     const groups = new Map<string, { starts: T.Matrix4[]; ends: T.Matrix4[] }>()
-    const add = (id: string, start: T.Matrix4, end?: T.Matrix4) => {
+    const add = (id: string, start: T.Matrix4, channel?: string, end?: T.Matrix4) => {
       if (!groups.has(id)) groups.set(id, { starts: [], ends: [] })
       const batch = groups.get(id)!
       batch.starts.push(start)
+      if (channel) {
+        if (!this.channels.has(id)) this.channels.set(id, [])
+        this.channels.get(id)!.push(channel)
+      }
       if (end) batch.ends.push(end)
     }
     for (const part of this.sources) {
       const route = fibreRoute(board, part)
       if (route?.status !== 'connected') continue
+      const channel = 'fibre:' + part.id
       for (const [i, end] of route.ends.entries()) {
         // Explicit fittings have their own selectable instance. Legacy
         // connections still supply a fitting at either unoccupied socket.
         if (end.adapter && !this.fitted.has(i ? route.target.id : part.id)) add(end.adapter, end.pose)
-        add('$fibrePlug', end.pose.clone().multiply(plug))
+        add('$fibrePlug', end.pose.clone().multiply(plug), channel)
       }
       const rings = sections(route.points)
-      for (let i = 1; i < rings.length; i++) add('$fibreLink' + route.width, rings[i - 1], rings[i])
+      for (let i = 1; i < rings.length; i++) add('$fibreLink' + route.width, rings[i - 1], channel, rings[i])
     }
     for (const [id, mesh] of this.batches) {
       const group = groups.get(id)
@@ -139,7 +169,11 @@ export class Fibres {
           const attribute = new T.InstancedBufferAttribute(new Float32Array(size * 16), 16)
           geometry.setAttribute('endRing', attribute.setUsage(T.DynamicDrawUsage))
         }
-        mesh = new T.InstancedMesh(geometry, ends.length ? this.jacket : this.glass, size)
+        mesh = new T.InstancedMesh(
+          geometry,
+          ends.length ? this.jacket : id === '$fibrePlug' ? this.plug : this.glass,
+          size,
+        )
         mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
         mesh.renderOrder = 2
         this.scene.add(mesh)
@@ -155,11 +189,13 @@ export class Fibres {
         attr.needsUpdate = true
       }
     }
+    this.illuminate(colors)
   }
 
   dispose() {
     for (const mesh of this.batches.values()) this.remove(mesh)
     this.batches.clear()
     this.jacket.dispose()
+    this.plug.dispose()
   }
 }

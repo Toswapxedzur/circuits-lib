@@ -217,7 +217,7 @@ export function imported(raw: unknown): World {
   const input = raw as World & { format: string }
   if (input?.format !== 'circuitslib-1') throw Error('Unrecognized circuit format')
   validateSnapshot(input)
-  if (input.board.mode === '3d' && invalidPlacementIndex(input.board) >= 0)
+  if (input.board.mode === '3d' && invalidPlacementIndex(input.board, 'restore') >= 0)
     throw Error('Unsupported or overlapping parts')
   const charges: Charges = Object.create(null)
   for (const p of input.board.parts)

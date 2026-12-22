@@ -32,7 +32,9 @@ To merge, commit both branches, switch to the destination, then open **Merge**. 
 
 ## Mechanics and environment
 
-**Fitting parts**. Select a light, battery, shaft or rod and choose a compatible accessory from its popover, or pick one from Parts. Blue markers show where it can fit. Gray markers are occupied. Use **Tab** to cycle overlapping targets. Adapters fit optical ports, the tree fits a holder over a lamp or LED, and a battery cover keeps the cell in its tray. Remove the fittings before releasing the host as a loose body.
+**Fitting parts**. Select a light, battery, shaft or rod and choose a compatible accessory from its popover, or pick one from Parts. Move near a marker to snap to the nearest clear fitting. The preview follows the pointer between sockets. Gray markers indicate a busy or blocked fit. The holder grips the sides of the light’s plate and turns with it. A fitted tree, guide or fibre carries the source color and brightness. Use **Tab** to cycle overlapping targets. Adapters fit optical ports, the tree fits a holder over a lamp or LED, and a battery cover keeps the cell in its tray. Remove the fittings before releasing the host as a loose body.
+
+**Battery cases** start empty. Fit a 1.5 V cell into either bay for 1.5 V or fill both for 3 V. Remove the lid before adding or moving a cell. Previously saved fixed-voltage packs retain their ratings.
 
 Drag a metal hook along a probe or light guide to slide it. Scroll while dragging to roll around the rod, or press **R** for a quarter turn. The hook keeps that setting until moved. Pull it clear and drop it to release it. A magnet can also slide and turn on a yellow plate set to steel. Loose tools fall and collide even with the electrical clock paused. Drag the point you want to hold, scroll to change depth away from mounts and release to let go. The maze probe has physical contact and no scoring circuit.
 
@@ -89,7 +91,7 @@ The first offline cache contains about 28 MB of raw files, including the embedde
 
 ## Kit behavior
 
-The 3D drawer groups 148 entries by family, including rating variants. The 21 original IDs still work in schematics, saved worlds and desktop layout files. Use **Export** for boards containing new parts. A long wire mounts by its two ends and conducts at each top stud. Leave room for the crank, fan, magnetic head, crossing barrier and optical stands to turn.
+The 3D drawer groups parts by family, including rating variants. The 21 original IDs still work in schematics, saved worlds and desktop layout files. Use **Export** for boards containing new parts. A long wire mounts by its two ends and conducts at each top stud. Leave room for the crank, fan, magnetic head, crossing barrier and optical stands to turn.
 
 The analog meters use 0–6 V and 0–100 mA scales. Hover the moving scale or hold the meter for the signed value. The T resistor divides a 1,010 Ω track at its center contact. The generator models voltage proportional to crank speed. The reed responds to magnets and manual input. The microphone, tilt, touch, vibration and IR controls use simulated inputs. The PNP uses the desktop NPN approximation.
 

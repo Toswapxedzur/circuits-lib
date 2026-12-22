@@ -4,9 +4,13 @@ import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import * as T from 'three'
+import { suggestedLinks } from '../src/fibre'
 import { LightGeometry } from '../src/lightGeometry'
+import { paths } from '../src/lightPaths'
 import { Fibres } from '../src/render/fibre'
+import { LightingEncoder } from '../src/render/lightingFrame'
 import { decodeModels } from '../src/render/models'
+import { installBatch, traceBatch } from '../src/sim/sourceBatch'
 import type { Board, Part } from '../src/types'
 
 const web = fileURLToPath(new URL('../', import.meta.url))
@@ -17,6 +21,83 @@ const models = decodeModels(
   new Uint8Array(readFileSync(generated + 'parts.bin')).buffer,
 )
 const board = (...parts: Part[]): Board => ({ title: '', mode: '3d', cols: 16, rows: 16, parts })
+
+test('guide and tree have transmissive bodies with a separate solid collar', () => {
+  const tree = models.get('tree')!
+  assert.equal(tree.solid!.boundingBox!.max.y, 8)
+  assert.equal(tree.glass!.boundingBox!.max.y, 46)
+  assert.ok(models.get('guide')!.glass)
+  assert.equal(models.get('guide')!.solid, undefined)
+  const laser: Part = { model: 'laser', id: 'laser', x: 48, y: 0, z: 24, turn: 0 }
+  const guide: Part = { model: 'guide', id: 'guide', x: 48, y: 8.5, z: 72, turn: 0 }
+  const target: Part = { model: 'photodiode', id: 'target', x: 48, y: 0, z: 120, turn: 0 }
+  const traced = paths(board(laser, guide, target))
+  assert.equal(traced.beam(laser)?.part, guide)
+  assert.ok(traced.receiver(target, 0))
+  assert.equal(paths(board(laser, { ...guide, opacity: 1 }, target)).receiver(target, 0), undefined)
+})
+
+test('a collimator carries the received spectrum through worker transport and stops when the laser shuts off', () => {
+  const laser: Part = { model: 'laser', id: 'laser', x: 48, y: 0, z: 24, turn: 0, tint: 'blue' }
+  const input: Part = { model: 'collimator', id: 'input', x: 48, y: 7, z: 72, turn: 2 }
+  const target: Part = { model: 'photodiode', id: 'target', x: 84, y: 0, z: 144, turn: 0 }
+  const b = { ...board(laser, input, target), ambient: 0 }
+  input.fibre = { target: target.id, width: 3, links: suggestedLinks(b, input, target) }
+  const exit = paths(b)
+    .segments(laser)
+    .find((s) => s.part === target)!
+  assert.ok(exit.startPower > 0)
+  const batched = structuredClone(b)
+  installBatch(batched, structuredClone(traceBatch(b, ['laser'])))
+  for (const design of [b, batched]) {
+    const encoder = new LightingEncoder()
+    const on = encoder.encode(design, { laser: { voltage: 5, current: 0.02 } })!
+    assert.deepEqual(on.detectors.get('fibre:input'), [0, 0, exit.startPower])
+    assert.equal(encoder.encode(design, {})!.detectors.has('fibre:input'), false)
+  }
+})
+
+test('both plugs and every link follow LED current without rebuilding their transforms', () => {
+  const led: Part = { model: 'led', id: 'led', x: 24, y: 0, z: 24, turn: 0, tint: 'green' }
+  const diode: Part = { model: 'photodiode', id: 'diode', x: 84, y: 0, z: 144, turn: 0 }
+  const fitting = (p: Part): Part => ({
+    ...p,
+    id: p.id + '-adapter',
+    model: 'adapters',
+    mount: { host: p.id, port: 'optic' },
+  })
+  const b = { ...board(led, diode, fitting(led), fitting(diode)), ambient: 0 }
+  led.fibre = { target: diode.id, width: 3, links: suggestedLinks(b, led, diode) }
+  const scene = new T.Scene()
+  const glass = new T.ShaderMaterial({ transparent: true, depthWrite: false })
+  const fibres = new Fibres(scene, models, glass)
+  const encoder = new LightingEncoder()
+  const rated = paths(b).beam(led)!.startPower
+  assert.ok(rated > 0)
+  fibres.update(b)
+  const meshes = (scene.children as T.InstancedMesh[]).filter((mesh) => mesh.instanceColor)
+  assert.deepEqual(
+    meshes.map((m) => m.count).sort((a, b) => a - b),
+    [2, led.fibre.links],
+  )
+  const versions = meshes.map((m) => m.instanceMatrix.version)
+  for (const gain of [1, 0.5, 0]) {
+    const frame = encoder.encode(b, { led: { voltage: 3, current: 0.02 * gain } })!
+    fibres.update(b, frame.detectors)
+    assert.deepEqual(
+      meshes.map((m) => m.instanceMatrix.version),
+      versions,
+    )
+    for (const mesh of meshes)
+      for (let i = 0; i < mesh.count; i++) {
+        const color = new T.Color()
+        mesh.getColorAt(i, color)
+        assert.deepEqual(color.toArray(), [0, Math.fround(rated * gain), 0])
+      }
+  }
+  fibres.dispose()
+  glass.dispose()
+})
 
 test('clear C fittings and four jacket widths retain the ribbing, greyscale alpha and seams', () => {
   const art = JSON.parse(readFileSync(web + 'art/fibre-models.json', 'utf8'))

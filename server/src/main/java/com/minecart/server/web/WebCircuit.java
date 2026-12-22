@@ -147,7 +147,7 @@ final class WebCircuit {
             if (part.has("params")) parameters(model, part);
             if (part.has("ejected")) {
                 require(mode.equals("3d") && (model.model.equals("battery") || model.model.equals("battery_3v")));
-                require(!bool(part, "ejected") || !loose(part));
+                require(!bool(part, "ejected") || (!loose(part) && !part.has("caseCells")));
             }
             if (mode.equals("2d")) {
                 require(!model.web && numbers(part, "pins", 64, COORD_LIMIT).length == model.pins.length);
@@ -168,6 +168,12 @@ final class WebCircuit {
             JsonObject m = object(p, "mount");
             String host = string(m, "host"), port = string(m, "port");
             require(byId.containsKey(host) && !host.equals(string(p, "id")));
+            JsonObject parent = byId.get(host);
+            if (port.equals("cellA") || port.equals("cellB"))
+                require(parent.has("caseCells") && !loose(parent) && m.size() == 2);
+            if (port.equals("tray"))
+                require(Set.of("battery", "battery_3v").contains(string(parent, "model")) && !loose(parent)
+                        && (!parent.has("ejected") || !bool(parent, "ejected")));
             // Continuous surfaces may accept several parts. The shared geometry
             // worker tests local bounds, mating frames and clearance.
             if (!port.equals("rod") && !port.equals("face")) require(seats.add(host + ":" + port));
@@ -209,8 +215,10 @@ final class WebCircuit {
                 }
                 // The geometry worker validates socket references and span lengths.
             }
+            case "caseCells" -> require(bool(part, key)
+                    && Set.of("battery", "battery_3v").contains(string(part, "model")));
             case "free" -> require(bool(part, key) && loose(part)
-                    && Set.of("probe", "hooks", "magnet", "rotor").contains(string(part, "model")));
+                    && Set.of("probe", "hooks", "magnet", "rotor", "battery_cell").contains(string(part, "model")));
             case "mount" -> {
                 JsonObject mount = object(part, key);
                 require(!loose(part) && !part.has("driver") && !part.has("joint"));
@@ -222,6 +230,7 @@ final class WebCircuit {
                     case "face" -> "magnet".equals(string(part, "model"));
                     case "crown" -> "tree".equals(string(part, "model"));
                     case "tray" -> "cover".equals(string(part, "model"));
+                    case "cellA", "cellB" -> "battery_cell".equals(string(part, "model"));
                     case "shaft" -> "rotor".equals(string(part, "model"));
                     default -> false;
                 });
@@ -411,7 +420,10 @@ final class WebCircuit {
                     && (!p.has("axis") || string(p, "axis").equals("y"))) hubs.add(new Seat(p, 3.5));
         }
         Set<String> driven = new HashSet<>();
+        Map<String, Integer> installedCells = new HashMap<>();
         byId.forEach((id, part) -> {
+            if (part.has("mount") && string(part, "model").equals("battery_cell"))
+                installedCells.merge(string(object(part, "mount"), "host"), 1, Integer::sum);
             if (part.has("motor") && bool(part, "motor")) driven.add(id);
             if (!hubs.isEmpty() && string(part, "model").equals("slowmotor") && !loose(part)
                     && hubs.contains(new Seat(part, 15.5))) driven.add(id);
@@ -446,7 +458,8 @@ final class WebCircuit {
             // sensor's manual background with redirected sunlight.
             Double irradiance = computed && device.has("optical")
                     ? number(device.getAsJsonObject("optical").get("base"), 0, 1) : null;
-            validateDevice(model, part, mode.equals("2d"), kind, coords, params, ambient, computed, driven.contains(id), irradiance);
+            validateDevice(model, part, mode.equals("2d"), kind, coords, params, ambient, computed,
+                    driven.contains(id), irradiance, installedCells.getOrDefault(id, 0));
             // A loose or tripped capacitor has no native edge, but retains its
             // last committed charge until it is reconnected or explicitly reset.
             if (kind == Kind.NONE && (model.electrical.equals("CAPACITOR") || expansionCapacitor(model))) {
@@ -551,8 +564,9 @@ final class WebCircuit {
 
     /** A peer must not supply one board for rendering and another for simulation. */
     private static void validateDevice(Model spec, JsonObject part, boolean flat, Kind kind, double[] coords,
-                                       double[] params, double ambient, boolean computed, boolean driven, Double irradiance) {
-        if (loose(part)) {
+                                       double[] params, double ambient, boolean computed, boolean driven,
+                                       Double irradiance, int installedCells) {
+        if (loose(part) || spec.model.equals("battery_cell") && part.has("mount")) {
             require(!flat && kind == Kind.NONE && params.length == 0 && coords.length == 0);
             return;
         }
@@ -595,6 +609,14 @@ final class WebCircuit {
         }
         if (tripped) {
             require(params.length == 0);
+            return;
+        }
+        if (part.has("caseCells")) {
+            // Case terminals are the only electrical nodes. Both the peer's
+            // and the worker's voltage must follow the actual installed cells.
+            if (installedCells == 0) require(kind == Kind.NONE && params.length == 0);
+            else require(kind == Kind.BATTERY && params.length == 2 && params[0] == 1.5 * installedCells
+                    && params[1] == parameters(spec, part)[1]);
             return;
         }
         if (computed && spec.model.equals("reed") && control <= .5) {

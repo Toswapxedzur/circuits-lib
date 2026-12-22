@@ -101,3 +101,74 @@ for (const family of ['expansion', 'square', 'fibre', 'field']) {
   Object.assign(labels, names)
 }
 roles.EXPANSION = expansion.join(' ')
+
+// Separate the existing cell artwork from its tray at bake time. A free
+// cell has a different shell. The fitted variant uses the actual bay size.
+const tray = art.battery.elements
+const inserts = tray.slice(-10)
+if (inserts.some(({ from, to }) => from[1] < 4 || from[0] < -8.5 || to[0] > 8.5 || from[2] === to[2]))
+  throw Error('Check the two battery inserts before building the case')
+art.$emptyCase = { ...art.battery, id: '$emptyCase', elements: tray.slice(0, -10) }
+art.$seatedCell = {
+  ...art.battery_cell,
+  id: '$seatedCell',
+  elements: inserts.slice(0, 5).map((e) => ({
+    ...e,
+    from: [e.from[0], e.from[1] - 7, e.from[2] - 3.5],
+    to: [e.to[0], e.to[1] - 7, e.to[2] - 3.5],
+  })),
+}
+
+// The emitter's plate is nine pixels across. Each cheek sits flush on a
+// side wall, with a one-pixel shoulder resting on the top face. Keep the
+// full seven-pixel light well open until the tree ferrule starts at y=13.
+const clamp = art.holder
+const walls = []
+for (const side of [-1, 1]) {
+  const offset = side < 0 ? 0 : 6
+  function wall(i, x0, y0, z0, x1, y1, z1) {
+    walls.push({
+      ...clamp.elements[offset + i],
+      from: [side < 0 ? -x1 : x0, y0, z0],
+      to: [side < 0 ? -x0 : x1, y1, z1],
+    })
+  }
+  wall(0, 4.5, 0, -2.5, 5.5, 4, 2.5)
+  wall(1, 3.5, 4, -2.5, 5.5, 6, 2.5)
+  wall(2, 3.5, 6, -3.5, 5.5, 13, 3.5)
+  wall(2, 2.5, 13, -2.5, 5.5, 18, 2.5)
+  walls.push({
+    ...clamp.elements[offset + 3],
+    from: [-3.5, 6, side < 0 ? -5.5 : 3.5],
+    to: [3.5, 13, side < 0 ? -3.5 : 5.5],
+  })
+  walls.push({
+    ...clamp.elements[offset + 3],
+    from: [-3.5, 13, side < 0 ? -5.5 : 2.5],
+    to: [3.5, 18, side < 0 ? -2.5 : 5.5],
+  })
+  wall(4, 3.5, 13, -3.5, 4.5, 18, -2.5)
+  wall(5, 3.5, 13, 2.5, 4.5, 18, 3.5)
+}
+clamp.elements = walls
+for (const b of [clamp.collision, clamp.visual]) {
+  b.from = [-5.5, 0, -5.5]
+  b.to = [5.5, 18, 5.5]
+}
+
+// A nine-wide wire centered on x=±12 reaches the edge at ±7.5. Keep
+// the legacy battery untouched and leave room for both terminal runs on
+// the new case, including the lid. Preserve the contact and base geometry.
+function width(e, max, original) {
+  const shift = ([x, y, z]) => [(x * max) / original, y, z]
+  return { ...e, from: shift(e.from), to: shift(e.to) }
+}
+art.$emptyCase.elements = art.$emptyCase.elements.map((e) =>
+  e.from[1] >= 4 && Math.abs(e.from[0]) <= 8.5 ? width(e, 7.25, 8.5) : e,
+)
+art.$seatedCell.elements = art.$seatedCell.elements.map((e) => width(e, 7.25, 8.5))
+art.$caseLid = {
+  ...art.cover,
+  id: '$caseLid',
+  elements: art.cover.elements.map((e) => width(e, 7.45, e.from[1] === 6 ? 10.5 : 9.5)),
+}

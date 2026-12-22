@@ -21,7 +21,7 @@ import type { Part } from './types'
 import './parts.css'
 import { Button, Panel } from './ui'
 import { language, t } from './i18n'
-import { drawerName, matchesPart, searchParts } from './partNames'
+import { partName, drawerName, matchesPart, searchParts } from './partNames'
 import type { Renderer } from './render'
 
 function Thumbnail({
@@ -96,7 +96,7 @@ export function Hotbar({
     <nav className={'hotbar surface' + (flat ? ' legacy-slots' : '')} aria-label={t('Hotbar', '快捷栏')}>
       {(flat ? deck.slice(1) : [...deck.slice(1, 10), '']).map((m, j) => {
         const n = flat ? j + 1 : (j + 1) % 10
-        const title = !n ? t('Cursor', '光标') : m ? drawerLabel(m) : t('Empty slot', '空槽位')
+        const title = !n ? t('Cursor', '光标') : m ? drawerLabel(m, flat) : t('Empty slot', '空槽位')
         return (
           <Button
             key={n}
@@ -175,7 +175,8 @@ const categories: Record<keyof typeof snapGroups, string> = {
 }
 const tabs = { Catalog: '目录', Collections: '集合', Modules: '模块' }
 type Tab = keyof typeof tabs
-function drawerLabel(model: string) {
+function drawerLabel(model: string, flat = false) {
+  if (flat) return partName(model, language())
   return drawerName(model, language())
 }
 export function Drawer(props: DrawerProps) {
@@ -194,7 +195,9 @@ export function Drawer(props: DrawerProps) {
       ? ['junction', ...schematic]
       : physical
   const parts = searchParts(
-    family === 'recent' ? recent : family === 'favorites' ? favorites : available,
+    (family === 'recent' ? recent : family === 'favorites' ? favorites : available).filter(
+      (m) => flat || m !== 'battery_3v',
+    ),
     query,
     flat,
   )
@@ -327,7 +330,7 @@ export function Drawer(props: DrawerProps) {
                 <button
                   data-model={m}
                   id={'item-' + i}
-                  aria-label={drawerLabel(m)}
+                  aria-label={drawerLabel(m, flat)}
                   aria-pressed={i === focus}
                   onFocus={() => point(i)}
                   onPointerMove={() => {
@@ -341,12 +344,12 @@ export function Drawer(props: DrawerProps) {
                   {deck.includes(m) && (
                     <Check className="in-hand" aria-label={t('In hand', '已加入元件栏')} />
                   )}
-                  <span>{drawerLabel(m)}</span>
+                  <span>{drawerLabel(m, flat)}</span>
                 </button>
                 {!flat && (
                   <Button
                     className="favorite-item"
-                    label={t('Favorite ', '收藏 ') + drawerLabel(m)}
+                    label={t('Favorite ', '收藏 ') + drawerLabel(m, flat)}
                     aria-pressed={favorites.includes(m)}
                     onClick={() => toggleFavorite(m)}
                   >
@@ -412,7 +415,11 @@ function ShelfView({
     if (!creating) return []
     const choices = modules
       ? board.parts.map((p) => ({ id: p.id, model: p.model, pos: location(p, flat) }))
-      : (flat ? ['junction', ...schematic] : physical).map((model) => ({ id: model, model, pos: '' }))
+      : (flat ? ['junction', ...schematic] : physical.filter((m) => m !== 'battery_3v')).map((model) => ({
+          id: model,
+          model,
+          pos: '',
+        }))
     return choices.filter(({ model }) => matchesPart(model, query, flat))
   }, [board.parts, modules, creating, flat, query])
   const kind = modules ? 'module' : 'collection'
@@ -582,7 +589,7 @@ function ShelfView({
               }}
             >
               <Thumbnail renderer={renderer} model={model} flat={flat} />
-              <span>{drawerLabel(model)}</span>
+              <span>{drawerLabel(model, flat)}</span>
               <small>{pos}</small>
               {ids.has(id) && <Check />}
             </button>
@@ -616,7 +623,7 @@ function ShelfView({
           const preview =
             parts
               .slice(0, 8)
-              .map((part) => drawerLabel(typeof part === 'string' ? part : part.model))
+              .map((part) => drawerLabel(typeof part === 'string' ? part : part.model, flat))
               .join(t(', ', '、')) + (parts.length > 8 ? '…' : '')
           return (
             <div key={item.id} className="part-saved">

@@ -47,7 +47,10 @@ test('off-board, misaligned, and overlapping placements are blocked, unsupported
   const left = part('resistor', 12)
   const right = part('switch', 48, 0, 0, 3)
   assert.equal(validPlacement(board(left), part('led', 36)), false)
-  assert.equal(validPlacement(board(left), part('wire_2', 18, 0, 5)), true)
+  // A bridge above the resistor body clips it. A wire extending out
+  // from its end stud still has room.
+  assert.equal(validPlacement(board(left), part('wire_2', 18, 0, 5)), false)
+  assert.equal(validPlacement(board(left), part('wire_2', 30, 0, 5)), true)
   assert.equal(snap(board(left), 'wire_2', 24, 0, 0, 0).valid, true)
   const stack = board(left, { ...right, z: 12 })
   const bridge = snap(stack, 'resistor', 24, 0, 0, 0)

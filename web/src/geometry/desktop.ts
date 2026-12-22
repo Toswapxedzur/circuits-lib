@@ -73,7 +73,7 @@ export function importDesktop(raw: unknown): Board {
 
 export function exportDesktop(board: Board): string {
   if (board.mode !== '3d') throw Error('Desktop placement files require a 3D board')
-  if (board.parts.some((p) => !models.has(p.model) || p.group || p.lead))
+  if (board.parts.some((p) => !models.has(p.model) || p.group || p.lead || p.caseCells || p.mount || p.free))
     throw Error('This layout uses web-only parts. Use Export to keep the full circuit.')
   return JSON.stringify(
     board.parts.map((p) => {

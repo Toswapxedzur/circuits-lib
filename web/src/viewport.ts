@@ -11,10 +11,12 @@ import {
   lengths,
   validLeads,
 } from './cables'
+import { blockedEdit } from './clearance'
 import { placeAlongRay, clipAlongRay } from './placementRay'
 import { aimGrab, beginGrab } from './grab'
 import {
   coverOn,
+  sealedCell,
   mountIndex,
   mountAnchor,
   availableSocket,
@@ -475,9 +477,14 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       guidance = mountChoice(live, { ...p, turn: angle }, aim, depthIndex, roll)
       let part = guidance.candidate
       if (!part) {
-        if (needsMount(p.model) || g?.kind === 'grab') {
-          if (g?.kind === 'grab') guidance.label = ''
+        if (g?.kind === 'grab') {
+          guidance.label = ''
           return
+        }
+        if (needsMount(p.model)) {
+          const point = plane(layer ?? 0) ?? ray.ray.at(distance, new Vector3())
+          const floating = { ...p, x: point.x, y: point.y, z: point.z, mount: undefined, turn: angle }
+          return { part: floating, valid: false, reason: guidance.label }
         }
         const hit = layer === undefined ? r.pickRay(ray, p.id, depthIndex) : null
         const at = hit?.point ?? plane(layer ?? 0)
@@ -487,7 +494,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
           ...p,
           x: at.x,
           z: at.z,
-          y: Math.max(0, at.y) + 1,
+          y: Math.max(0, at.y) + (p.model === 'battery_cell' ? 3.25 : 1),
           turn: angle,
           material: p.material ?? (p.model === 'hooks' ? 'steel' : undefined),
           loose: true,
@@ -499,7 +506,12 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         guidance.valid = true
       }
       if (parts.length === 1) return { part, valid: guidance.valid, reason: guidance.label }
-      const updated = mountIndex(settleMounts(drop(live, [part, ...parts.slice(1)])))
+      const moved = settleMounts(drop(live, [part, ...parts.slice(1)]))
+      if (guidance.valid && blockedEdit(moved, board)) {
+        guidance.valid = false
+        guidance.label = t('This space is occupied', '此位置已被占用')
+      }
+      const updated = mountIndex(moved)
       const group = parts.map((q) => updated.byId.get(q.id)!).filter(Boolean)
       return { part, group, valid: guidance.valid && group.length === parts.length, reason: guidance.label }
     }
@@ -582,11 +594,15 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       project(pos)
       const p = g.part,
         group = g.drag ?? [p]
+      if (!g.clone && sealedCell(board, p) && !group.some((q) => q.id === p.mount!.host)) {
+        guidance = { label: t('Remove the battery cover first', '请先取下电池盖'), valid: false, markers: [] }
+        return
+      }
       if (!g.clone && group.some((q) => q.locked || !board.parts.includes(q))) return
       if (guided(group[0].model) && group.every((q, i) => !i || q.mount))
         return accessory(group, g.turn ?? p.turn)
       if (group.some((q) => q.loose)) return
-      return placeAlongRay(board, group, ray.ray, g.turn ?? p.turn, {
+      return placeAlongRay(live, group, ray.ray, g.turn ?? p.turn, {
         grab: g.anchor,
         layer: layer ?? (!g.moved && depthIndex === 0 ? Math.min(...group.map((q) => q.y)) : undefined),
         cycle: depthIndex,
@@ -610,7 +626,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       if (guided(root.model) && carry.parts.every((q, i) => !i || q.mount))
         return accessory(carry.parts, turn)
       const grab = externalItem?.grab?.clone().add(new Vector3(root.x, root.y, root.z))
-      return placeAlongRay(board, carry.parts, ray.ray, turn, {
+      return placeAlongRay(live, carry.parts, ray.ray, turn, {
         grab,
         pin: terminal,
         layer,
@@ -647,14 +663,14 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       const matches = (top: boolean) =>
         JSON.stringify(contacts(candidate, top)) === JSON.stringify(contacts(support, top))
       if (matches(false) && matches(true) && contacts(candidate, false).length) {
-        const result = groupPlacement(board, [candidate])
+        const result = groupPlacement(live, [candidate])
         return result
       }
       return { part: candidate, valid: false, reason: t('Different terminals', '接线柱不匹配') }
     }
     const base = placement({ ...board, parts: [] }, tool, 0, 0, 0, 0, source).part
     const grab = externalItem?.grab?.clone().add(new Vector3(base.x, base.y, base.z))
-    return placeAlongRay(board, [base], ray.ray, turn, {
+    return placeAlongRay(live, [base], ray.ray, turn, {
       freshCable: flexible(base),
       grab,
       pin: terminal,
@@ -787,7 +803,10 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         ) {
           if (flexible(p) && hit.channel) g.kind = 'cable'
           else if (g.pin >= 0 && !p.model.startsWith('wire_')) g.kind = 'wire'
-          else if (hit.channel === 'ejected' || (p.model === 'battery' && hit.channel === 'raised'))
+          else if (
+            hit.channel === 'ejected' ||
+            (p.model === 'battery' && !p.caseCells && hit.channel === 'raised')
+          )
             g.kind = 'cell'
         }
         if (!e.altKey && !p.locked) {

@@ -19,9 +19,9 @@ export function mountFixture(live = true): Board {
   if (live) {
     const p = add('probe', 60, 96)
     Object.assign(p, { free: true, loose: true, y: 4 })
-    add('hooks', 60, 96, 'hooks', { port: 'rod', host: 'probe', u: 7.75, twist: 0.4 })
+    add('hooks', 60, 96, 'hooks', { port: 'rod', host: 'probe', u: 7.75, twist: 1.5 })
   } else {
-    add('hooks', 72, 48, 'hooks', { port: 'rod', host: 'guide', u: 7.75, twist: 0.4 })
+    add('hooks', 72, 48, 'hooks', { port: 'rod', host: 'guide', u: 7.75, twist: 1.5 })
     add('adapters', 24, 24, 'cap', { port: 'optic', host: 'led' })
     add('adapters', 108, 24, 'receiver', { port: 'optic', host: 'photodiode' })
     parts[0].fibre = { target: 'photodiode', width: 3, links: 26 }

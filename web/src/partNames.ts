@@ -156,12 +156,16 @@ export function partName(model: string, locale: 'en' | 'zh-CN') {
 }
 
 export function drawerName(model: string, locale: 'en' | 'zh-CN') {
+  if (model === 'battery' || model === 'battery_3v') return locale === 'zh-CN' ? '双节电池盒' : 'Battery case'
+  if (model === 'battery_cell') return locale === 'zh-CN' ? '1.5 V 电池' : '1.5 V cell'
   if (model === 'fiber') return locale === 'zh-CN' ? '光纤' : 'Optical fibre'
   if (model === 'adapters') return locale === 'zh-CN' ? '光纤转接头' : 'Fibre adapter'
   return partName(model, locale)
 }
 
 const aliases: Record<string, string> = {
+  battery: 'battery case holder 3v 双节电池盒',
+  battery_cell: 'AA 1.5V battery 单节电池',
   led: '红色发光二极管',
   led_green: '绿色发光二极管',
   rgb: '彩色发光二极管',

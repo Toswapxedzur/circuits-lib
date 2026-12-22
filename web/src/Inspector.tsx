@@ -6,7 +6,19 @@ import { RotateCcw, RotateCw, Trash2 } from 'lucide-react'
 import { measurable, catalog, invalidPlacementIndex, isHolder, momentary, toggled } from './board'
 import { Button, label, Panel, replace } from './ui'
 import type { EditorProps, Part } from './types'
-import { attachments, coverOn, fibrePort, mountIndex, physicalTools, settleMounts, guided } from './mounts'
+import { caseVoltage } from './cells'
+import { drawerName } from './partNames'
+import { language } from './i18n'
+import {
+  sealedCell,
+  attachments,
+  coverOn,
+  fibrePort,
+  mountIndex,
+  physicalTools,
+  settleMounts,
+  guided,
+} from './mounts'
 import { validate, uid } from './worlds'
 import { measure } from './flat/symbol'
 import { neighbors } from './modules'
@@ -266,26 +278,39 @@ export function Inspector({
       return false
     }
   }
-  const custom = p.params?.some((v, i) => v !== spec?.params[i])
+  const cell = board.mode === '3d' && p.model === 'battery_cell' && (p.mount || p.free)
+  const custom = !p.caseCells && !cell && p.params?.some((v, i) => v !== spec?.params[i])
   const name =
-    custom && p.model.startsWith('resistor_')
-      ? t('Resistor', '电阻')
-      : custom && spec?.kind === 'CAPACITOR'
-        ? t('Capacitor', '电容')
-        : custom && p.model === 'battery_3v'
-          ? t('Battery', '电池组')
-          : label(p.model)
+    p.caseCells || cell
+      ? drawerName(p.model, language())
+      : custom && p.model.startsWith('resistor_')
+        ? t('Resistor', '电阻')
+        : custom && spec?.kind === 'CAPACITOR'
+          ? t('Capacitor', '电容')
+          : custom && p.model === 'battery_3v'
+            ? t('Battery', '电池组')
+            : label(p.model)
   return (
     <Panel title={name} side={left ? 'left inspector' : 'right inspector'} close={() => select(null)}>
       {board.mode === '3d' && (
         <div className="mount-options">
           {attachments(board, p).map((model) => (
             <button key={model} onClick={() => editor.setTool(model)}>
-              + {label(model)}
+              + {drawerName(model, language())}
             </button>
           ))}
-          {p.mount && physicalTools.has(p.model) && (
-            <button disabled={p.locked} onClick={() => update({ mount: undefined, loose: true, free: true })}>
+          {p.mount && physicalTools.has(p.model) && !sealedCell(board, p) && (
+            <button
+              disabled={p.locked}
+              onClick={() =>
+                update({
+                  mount: undefined,
+                  loose: true,
+                  free: true,
+                  y: p.model === 'battery_cell' ? p.y + 8 : p.y,
+                })
+              }
+            >
               {t('Detach', '取下')}
             </button>
           )}
@@ -348,7 +373,11 @@ export function Inspector({
           <StandControls scene={scene} p={p} edit={edit} notice={notice} />
         </>
       )}
-      {slider ? (
+      {p.caseCells ? (
+        <p>
+          {caseVoltage(board, p) / 1.5} / 2 · {caseVoltage(board, p)} V
+        </p>
+      ) : cell ? null : slider ? (
         <label>
           {slider.text}
           <Field
@@ -435,7 +464,7 @@ export function Inspector({
             : t('Clear beam', '光路畅通')}
         </p>
       )}
-      {isHolder(p.model) && board.mode === '3d' && !p.loose && (
+      {isHolder(p.model) && !p.caseCells && board.mode === '3d' && !p.loose && (
         <button
           className="primary"
           disabled={!!coverOn(board, p.id)}

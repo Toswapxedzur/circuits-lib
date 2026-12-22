@@ -162,7 +162,7 @@ export class Instances {
     const panel = name.startsWith('panel_insert_')
     // The optics controls target the insert. Leave the stand and its moving
     // frame, as well as the separate metal cell in an opened holder, alone.
-    const optic = panes.has(p.model) || !!standSpec(p.model)
+    const optic = panes.has(p.model) || !!standSpec(p.model) || name === 'tree' || name === 'guide'
     if (optic && !(translucent || name === '$mirror')) return base
     if (
       !panel &&

@@ -248,7 +248,7 @@ export async function createRenderer(
       // The simulation clock lives in the worker or on the server. Drawing a
       // second view of a snapshot must never advance a body or a drive.
       const visible = size ? board : edits.frame(board, dt)
-      fibres.update(visible)
+      fibres.update(visible, lighting?.detectors)
       const moving = instances.update(
         visible,
         readings,
