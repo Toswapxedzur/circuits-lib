@@ -2,7 +2,7 @@
 
 [Watch one full turn](motion.gif) · [Inspect the assembly](assembly.png)
 
-Choose one letter in each family. All three parts work together to turn shaft rotation into straight, back-and-forth motion. The preview combines crank E, rod G and slide B on [shaft A and bearing C](../octagon/README.md). These are examples for comparison. All choices remain open.
+The owner selected **crank E (T weight), rod A (flat bar) and slide F (wide guide)** from `8fd4102`. All three parts work together to turn shaft rotation into straight, back-and-forth motion. The preview combines crank E, rod A and slide F on [shaft A and bearing C](../octagon/README.md).
 
 | Part | Differences | Editable model |
 | --- | --- | --- |

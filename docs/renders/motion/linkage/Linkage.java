@@ -71,7 +71,7 @@ public final class Linkage extends ApplicationAdapter {
         }
     }
 
-    static final int ARM=4, ROD=6, SLIDE=1;
+    static final int ARM=4, ROD=0, SLIDE=5;
     final Transmission view=new Transmission();
     class Rig implements AutoCloseable {
         final Transmission.Stage stage=view.new Stage();
