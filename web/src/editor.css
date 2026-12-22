@@ -379,7 +379,7 @@ main:has(.hotbar) .bottom.end .zoom-view {
   background: var(--on);
   border-radius: 3px;
   opacity: 0;
-  transition: opacity 0.16s;
+  transition: opacity 100ms ease-out;
 }
 .hotbar:not(.legacy-slots) button:is([aria-pressed='true'], .drop-here):after {
   opacity: 1;
@@ -393,9 +393,9 @@ main:has(.hotbar) .bottom.end .zoom-view {
   bottom: 4%;
   width: 99%;
   transition:
-    transform 0.18s,
-    filter 0.18s;
-  animation: equip 0.2s ease-out;
+    transform 100ms ease-out,
+    filter 100ms ease-out;
+  animation: equip 100ms ease-out;
 }
 .hotbar:not(.legacy-slots) kbd {
   background: transparent;

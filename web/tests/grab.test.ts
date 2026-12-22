@@ -93,3 +93,19 @@ test('a held body still collides with the board and cannot be pulled through it'
   }
   assert.ok(state.bodies.item.position[1] < 4)
 })
+
+test('a displayed local grab survives a later physics pose', () => {
+  const { board } = setup()
+  const point = new Vector3(12, 3, 18),
+    local = new Vector3(2, 1, -3)
+  const hand = beginGrab(
+    board,
+    board.parts[0],
+    point,
+    new Ray(new Vector3(12, 18, 18), new Vector3(0, -1, 0)),
+    local,
+  )
+  assert.deepEqual(hand.grab.target, point.toArray())
+  assert.deepEqual(hand.grab.local, [2, 1, -3])
+  assert.equal(hand.depth, 15)
+})

@@ -1,14 +1,16 @@
 import { batchFrame, batchSources } from '../sim/sourceBatch'
-import { paths } from '../lightPaths'
+import { lightSourceId, paths } from '../lightPaths'
 import type { Board, Readings } from '../types'
 import { activeSources, type RadiantSource } from './lights'
-import { detectorColor, packBeams } from './optics'
-import { packVolume } from './volume'
+import { detectorColor, packBeams, type LightSpan } from './optics'
+import { packVolume, stride } from './volume'
 
 export type LightingFrame = {
   volume: Float32Array
   beams: Float32Array
   detectors: Map<string, number[]>
+  gains: Map<string, number>
+  spans: Map<string, LightSpan>
   count: number
 }
 export function transfer(frame: LightingFrame) {
@@ -46,7 +48,16 @@ export class LightingEncoder {
         detectors.set(p.id, paths(board).accessoryColor(p, readings))
     if (batch) {
       this.last = undefined
-      return { ...batchFrame(board, batch), detectors }
+      const spans = new Map<string, LightSpan>()
+      const gains = new Map<string, number>()
+      let end = 0
+      for (const s of batch) {
+        const start = end
+        end += s.volume.length / stride
+        spans.set(s.id, { start, end, firstBeam: 0, hits: [] })
+        gains.set(s.id, s.gain)
+      }
+      return { ...batchFrame(board, batch), detectors, gains, spans }
     }
     const active = activeSources(board, readings)
     const gain = board.ambient ?? 1
@@ -63,6 +74,15 @@ export class LightingEncoder {
     )
       return
     this.last = { sources, detectors }
-    return { volume: packVolume(sources), beams: packBeams(active), detectors, count: sources.length }
+    const layout: LightSpan[] = []
+    const beams = packBeams(active, layout)
+    const gains = new Map<string, number>()
+    const spans = new Map<string, LightSpan>()
+    active.forEach((s, i) => {
+      const id = lightSourceId(board, s.part)
+      gains.set(id, s.gain)
+      spans.set(id, layout[i])
+    })
+    return { volume: packVolume(sources), beams, detectors, count: sources.length, gains, spans }
   }
 }

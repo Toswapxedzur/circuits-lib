@@ -22,6 +22,19 @@ function previewPose(board: Board, p: Part) {
 
 // Keep all interpolation in the renderer. The board and pointer always use the
 // exact candidate, even if the user releases during the first frame of a turn.
+// A fresh target starts from the currently displayed value. Dividing by
+// remaining time gives the same quadratic ease-out at any frame rate.
+class Ease {
+  private remaining = 0
+
+  advance(dt: number, duration: number, changed: boolean) {
+    if (changed) this.remaining = duration
+    const before = this.remaining
+    this.remaining = Math.max(0, before - dt)
+    return before ? 1 - (this.remaining / before) ** 2 : 1
+  }
+}
+
 class GhostMotion {
   private readonly reduced =
     typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)')
@@ -29,36 +42,52 @@ class GhostMotion {
   private readonly offset = new T.Vector3()
   private readonly goal = new T.Vector3()
   private readonly rotation = new T.Quaternion()
+  private readonly translation = new Ease()
+  private readonly turn = new Ease()
+  private age = 0
 
-  advance(scene: T.Scene, pose: T.Matrix4, anchor: T.Vector3 | undefined, dt: number) {
+  get pivot() {
+    return this.local.clone()
+  }
+
+  get opacity() {
+    return 0.5 - 0.24 * Math.max(0, 1 - this.age / 0.08) ** 2
+  }
+
+  advance(
+    scene: T.Scene,
+    pose: T.Matrix4,
+    anchor: T.Vector3 | undefined,
+    dt: number,
+    mounted: boolean,
+    fresh: boolean,
+  ) {
     const { position, quaternion } = scene
-    this.goal.setFromMatrixPosition(pose)
-    this.rotation.setFromRotationMatrix(pose).normalize()
-    if (dt <= 0 || (this.reduced && this.reduced.matches)) {
-      position.copy(this.goal)
-      quaternion.copy(this.rotation)
-      return 1
-    }
-    // Interpolate the picked point (or the mating socket) through world
-    // space. Holding it still while turning describes an arc around it.
-    const k = -Math.expm1(-28 * dt)
-    if (anchor) {
-      this.local.copy(anchor).applyMatrix4(pose.clone().invert())
-      position.add(this.offset.copy(this.local).applyQuaternion(quaternion))
-      this.goal.copy(anchor)
-    }
-    position.lerp(this.goal, k)
-    quaternion.slerp(this.rotation, k)
-    if (position.distanceToSquared(this.goal) < 1e-5) position.copy(this.goal)
-    if (Math.abs(quaternion.dot(this.rotation)) > 1 - 1e-9) quaternion.copy(this.rotation)
-    if (anchor) position.sub(this.offset.copy(this.local).applyQuaternion(quaternion))
-    return k
+    const immediate = dt <= 0 || (this.reduced && this.reduced.matches)
+    this.age = immediate ? 1 : (fresh ? 0 : this.age) + dt
+    const goal = anchor ?? new T.Vector3().setFromMatrixPosition(pose)
+    const local = anchor ? anchor.clone().applyMatrix4(pose.clone().invert()) : new T.Vector3()
+    const rotation = new T.Quaternion().setFromRotationMatrix(pose).normalize()
+    const moving = fresh || !goal.equals(this.goal) || local.distanceToSquared(this.local) > 1e-12
+    const turning = fresh || !rotation.equals(this.rotation)
+    this.local.copy(local)
+    this.goal.copy(goal)
+    this.rotation.copy(rotation)
+    const elapsed = immediate ? 1 : dt
+    const k = this.translation.advance(elapsed, mounted ? 0.1 : 0.065, moving)
+    const spin = this.turn.advance(elapsed, mounted ? 0.1 : 0.13, turning)
+    // Interpolate the grabbed point or mating socket, so the rest of the
+    // assembly describes a rigid arc around it even across the angle seam.
+    position.add(this.offset.copy(local).applyQuaternion(quaternion)).lerp(goal, k)
+    quaternion.slerp(rotation, spin)
+    position.sub(this.offset.copy(local).applyQuaternion(quaternion))
+    return immediate
   }
 }
 
 // An individual clip can move while the cable origin stays still. Let the
 // rope solver follow the interpolated pins so the jacket remains connected.
-function followLead(p: Part, parts: Part[], previous: Part, old: Part[], k: number): Part {
+function followLead(p: Part, parts: Part[], previous: Part, old: Part[], k: number, spin: number): Part {
   const lead = leadOf(p)
   const prior = leadOf(previous)
   let moving = false
@@ -69,7 +98,7 @@ function followLead(p: Part, parts: Part[], previous: Part, old: Part[], k: numb
     const delta = T.MathUtils.euclideanModulo((e.turn ?? 0) - turn + 2, 4) - 2
     if (a.distanceToSquared(b) < 1e-5 && Math.abs(delta) < 1e-4) return e
     moving = true
-    return { at: local(p, a.lerp(b, k)), turn: turn + delta * k }
+    return { at: local(p, a.lerp(b, k)), turn: turn + delta * spin }
   })
   const bends = lead.bends?.map((b, i) => {
     const a = prior.bends?.[i]
@@ -100,6 +129,9 @@ export class Previews {
   private card: T.ShaderMaterial
   private pane: T.ShaderMaterial
   private motion = new GhostMotion()
+  private clipMove = new Ease()
+  private clipTurn = new Ease()
+  private clipTarget?: Part
 
   constructor(
     private gl: T.WebGLRenderer,
@@ -169,6 +201,16 @@ export class Previews {
     }
   }
 
+  // The final pointer ray may produce fresh IDs or a different destination.
+  // Bind its IDs to the last displayed pose before drawing the next ghost.
+  release(parts: Part[]) {
+    if (!this.last || this.last.model !== parts[0]?.model) return
+    const pose = new T.Matrix4()
+      .makeRotationFromQuaternion(this.scene.quaternion)
+      .setPosition(this.scene.position)
+    return { parts, pose, pivot: this.motion.pivot }
+  }
+
   ghost(
     camera: T.Camera,
     p: Part | null,
@@ -177,6 +219,7 @@ export class Previews {
     board: Board,
     group?: Part[],
     pivot?: T.Vector3,
+    poses?: ReadonlyMap<string, T.Matrix4>,
   ) {
     if (!p || !this.models.has(p.model)) {
       this.last = undefined
@@ -199,23 +242,38 @@ export class Previews {
     const pose = previewPose(layout, p)
     const anchor = mountAnchor(layout, p) ?? (pivot && new T.Vector3().setFromMatrixPosition(pose).add(pivot))
     let previous = last
-    if (p.model !== last?.model) {
+    const fresh = p.model !== last?.model
+    if (fresh) {
       // Start dragging from the real part. A fresh tool starts at the pointer.
       previous = mountIndex(board).byId.get(p.id)
       if (previous?.model === p.model) {
-        this.motion.advance(this.scene, poseOf(board, previous), undefined, 0)
-      } else dt = 0
+        const start = poses?.get(p.id) ?? poseOf(board, previous)
+        this.scene.position.setFromMatrixPosition(start)
+        this.scene.quaternion.setFromRotationMatrix(start)
+      } else {
+        this.scene.position.setFromMatrixPosition(pose)
+        this.scene.quaternion.setFromRotationMatrix(pose)
+      }
     }
-    const k = this.motion.advance(this.scene, pose, anchor, dt)
-    if (k < 1 && !group && !pivot && flexible(p) && previous?.model === p.model && p !== previous) {
-      p = followLead(p, board.parts, previous, previous === last ? this.lastBoard!.parts : board.parts, k)
+    const immediate = this.motion.advance(this.scene, pose, anchor, dt, !!p.mount, fresh)
+    if (!immediate && !group && !pivot && flexible(p) && previous?.model === p.model && p !== previous) {
+      const changed = fresh || this.clipTarget !== p
+      this.clipTarget = p
+      p = followLead(
+        p,
+        board.parts,
+        previous,
+        previous === last ? this.lastBoard!.parts : board.parts,
+        this.clipMove.advance(dt, 0.065, changed),
+        this.clipTurn.advance(dt, 0.13, changed),
+      )
     }
     if (
       groupChanged ||
       p.mount?.host !== last?.mount?.host ||
       (p.mount && board.parts !== this.lastBoard?.parts) ||
       (flexible(p) && (p !== last || board.parts !== this.lastBoard?.parts)) ||
-      p.model !== last?.model ||
+      fresh ||
       p.caseCells !== last.caseCells ||
       p.ejected !== last.ejected ||
       p.control !== last.control ||
@@ -234,7 +292,7 @@ export class Previews {
     this.lastBoard = board
     this.lastGroup = group
     this.last = p
-    this.tint.set(1, valid ? 1 : 0.45, valid ? 1 : 0.4, 0.5)
+    this.tint.set(1, valid ? 1 : 0.45, valid ? 1 : 0.4, this.motion.opacity)
     // Draw the translucent shell last so lower layers remain visible
     // through the old part or another plate.
     this.gl.clearDepth()

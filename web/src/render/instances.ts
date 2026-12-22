@@ -1,3 +1,4 @@
+import type { LinkMotion } from './linkMotion'
 import { heads, sourceSize } from '../illumination'
 import { brightness, emission, lightSourceId, paths } from '../lightPaths'
 import { drive } from '../emitterPower'
@@ -19,6 +20,21 @@ import { animate, bind, type Binding, type Models } from './models'
 
 type Group = { mesh: T.InstancedMesh; instances: Instance[] }
 const batchKey = (g: T.BufferGeometry, m: T.Material) => g.id + ':' + m.id
+type Display = {
+  poses?: ReadonlyMap<string, T.Matrix4>
+  links?: LinkMotion
+  gains?: Map<string, number>
+  smooth?: boolean
+  direct?: string
+}
+const manualControls = new Set(['switch', 'press', 'varres_bar', 'varres_clock', 'varres_tee'])
+function linksFor(board: Board, p: Part, display: Display) {
+  const pieces = display.links?.pieces(board, p) ?? cablePieces(board, p)
+  const override = display.poses?.get(p.id)
+  if (!override) return pieces
+  const offset = override.clone().multiply(poseOf(board, p).invert())
+  return pieces.map((piece) => ({ ...piece, pose: piece.pose.clone().premultiply(offset) }))
+}
 type Cells = ReadonlyMap<string, T.Matrix4>
 
 function looseCell(board: Board, part: Part, entities?: Cells) {
@@ -126,6 +142,8 @@ export class Instances {
   private pieces = new Map<string, Instance[]>()
   private animated: Instance[] = []
   private colors?: Map<string, number[]>
+  private gains?: Map<string, number>
+  private overrides = new Set<string>()
   private detectors: Instance[] = []
   private emitters: Instance[] = []
   private ejected: Instance[] = []
@@ -261,7 +279,7 @@ export class Instances {
     this.scene.add(posts)
   }
 
-  private rebuild(board: Board, readings: Readings, entities?: Cells) {
+  private rebuild(board: Board, readings: Readings, display: Display, entities?: Cells) {
     const pending = new Map<
       string,
       { geometry: T.BufferGeometry; material: T.Material; casts: boolean; instances: Instance[] }
@@ -312,7 +330,7 @@ export class Instances {
       if (flexible(part)) {
         this.pieces.set(
           part.id,
-          cablePieces(board, part).map((piece) => {
+          linksFor(board, part, display).map((piece) => {
             const instance = new Instance(part, piece.pose.clone(), undefined, 0, false, piece.channel)
             register(piece.name, instance)
             return instance
@@ -320,7 +338,7 @@ export class Instances {
         )
         continue
       }
-      const root = poseOf(board, part)
+      const root = display.poses?.get(part.id)?.clone() ?? poseOf(board, part)
       if (part.mount) this.mounted.add(part.id)
       const frame = frameOf(board, part, readings)
       if (frame) this.frames.set(part, frame)
@@ -338,7 +356,11 @@ export class Instances {
       for (const binding of this.models.get(part.model)!.movables) {
         const insert = binding.channel === 'standInsert'
         if (insert && part.empty) continue
-        const value = channelValue(board, part, binding, this.values.get(part.id) ?? 0, readings, 0)
+        const prior = this.values.get(part.id)
+        const value =
+          display.smooth && manualControls.has(part.model) && prior !== undefined
+            ? prior
+            : channelValue(board, part, binding, prior ?? 0, readings, 0)
         values.set(part.id, value)
         const item = new Instance(part, root, binding, value)
         pieces.push(item)
@@ -402,6 +424,7 @@ export class Instances {
     running = true,
     entities?: Cells,
     colors?: Map<string, number[]>,
+    display: Display = {},
   ) {
     const resized = board.cols !== this.cols || board.rows !== this.rows
     if (resized) this.base(board)
@@ -421,27 +444,32 @@ export class Instances {
     const box = new T.Box3()
     const sphere = new T.Sphere()
     const changed = new Set<Instance>()
-    if (!rebuild && snapshotChanged) {
+    const edits = this.overrides
+    if (display.poses?.size) for (const id of display.poses.keys()) edits.add(id)
+    if (!rebuild && (snapshotChanged || edits.size || display.links?.changed.size)) {
       const before = this.lastBoard?.runtime?.cords,
         after = board.runtime?.cords
-      if (before !== after) {
-        for (const id of new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])) {
-          if (before?.[id] === after?.[id]) continue
-          const items = this.pieces.get(id)
-          if (!items?.length) continue
-          const next = cablePieces(board, items[0].part)
-          if (items.length !== next.length) {
-            rebuild = true
-            changed.clear()
-            break
-          }
-          items.forEach((item, i) => {
-            if (!item.pose.equals(next[i].pose)) {
-              item.pose.copy(next[i].pose)
-              changed.add(item)
-            }
-          })
+      const ids = new Set(display.links?.changed)
+      if (!display.links && before !== after) {
+        for (const id of [...Object.keys(before ?? {}), ...Object.keys(after ?? {})])
+          if (before?.[id] !== after?.[id]) ids.add(id)
+      }
+      for (const id of edits) ids.add(id)
+      for (const id of ids) {
+        const items = this.pieces.get(id)
+        if (!items?.length || !flexible(items[0].part)) continue
+        const next = linksFor(board, items[0].part, display)
+        if (items.length !== next.length) {
+          rebuild = true
+          changed.clear()
+          break
         }
+        items.forEach((item, i) => {
+          if (!item.pose.equals(next[i].pose)) {
+            item.pose.copy(next[i].pose)
+            changed.add(item)
+          }
+        })
       }
     }
     if (!rebuild && (snapshotChanged || entities)) {
@@ -453,12 +481,13 @@ export class Instances {
         }
       }
     }
-    if (rebuild) this.rebuild(board, readings, entities)
-    else if (snapshotChanged) {
+    if (rebuild) this.rebuild(board, readings, display, entities)
+    else if (snapshotChanged || edits.size) {
       // Include removed bodies so resetting a simulation restores design poses.
       // A mounted piece may move with its host's instruments or with a
       // parent further up the chain, without having a body of its own.
       const ids = new Set(this.mounted)
+      for (const id of edits) ids.add(id)
       for (const state of [this.lastBoard?.runtime, board.runtime]) {
         if (!state) continue
         for (const id in state.bodies) ids.add(id)
@@ -468,7 +497,8 @@ export class Instances {
         const pieces = this.pieces.get(id)
         if (!pieces) continue
         const { part, root } = pieces[0]
-        const pose = poseOf(board, part)
+        if (flexible(part)) continue
+        const pose = display.poses?.get(id) ?? poseOf(board, part)
         if (root.equals(pose)) continue
         root.copy(pose)
         for (const item of pieces) {
@@ -477,17 +507,29 @@ export class Instances {
         }
       }
     }
-    if (rebuild || readingsChanged || board !== this.lastBoard || colors !== this.colors) {
+    edits.clear()
+    if (display.poses) for (const id of display.poses.keys()) edits.add(id)
+    if (
+      rebuild ||
+      readingsChanged ||
+      board !== this.lastBoard ||
+      colors !== this.colors ||
+      display.gains !== this.gains
+    ) {
+      this.gains = display.gains
       this.colors = colors
       for (const { part, slots } of this.emitters) {
         const rgb = emission(part, board)
+        const source = lightSourceId(board, part)
         const power =
-          part.loose || board.runtime?.tripped?.[part.id]
+          part.loose || board.runtime?.tripped?.[part.id] || !readings[source]
             ? 0
-            : drive(part.model, readings[lightSourceId(board, part)]) * brightness(part)
+            : (display.gains?.get(source) ?? drive(part.model, readings[source])) * brightness(part)
         const color = rgb ? new T.Color().fromArray(rgb).multiplyScalar(power) : new T.Color(0, 0, 0)
         if (part.model === 'tree' || part.model === 'guide')
-          color.fromArray(colors ? (colors.get(part.id) ?? [0, 0, 0]) : paths(board).accessoryColor(part, readings))
+          color.fromArray(
+            colors ? (colors.get(part.id) ?? [0, 0, 0]) : paths(board).accessoryColor(part, readings),
+          )
         for (const { mesh, index } of slots) {
           mesh.setColorAt(index, color)
           mesh.instanceColor!.needsUpdate = true
@@ -518,7 +560,17 @@ export class Instances {
         continue
       }
       const step = !running && binding.channel === 'spin' ? 0 : dt
-      const value = channelValue(board, item.part, binding, item.value, readings, step)
+      let value = channelValue(board, item.part, binding, item.value, readings, step)
+      if (
+        display.smooth &&
+        display.direct !== item.part.id &&
+        manualControls.has(item.part.model) &&
+        Math.abs(value - item.value) > 0.001
+      ) {
+        // A click changes the circuit immediately. Only the moving contact
+        // eases to its new stop, retargeting from wherever it is on screen.
+        value += (item.value - value) * Math.exp(-dt / (item.part.model === 'press' ? 0.014 : 0.023))
+      }
       if (value === item.value && !changed.has(item)) continue
       item.value = value
       this.values.set(item.part.id, value)
@@ -626,7 +678,13 @@ export class Instances {
       ].includes(model)
     )
       channel = 'raised'
-    return { id, point: hit.point, channel }
+    // The visible pose can be one solver tick behind. Pick the material
+    // point on the drawn surface before mapping it onto the live body.
+    const local =
+      entry.cell || entry.part.loose || (this.overrides.has(id) && !flexible(entry.part))
+        ? hit.point.clone().applyMatrix4((entry.cell ? entry.pose : entry.root).clone().invert())
+        : undefined
+    return { id, point: hit.point, channel, local }
   }
 
   dispose() {

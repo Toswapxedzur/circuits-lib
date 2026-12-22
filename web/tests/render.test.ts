@@ -391,3 +391,45 @@ test('baseboard resizes leave exactly half a socket pitch around every outer pos
   scene.dispose()
   plate.dispose()
 })
+
+test('display overrides follow the drawn surface and clear without a new solver tick', () => {
+  const scene = new Instances(
+    models,
+    new T.MeshBasicMaterial(),
+    new T.MeshBasicMaterial(),
+    new T.MeshBasicMaterial(),
+  )
+  const loose = { ...part('battery_cell', 12), free: true, loose: true }
+  const circuit = board(loose)
+  const pick = (x: number) => scene.pick(new T.Raycaster(new T.Vector3(x, 100, 0), new T.Vector3(0, -1, 0)))
+  const drawn = new T.Matrix4().makeRotationY(0.5).setPosition(55, 14, 0)
+  const poses = new Map([[loose.id, drawn]])
+  scene.update(circuit, {}, null, 0.016, true, undefined, undefined, { poses })
+  const hit = pick(56)!
+  assert.ok(hit.local)
+  assert.ok(hit.local.clone().applyMatrix4(drawn).distanceTo(hit.point) < 1e-6)
+  poses.clear()
+  scene.update(circuit, {}, null, 0.016, true, undefined, undefined, { poses })
+  assert.equal(pick(56), null)
+  assert.equal(pick(12)?.id, loose.id)
+  scene.dispose()
+})
+
+test('a dragged slider tracks the pointer while a click animates the contact', () => {
+  const scene = new Instances(
+    models,
+    new T.MeshBasicMaterial(),
+    new T.MeshBasicMaterial(),
+    new T.MeshBasicMaterial(),
+  )
+  const sw = part('switch', 12)
+  const pick = (x: number) =>
+    scene.pick(new T.Raycaster(new T.Vector3(x, 100, 0.5), new T.Vector3(0, -1, 0)))?.channel
+  const on = board({ ...sw, control: 1 })
+  scene.update(board(sw), {}, null, 0.016, true, undefined, undefined, { smooth: true })
+  scene.update(on, {}, null, 0.001, true, undefined, undefined, { smooth: true })
+  assert.equal(pick(10.5), 'slide')
+  scene.update(on, {}, null, 0.001, true, undefined, undefined, { smooth: true, direct: sw.id })
+  assert.equal(pick(14.5), 'slide')
+  scene.dispose()
+})

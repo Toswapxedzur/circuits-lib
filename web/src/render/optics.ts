@@ -114,10 +114,40 @@ function material() {
   })
 }
 
-export function packBeams(active: RadiantSource[]) {
-  let count = 0
-  for (const s of active) for (const hit of s.segments) if (hit.pencil) count++
-  const beams = new Float32Array(count * 19)
+export const beamStride = 19
+export type LightSpan = {
+  start: number
+  end: number
+  laser?: boolean
+  firstBeam: number
+  hits: { part?: string; pane: boolean; depth: number; impact: number }[]
+}
+
+export function packBeams(active: RadiantSource[], spans?: LightSpan[]) {
+  let count = 0,
+    volume = 0
+  // Record indices during the existing count pass. An escaping pencil
+  // has a visible beam but no corresponding impact in packVolume.
+  for (const s of active) {
+    const start = volume,
+      firstBeam = count
+    const hits: LightSpan['hits'] = []
+    for (const hit of s.segments) {
+      if (hit.pencil) {
+        count++
+        if (spans)
+          hits.push({
+            part: hit.part?.id,
+            pane: !!hit.aperture,
+            depth: hit.depth,
+            impact: hit.normal ? volume : -1,
+          })
+      }
+      if (!hit.pencil || hit.normal) volume++
+    }
+    spans?.push({ start, end: volume, laser: s.part.model === 'laser', firstBeam, hits })
+  }
+  const beams = new Float32Array(count * beamStride)
   let offset = 0
   const pose = new T.Matrix4(),
     span = new T.Vector3(),
@@ -135,7 +165,7 @@ export function packBeams(active: RadiantSource[]) {
         .fromArray(hit.color)
         .multiplyScalar(hit.startPower * source.gain)
         .toArray(beams, offset + 16)
-      offset += 19
+      offset += beamStride
     }
   }
   return beams
@@ -182,9 +212,9 @@ export class Optics {
     const air = airOf(board)
     this.ray.uniforms.scattering.value = air.scattering
     this.ray.uniforms.extinction.value = air.extinction
-    this.beam = this.batch(this.beam, beams.length / 19, this.ray)
+    this.beam = this.batch(this.beam, beams.length / beamStride, this.ray)
     if (!this.beam || !beams.length) return
-    for (let i = 0; i < beams.length; i += 19) {
+    for (let i = 0; i < beams.length; i += beamStride) {
       this.beam.setMatrixAt(this.beam.count, this.pose.fromArray(beams, i))
       this.beam.setColorAt(this.beam.count++, this.color.fromArray(beams, i + 16))
     }

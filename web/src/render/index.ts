@@ -1,3 +1,6 @@
+import { LinkMotion } from './linkMotion'
+import { LightMotion } from './lightMotion'
+import { SnapshotMotion } from './snapshotMotion'
 import { EditMotion } from './editMotion'
 import { Contour, type Highlight } from './contour'
 import { LightingQueue } from './lightingQueue'
@@ -18,6 +21,10 @@ import { vertex, fragment } from './shader'
 import { FieldOverlay } from './fieldOverlay'
 
 export interface Overlay {
+  release?: Part[]
+  direct?: string
+  tick?: number
+  speed?: number
   selection?: string[]
   hover?: Highlight
   pivot?: T.Vector3
@@ -44,7 +51,7 @@ export interface Renderer {
     ndc: T.Vector2,
     skip?: string,
     cycle?: number,
-  ): { id: string; point: T.Vector3; channel?: string } | null
+  ): { id: string; point: T.Vector3; channel?: string; local?: T.Vector3 } | null
   grab(model: string, vertical: boolean, ndc: T.Vector2, assembly?: Part[]): T.Vector3 | undefined
   thumbnail(model: string, vertical?: boolean, assembly?: Part[]): string
   setOptions(options: { shadows?: boolean; graphics?: Graphics }): void
@@ -154,9 +161,15 @@ export async function createRenderer(
   const instances = new Instances(models, solid, glass, plate, clear)
   const fibres = new Fibres(instances.scene, models, glass)
   const edits = new EditMotion()
+  const motion = new SnapshotMotion()
+  const links = new LinkMotion()
+  const illumination = new LightMotion()
+  const reduced =
+    typeof matchMedia !== 'undefined' ? matchMedia('(prefers-reduced-motion: reduce)') : undefined
   const optics = new Optics(instances.scene, models.get('$light')!.solid!)
   const fields = new FieldOverlay(instances.scene, models.get('$light')!.solid!)
   const previews = new Previews(gl, models, atlas, octant)
+  let wasPreview = false
   let lastEditing: boolean | undefined
   let lastLighting: LightingFrame | undefined
   let lastBoard: Board | undefined
@@ -230,7 +243,24 @@ export async function createRenderer(
         lastBoard = board
         lastReadings = readings
       }
-      const current = previewQueue.result ?? base
+      dt = T.MathUtils.clamp(dt, 0, 0.1)
+      // Only the display samples between completed ticks. Keep solver reads,
+      // optical tracing, collision queries and previews on their real board.
+      const instant = !!size || !!reduced?.matches || overlay.tick === undefined
+      const sampled = motion.frame(board, overlay.tick ?? 0, overlay.speed ?? 1, running, dt, instant)
+      const visible = size
+        ? board
+        : edits.frame(sampled, dt, overlay.release && previews.release(overlay.release))
+      const poses = size ? undefined : edits.poses
+      links.sample(board, motion.alpha, motion.reset, poses)
+      const preview = !!overlay.optical || !!overlay.editing || !!previewQueue.result
+      const current = illumination.frame(
+        previewQueue.result ?? base,
+        motion.alpha,
+        motion.reset || preview || wasPreview,
+        overlay.tick ?? 0,
+      )
+      wasPreview = preview
       if (current && current !== lighting) {
         lighting = current
         optics.apply(board, current.beams)
@@ -244,11 +274,7 @@ export async function createRenderer(
         octant.value = (sun.x < 0 ? 1 : 0) + (sun.z < 0 ? 2 : 0)
         shadowDirty = true
       }
-      dt = T.MathUtils.clamp(dt, 0, 0.1)
-      // The simulation clock lives in the worker or on the server. Drawing a
-      // second view of a snapshot must never advance a body or a drive.
-      const visible = size ? board : edits.frame(board, dt)
-      fibres.update(visible, lighting?.detectors)
+      fibres.update(visible, lighting?.detectors, links)
       const moving = instances.update(
         visible,
         readings,
@@ -256,7 +282,14 @@ export async function createRenderer(
         dt,
         running,
         undefined,
-        lighting?.detectors,
+        current?.detectors,
+        {
+          poses,
+          links,
+          gains: preview ? undefined : current?.gains,
+          smooth: !instant,
+          direct: overlay.direct,
+        },
       )
       size?.fit?.(camera, instances.bounds)
       if (moving) shadowDirty = true
@@ -290,7 +323,7 @@ export async function createRenderer(
           false,
         )
       if (overlay.hover) contour.draw(gl, camera, instances.silhouette(overlay.hover), true)
-      previews.ghost(camera, ghost, valid, dt, board, overlay.group, overlay.pivot)
+      previews.ghost(camera, ghost, valid, dt, board, overlay.group, overlay.pivot, poses)
       stats.drawCalls = gl.info.render.calls
       stats.triangles = gl.info.render.triangles
       stats.lights = current?.count ?? 0

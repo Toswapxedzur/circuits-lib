@@ -9,9 +9,10 @@ const up = new Vector3(0, 1, 0)
 
 // The picked surface can be anywhere on a tumbling part. Keep its local
 // coordinates fixed even while the body lags behind the cursor or collides.
-export function beginGrab(board: Board, p: Part, hit: Vector3, ray: Ray): Hand {
-  const pose = cellPose(board, p) ?? poseOf(board, p)
-  const local = hit.clone().applyMatrix4(pose.invert()).toArray()
+export function beginGrab(board: Board, p: Part, hit: Vector3, ray: Ray, picked?: Vector3): Hand {
+  const local = (
+    picked ?? hit.clone().applyMatrix4((cellPose(board, p) ?? poseOf(board, p)).invert())
+  ).toArray()
   return {
     grab: { local, target: hit.toArray(), turn: p.turn },
     depth: hit.clone().sub(ray.origin).dot(ray.direction),

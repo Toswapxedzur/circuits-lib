@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { fibreRoute } from '../fibre'
+import { fibreRoute, type FibreRoute } from '../fibre'
+import type { LinkMotion } from './linkMotion'
 import type { Board } from '../types'
 import type { Models } from './models'
 
@@ -34,7 +35,12 @@ function sections(points: T.Vector3[]) {
   return points.map((point, i) => {
     const a = tangents[Math.max(0, i - 1)]
     const b = tangents[Math.min(i, tangents.length - 1)]
-    const mid = a.clone().add(b).normalize()
+    // A socket being edited can briefly fold a displayed span back on
+    // itself. Bound the mitre at these angles outside the solved range.
+    const mid = a.clone().add(b)
+    if (mid.lengthSq() < 1e-12) mid.copy(a.lengthSq() ? a : b)
+    if (!mid.lengthSq()) mid.set(0, 0, 1)
+    mid.normalize()
     const side = new T.Vector3(mid.z, 0, -mid.x)
     if (Math.abs(mid.y) > 0.99) {
       side.copy(previous ?? new T.Vector3(1, 0, 0)).projectOnPlane(mid)
@@ -55,7 +61,7 @@ function sections(points: T.Vector3[]) {
     }
     previous = side.clone()
     const bend = b.clone().sub(a).normalize()
-    const widen = (v: T.Vector3) => v.addScaledVector(bend, bend.dot(v) * (1 / mid.dot(a) - 1))
+    const widen = (v: T.Vector3) => v.addScaledVector(bend, bend.dot(v) * (1 / Math.max(0.5, mid.dot(a)) - 1))
     return new T.Matrix4().makeBasis(widen(side), widen(up), mid).setPosition(point)
   })
 }
@@ -64,6 +70,7 @@ const plug = new T.Matrix4().makeRotationY(Math.PI).setPosition(0, 0, 12)
 
 export class Fibres {
   private parts?: Board['parts']
+  private routes: (FibreRoute | undefined)[] = []
   private runtime?: Board['runtime']
   private gravity?: Board['gravity']
   private fitted = new Set<string>()
@@ -113,20 +120,30 @@ export class Fibres {
     }
   }
 
-  update(board: Board, colors?: Map<string, number[]>) {
-    if (this.parts !== board.parts) {
+  update(board: Board, colors?: Map<string, number[]>, motion?: LinkMotion) {
+    const edited = this.parts !== board.parts
+    if (edited) {
       this.sources = board.parts.filter((p) => p.fibre)
       this.fitted.clear()
       if (this.sources.length)
         for (const p of board.parts)
           if (p.model === 'adapters' && p.mount?.port === 'optic') this.fitted.add(p.mount.host)
-    } else if (!this.sources.length || (this.runtime === board.runtime && this.gravity === board.gravity)) {
+    } else if (
+      !this.sources.length ||
+      (!motion && this.runtime === board.runtime && this.gravity === board.gravity)
+    ) {
       if (this.sources.length && this.colors !== colors) this.illuminate(colors)
       return
     }
     this.parts = board.parts
     this.runtime = board.runtime
     this.gravity = board.gravity
+    const routes = this.sources.map((part) => (motion ? motion.route(board, part) : fibreRoute(board, part)))
+    if (!edited && routes.every((route, i) => route === this.routes[i])) {
+      if (this.colors !== colors) this.illuminate(colors)
+      return
+    }
+    this.routes = routes
     this.channels.clear()
     const groups = new Map<string, { starts: T.Matrix4[]; ends: T.Matrix4[] }>()
     const add = (id: string, start: T.Matrix4, channel?: string, end?: T.Matrix4) => {
@@ -139,8 +156,8 @@ export class Fibres {
       }
       if (end) batch.ends.push(end)
     }
-    for (const part of this.sources) {
-      const route = fibreRoute(board, part)
+    for (const [index, part] of this.sources.entries()) {
+      const route = routes[index]
       if (route?.status !== 'connected') continue
       const channel = 'fibre:' + part.id
       for (const [i, end] of route.ends.entries()) {

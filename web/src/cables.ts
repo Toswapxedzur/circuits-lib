@@ -64,7 +64,8 @@ const layouts = new Map<string, Layout>([
 ])
 const boxes = new Map(metadata.map((m) => [m.model, m.collision]))
 export const flexible = (p: Part) => layouts.has(p.model) && !p.loose
-export const lengths = (p: Part) => layouts.get(p.model)!.runs.map((r) => r[2])
+export const cableRuns = (p: Part) => layouts.get(p.model)!.runs
+export const lengths = (p: Part) => cableRuns(p).map((r) => r[2])
 export function leadOf(p: Part): Lead {
   return p.lead ?? { ends: layouts.get(p.model)!.ends.map((at) => ({ at })) }
 }
@@ -418,6 +419,18 @@ function solve(
   if (chains.size > 1024) chains.delete(chains.keys().next().value!)
   return chain.at(preview ? 1 : Math.max(1, Math.round(clock * 1.5)))
 }
+// The baked unit link extends a little beyond each joint to hide bend seams.
+export const linkOverlap = 0.12
+export function linkPose(x: V, y: V) {
+  const delta = y.clone().sub(x)
+  const size = delta.length()
+  return new Matrix4().compose(
+    x.clone().lerp(y, 0.5),
+    new Quaternion().setFromUnitVectors(new V(0, 0, 1), delta.normalize()),
+    new V(1, 1, size + linkOverlap),
+  )
+}
+
 export function cablePieces(board: Board, p: Part, preview = false) {
   const layout = index(board.parts),
     table = preview ? layout.previews : layout.poses
@@ -462,16 +475,9 @@ export function cablePieces(board: Board, p: Part, preview = false) {
     } else points = trace(a, b, len)
     for (let j = 1; j < points.length; j++) {
       const x = points[j - 1],
-        y = points[j],
-        delta = y.clone().sub(x),
-        size = delta.length()
-      if (size < 1e-6) continue
-      const pose = new Matrix4().compose(
-        x.clone().lerp(y, 0.5),
-        new Quaternion().setFromUnitVectors(new V(0, 0, 1), delta.normalize()),
-        new V(1, 1, size + 0.12),
-      )
-      pieces.push({ name: '$cord_link_' + p.model + i, pose, channel: 'bend:' + i })
+        y = points[j]
+      if (x.distanceToSquared(y) < 1e-12) continue
+      pieces.push({ name: '$cord_link_' + p.model + i, pose: linkPose(x, y), channel: 'bend:' + i })
     }
   })
   const geometry = { clock, gravity, pieces }

@@ -11,6 +11,7 @@ import {
   lengths,
   validLeads,
 } from './cables'
+import { CameraMotion } from './cameraMotion'
 import { blockedEdit } from './clearance'
 import { placeAlongRay, clipAlongRay } from './placementRay'
 import { aimGrab, beginGrab } from './grab'
@@ -35,7 +36,7 @@ import { drop, groupPlacement, placement, wireRun, type Carry, type Placement } 
 import { potentials, powerInfo, terminalAt, terminalInfo } from './probes'
 import { t } from './i18n'
 import { message } from './messages'
-import { reconcile } from './worldModel'
+import { poseOf, reconcile } from './worldModel'
 import { Box3, MathUtils, Plane, Raycaster, Vector2, Vector3 } from 'three'
 import type { Renderer } from './render'
 import { isExpansion, anchorPoints, momentary, toggled, visualBounds } from './board'
@@ -45,6 +46,8 @@ import { loadGraphics, type CameraPosition, type Graphics } from './viewSettings
 
 export type View = 'focus' | 'fit' | 'top' | 'closer' | 'farther'
 export interface SceneProps extends EditorProps {
+  tick?: number
+  speed?: number
   inside?: string
   isolated?: string[]
   enter?: (p: Part) => void
@@ -112,6 +115,8 @@ interface Gesture {
 
 export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => SceneProps) {
   const camera = r.camera
+  const travel = new CameraMotion()
+  const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)')
   let graphics = loadGraphics()
   r.setOptions({ graphics })
   const target = new Vector3(),
@@ -129,6 +134,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     fibreFirst: string | undefined,
     rollOffset = 0
   let preview: Placement | undefined
+  let release: Part[] | undefined
   let prev: SceneProps | undefined,
     frame = 0,
     last = performance.now(),
@@ -169,7 +175,8 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       if (result?.reason) props().notice(message(result.reason))
       return false
     }
-    props().change(drop(props().board, result.group ?? [result.part]))
+    release = result.group ?? [result.part]
+    props().change(drop(props().board, release))
     return true
   }
   function cycleStack() {
@@ -333,6 +340,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     dirty = true
   }
   function fit(top = false) {
+    travel.reset()
     const { board } = props()
     width = canvas.clientWidth
     height = canvas.clientHeight
@@ -385,6 +393,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
   function view(v: View) {
     if (v === 'focus' || v === 'top' || v === 'fit') zoomTarget = undefined
     if (v === 'focus') {
+      travel.reset()
       const { board, selected, selection } = props()
       const parts = board.parts.filter((q) => q.id === selected || selection?.includes(q.id))
       if (!parts.length) return fit()
@@ -417,6 +426,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
   function restore(saved: CameraPosition) {
     if (!width || !height || props().board.mode !== '3d') return
     zoomTarget = undefined
+    travel.reset()
     target.fromArray(saved.target)
     yaw = saved.yaw
     elevation = saved.elevation
@@ -728,8 +738,10 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     const s = props(),
       p = mountIndex(s.board).byId.get(g.part!.id)
     if (!p || g.sent === undefined) return
-    if (mount?.mount && !p.locked) s.change(drop(s.board, [mount]))
-    else s.change(drop(s.board, [{ ...p, grab: undefined }]), 'grab')
+    if (mount?.mount && !p.locked) {
+      release = [mount]
+      s.change(drop(s.board, release))
+    } else s.change(drop(s.board, [{ ...p, grab: undefined }]), 'grab')
   }
   function cancel() {
     if (gesture?.kind === 'grab') releaseBody(gesture)
@@ -781,11 +793,14 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         }
       } else if (p && hit) {
         g.part = p
-        g.anchor = hit.point
+        g.anchor =
+          hit.local && !p.loose && !p.ejected
+            ? hit.local.clone().applyMatrix4(poseOf({ ...s.board, runtime: s.runtime }, p))
+            : hit.point
         const pivot = mountAnchor({ ...s.board, runtime: s.runtime }, p)
-        if (pivot) g.mountOffset = hit.point.clone().sub(pivot)
+        if (pivot) g.mountOffset = g.anchor.clone().sub(pivot)
         g.kind = p.loose || hit.channel === 'ejected' ? 'look' : 'move'
-        g.pin = terminalAt(p, hit.point)
+        g.pin = terminalAt(p, g.anchor)
         g.clone = e.altKey
         const members = s.dragMembers?.(p) ?? [p]
         let root = p
@@ -812,7 +827,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         if (!e.altKey && !p.locked) {
           if (p.loose || hit.channel === 'ejected') {
             g.kind = 'grab'
-            g.hand = beginGrab({ ...s.board, runtime: s.runtime }, p, hit.point, ray.ray)
+            g.hand = beginGrab({ ...s.board, runtime: s.runtime }, p, hit.point, ray.ray, hit.local)
           } else if (!keys.has('KeyM') && members.length === 1) {
             const socket = fibrePort(s.board, p)
             const source = socket && mountIndex(s.board).linked.get(socket.id)
@@ -1002,10 +1017,10 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       if (p?.locked && !g.clone) notice(t('Unlock this part to move it', '请先解锁元件再移动'))
       else if (!result && guidance) notice(guidance.label)
       else if (result) {
-        const next = drop(board, result.group ?? [result.part])
         if (!result.valid) notice(message(result.reason!))
         else {
-          change(next)
+          release = result.group ?? [result.part]
+          change(drop(board, release))
           if (props().carry) props().placed?.()
           if (g.clone) props().selectMany?.((result.group ?? [result.part]).map((q) => q.id))
           else if (!p || g.kind === 'wire') select(null)
@@ -1176,6 +1191,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     'blur',
     () => {
       keys.clear()
+      travel.reset()
       pointers.clear()
       cancel()
     },
@@ -1199,7 +1215,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       dragging = active
       s.dragging?.(active)
     }
-    const dt = Math.min(0.1, (now - last) / 1000)
+    const dt = clamp((now - last) / 1000, 0, 0.1)
     last = now
     if (s.board.mode === '3d' && canvas.clientWidth && canvas.clientHeight) {
       if (!externalItem && !gesture && (prev?.tool !== s.tool || prev?.carry !== s.carry)) {
@@ -1217,10 +1233,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       if (reset || width !== canvas.clientWidth || height !== canvas.clientHeight) fit()
       if (reset) zoomTarget = undefined
       if (zoomTarget !== undefined) {
-        const factor =
-          typeof matchMedia === 'undefined' || matchMedia('(prefers-reduced-motion: reduce)').matches
-            ? 1
-            : 1 - Math.exp(-dt * 25)
+        const factor = !reduced || reduced.matches ? 1 : 1 - Math.exp(-dt * 25)
         distance += (zoomTarget - distance) * factor
         if (Math.abs(zoomTarget - distance) < 0.05) {
           distance = zoomTarget
@@ -1228,8 +1241,11 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         }
         position()
       }
-      if (s.blocked || document.activeElement?.matches('input,textarea,select,[contenteditable]'))
+      if (s.blocked || document.activeElement?.matches('input,textarea,select,[contenteditable]')) {
         keys.clear()
+        travel.reset()
+      }
+      if (prev?.flying !== s.flying) travel.reset()
       const space = keys.has('Space')
       const vertical = Number(space) - Number(shiftHeld())
       const x = Number(keys.has('KeyD')) - Number(keys.has('KeyA')),
@@ -1238,9 +1254,11 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         if (!prev?.flying) camera.clearViewOffset()
         hover = new Vector2(width / 2, height / 2)
       }
-      if (x || vertical || z) {
+      const step = travel.advance(x, z, dt, !!reduced && reduced.matches)
+      step.y = vertical * dt
+      if (step.lengthSq()) {
         const speed = s.flying ? 96 : distance * Math.tan((camera.fov * Math.PI) / 360) * 1.8
-        target.add(new Vector3(x, vertical, z).applyAxisAngle(up, yaw).multiplyScalar(speed * dt))
+        target.addScaledVector(step.applyAxisAngle(up, yaw), speed)
         position()
       }
       if (prev?.shadows !== s.shadows) r.setOptions({ shadows: s.shadows })
@@ -1269,8 +1287,11 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         (dynamic && prev?.runtime !== s.runtime)
       ) {
         const runtime = s.runtime ?? reconcile(s.board)
+        const keepSelection =
+          s.isolated && prev?.isolated === s.isolated && prev?.board === s.board ? scene?.parts : undefined
         scene = { ...s.board, runtime }
-        if (s.isolated) {
+        if (keepSelection) scene.parts = keepSelection
+        else if (s.isolated) {
           const ids = new Set(s.isolated)
           for (const q of scene.parts)
             if (ids.has(q.id)) for (const e of q.lead?.ends ?? []) if (e.target) ids.add(e.target)
@@ -1319,6 +1340,13 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         s.running,
         {
           optical,
+          direct:
+            gesture?.moved && (gesture.kind === 'slide' || gesture.kind === 'spin')
+              ? gesture.part?.id
+              : undefined,
+          tick: s.tick,
+          speed: s.speed,
+          release,
           lighting: s.isolated ? undefined : s.lighting,
           editing: !s.isolated && !!s.previewReadings,
           group: preview?.group,
@@ -1329,6 +1357,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       )
     }
 
+    release = undefined
     dirty = false
     prev = s
     frame = requestAnimationFrame(tick)

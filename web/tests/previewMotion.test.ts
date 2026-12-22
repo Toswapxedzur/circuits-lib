@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs'
 import test, { type TestContext } from 'node:test'
 import * as T from 'three'
 import { cablePieces, onStud, rotateEnd } from '../src/cables'
+import { CameraMotion } from '../src/cameraMotion'
+import { EditMotion } from '../src/render/editMotion'
 import { mountAnchor } from '../src/mounts'
 import { decodeModels } from '../src/render/models'
 import { Previews } from '../src/render/previews'
@@ -38,6 +40,7 @@ function setup(ctx: TestContext, b: Board = board()) {
   })
   const camera = new T.Camera()
   return {
+    release: (parts: Part[]) => previews.release(parts),
     grab(model: string, assembly?: Part[]) {
       return previews.grab(model, true, new T.Vector2(), assembly)!
     },
@@ -164,4 +167,99 @@ test('battery ghosts use the open case and opposite seated cell orientations', (
   assert.ok(Math.abs(mid.elements[0]) < 1 && Math.abs(mid.elements[14] - holder.z) < 3.5)
   for (let i = 0; i < 30; i++) preview.draw(other)
   close(preview.pose('$seatedCell'), poseOf(b, other))
+})
+
+test('translation finishes before a turn and pointer-up continues from the last displayed assembly', (ctx) => {
+  const led = part('led')
+  const holder = { ...part('holder'), mount: { host: led.id, port: 'optic' } }
+  const preview = setup(ctx)
+  preview.draw(led, 0, undefined, [led, holder])
+  const next = { ...led, x: 72, turn: 1 }
+  preview.draw(next, 0.065, undefined, [next, holder])
+  const root = preview.pose(led.model)
+  assert.equal(root.elements[12], next.x)
+  assert.ok(root.elements[0] > 0 && root.elements[0] < 1)
+  const fitting = preview.pose(holder.model)
+  const committed = { ...next, id: 'fresh', x: 84 }
+  const child = { ...holder, id: 'child', mount: { ...holder.mount, host: committed.id } }
+  const dropped = board(committed, child)
+  const edits = new EditMotion()
+  edits.frame(board(), 0)
+  assert.equal(edits.frame(dropped, 0, preview.release(dropped.parts)), dropped)
+  close(edits.poses.get(committed.id)!, root)
+  close(edits.poses.get(child.id)!, fitting)
+  edits.frame(dropped, 0.045)
+  const mid = edits.poses.get(committed.id)!
+  assert.ok(mid.elements[12] > next.x && mid.elements[12] < committed.x)
+  close(mid.clone().invert().multiply(edits.poses.get(child.id)!), root.invert().multiply(fitting))
+  edits.frame(dropped, 0.045)
+  assert.equal(edits.poses.size, 0)
+  assert.equal(dropped.parts[0].x, 84)
+})
+
+test('interrupting a committed selection turn preserves every visible pose and the rigid spacing', () => {
+  const edits = new EditMotion()
+  const a = part('led')
+  const b = part('lamp', 72)
+  const initial = board(a, b)
+  edits.frame(initial, 0)
+  const once = board({ ...a, turn: 1 }, { ...b, x: 48, z: 24, turn: 1 })
+  edits.frame(once, 0.04)
+  const left = edits.poses.get(a.id)!
+  const right = edits.poses.get(b.id)!
+  const twice = board({ ...a, turn: 2 }, { ...b, x: 24, turn: 2 })
+  edits.frame(twice, 0)
+  close(edits.poses.get(a.id)!, left)
+  close(edits.poses.get(b.id)!, right)
+  edits.frame(twice, 0.065)
+  close(
+    edits.poses.get(a.id)!.clone().invert().multiply(edits.poses.get(b.id)!),
+    new T.Matrix4().makeTranslation(24, 0, 0),
+  )
+  edits.frame(twice, 0.065)
+  assert.equal(edits.poses.size, 0)
+})
+
+test('WASD ramps integrate the same distance across refresh rates and stop on reset or reduced motion', () => {
+  for (const hz of [30, 60, 120]) {
+    const travel = new CameraMotion()
+    let distance = 0
+    for (let i = 0; i < hz / 10; i++) distance += travel.advance(1, 0, 1 / hz, false).x
+    assert.ok(Math.abs(distance - 0.05) < 1e-9)
+    for (let i = 0; i < hz / 10; i++) distance += travel.advance(0, 0, 1 / hz, false).x
+    assert.ok(Math.abs(distance - 0.1) < 1e-9)
+    assert.equal(travel.advance(0, -1, 1 / hz, true).z, -1 / hz)
+    assert.equal(travel.advance(0, 0, 1 / hz, true).z, 0)
+    travel.advance(1, 0, 1 / hz, false)
+    travel.reset()
+    assert.equal(travel.advance(0, 0, 1 / hz, false).length(), 0)
+  }
+})
+
+test('mount turns keep the throat fixed and enabling reduced motion cancels an active transition', (ctx) => {
+  const media = Object.getOwnPropertyDescriptor(globalThis, 'matchMedia')
+  const query = { matches: false }
+  Object.defineProperty(globalThis, 'matchMedia', { configurable: true, value: () => query })
+  ctx.after(() => {
+    if (media) Object.defineProperty(globalThis, 'matchMedia', media)
+    else Reflect.deleteProperty(globalThis, 'matchMedia')
+  })
+  const probe = part('probe')
+  const hook = { ...part('hooks'), mount: { host: probe.id, port: 'rod', u: 5, twist: 0 } }
+  const next = { ...hook, mount: { ...hook.mount, twist: 1 } }
+  const initial = board(probe, hook)
+  const rolled = board(probe, next)
+  const anchor = mountAnchor(initial, hook)!
+  const throat = anchor.clone().applyMatrix4(poseOf(initial, hook).invert())
+  const edits = new EditMotion()
+  edits.frame(initial, 0)
+  edits.frame(rolled, 0.04)
+  const mid = edits.poses.get(hook.id)!
+  assert.ok(throat.applyMatrix4(mid).distanceTo(anchor) < 1e-7)
+  query.matches = true
+  assert.equal(edits.frame(rolled, 0.01), rolled)
+  assert.equal(edits.poses.size, 0)
+  query.matches = false
+  edits.frame(rolled, 0.01)
+  assert.equal(edits.poses.size, 0)
 })

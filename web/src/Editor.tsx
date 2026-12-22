@@ -364,6 +364,8 @@ export function Editor({
     source: free ? undefined : source,
     pickItem,
     blocked: !!menu,
+    tick: s.tick,
+    speed: s.speed,
     previewReadings: s.frame.preview,
     lighting: s.frame.lighting,
     select,
