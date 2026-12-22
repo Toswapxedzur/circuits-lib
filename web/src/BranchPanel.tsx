@@ -143,6 +143,12 @@ function describe(key: string, value: Value) {
     .filter(([, v]) => v !== undefined)
     .map(([key, v]) => {
       const name = t(opticalNames[key] ?? key, propertyNames[key] ?? key)
+      if (typeof v === 'object' && 'ends' in v)
+        return (
+          t('Cable ends', '线端') +
+          ' ' +
+          v.ends.map((e) => e.target ?? e.at.map((x) => +x.toFixed(1)).join(',')).join(' / ')
+        )
       if (typeof v === 'object' && !Array.isArray(v))
         return name + ' ' + v.target + ' · ' + v.width + ' px · ' + v.links + t(' links', ' 节')
       if (typeof v === 'boolean') return name + ' ' + t(String(v), v ? '是' : '否')

@@ -82,7 +82,7 @@ test('changing the stand footprint holds one supply pin in place and checks the 
 test('stand controls distinguish axes and inserts across the seven sizes', () => {
   const stand = (p: Part) => render(createElement(StandControls, { p, scene: board(p), edit, notice }))
   const glass = stand(part('panel_h_6', { reflectivity: 0.5, opacity: 0.3 }))
-  assert.equal(glass.match(/<option/g)?.length, 7)
+  assert.equal(glass.match(/role="option"/g)?.length, 7)
   assert.match(glass, /Pan · 0°/)
   assert.match(glass, /Transmission before tint · 35%/)
   assert.match(stand(part('panel_h_6', { absorption: 0.25 })), /Transmission before tint · 75%/)
@@ -109,7 +109,7 @@ test('fibre fittings can be edited at either end and occupy both sockets', () =>
     assert.match(html, /Coupling · 90%/)
     assert.match(html, /20 links · 80 px/)
     assert.match(html, /Detach fibre/)
-    assert.equal(html.match(/<option/g)?.length, 4)
+    assert.equal(html.match(/role="option"/g)?.length, 4)
   }
   assert.doesNotMatch(fibre(free), /value="laser"|value="tube_12"/)
   target.empty = true

@@ -1,3 +1,4 @@
+import { flexible, cablePieces } from '../cables'
 import type Ammo from 'ammojs3'
 import * as T from 'three'
 import { visualBounds } from '../board'
@@ -426,6 +427,33 @@ export class BoardPhysics {
       }
       surface(entry.body, p)
     }
+    if (flexible(p)) {
+      let i = 0
+      for (const piece of cablePieces(board, p)) {
+        if (piece.channel.startsWith('end:')) mount(i++, piece.name, piece.pose, true)
+        else {
+          // Bullet has no instance scaling. Tile the unit collider along the link.
+          const pose = piece.pose.clone(),
+            axis = new T.Vector3().setFromMatrixColumn(pose, 2)
+          const count = Math.ceil(axis.length())
+          pose.scale(new T.Vector3(1, 1, 1 / axis.length()))
+          const center = new T.Vector3().setFromMatrixPosition(pose)
+          for (let j = 0; j < count; j++)
+            mount(
+              i++,
+              piece.name,
+              pose.clone().setPosition(center.clone().addScaledVector(axis, (j + 0.5) / count - 0.5)),
+              true,
+            )
+        }
+      }
+      while (entries.length > i) {
+        this.world.remove(entries.pop()!.body)
+        changed = true
+      }
+      this.fixed.set(p.id, entries)
+      return changed
+    }
     mount(0, model, root, movingRoot)
     const heads = bindings(model, p.empty)
     heads.forEach((m, i) => {
@@ -544,6 +572,7 @@ export class BoardPhysics {
       const rotor = board.runtime?.rotors[p.id]
       if (
         !edited &&
+        board.runtime?.cords?.[p.id] === this.previous?.runtime?.cords?.[p.id] &&
         !p.loose &&
         !p.ejected &&
         !rotor &&

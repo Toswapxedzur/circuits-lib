@@ -1,5 +1,6 @@
+import { flexible, cablePieces } from '../cables'
 import * as T from 'three'
-import type { Part } from '../types'
+import type { Board, Part } from '../types'
 import { isOptic, opticYaw } from '../opticalParts'
 import { bindStand, standBinding, standSpec } from '../stands'
 import { animate, bind, type Models } from './models'
@@ -17,6 +18,7 @@ export class Previews {
   private target = new T.WebGLRenderTarget(size, size)
   private scene = new T.Scene()
   private cards = new T.Scene()
+  private wasGroup = false
   private last?: Part
   private tint = new T.Vector4()
   private material: T.ShaderMaterial
@@ -53,8 +55,7 @@ export class Previews {
     })
   }
 
-  private populate(scene: T.Scene, part: Part, material: T.Material) {
-    scene.clear()
+  private populate(scene: T.Scene, part: Part, material: T.Material, root = origin, board?: Board) {
     const add = (name: string, pose: T.Matrix4) => {
       const model = this.models.get(name)!
       for (const g of [model.solid, model.glass])
@@ -62,10 +63,18 @@ export class Previews {
           const pane = scene === this.cards && name.startsWith('panel_insert_')
           const mesh = new T.Mesh(g, pane ? this.pane : material)
           mesh.matrixAutoUpdate = false
-          mesh.matrix.copy(pose)
+          mesh.matrix.multiplyMatrices(root, pose)
           mesh.renderOrder = g === model.glass ? 1 : 0
           scene.add(mesh)
         }
+    }
+    if (board && flexible(part)) {
+      const inv = new T.Matrix4()
+        .makeRotationY((part.turn * Math.PI) / 2)
+        .setPosition(part.x, part.y, part.z)
+        .invert()
+      for (const piece of cablePieces(board, part)) add(piece.name, inv.clone().multiply(piece.pose))
+      return
     }
     // Retain the selected mid-scale meter art on the inventory cards.
     add(scene === this.cards ? part.model : (appearance(part) ?? part.model), origin)
@@ -84,14 +93,20 @@ export class Previews {
     }
   }
 
-  ghost(camera: T.Camera, p: Part | null, valid: boolean, dt: number) {
+  ghost(camera: T.Camera, p: Part | null, valid: boolean, dt: number, board: Board, group?: Part[]) {
     if (!p || !this.models.has(p.model)) {
       this.last = undefined
       return
     }
     const last = this.last
-    const k = p.model === last?.model && p.turn === last.turn ? Math.min(1, dt * 24) : 1
+    const k =
+      p.model === last?.model && !matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? 1 - Math.exp(-dt * 22)
+        : 1
     if (
+      group ||
+      flexible(p) ||
+      this.wasGroup ||
       p.model !== last?.model ||
       p.control !== last.control ||
       p.empty !== last.empty ||
@@ -99,7 +114,17 @@ export class Previews {
       p.pan !== last.pan ||
       p.tilt !== last.tilt
     ) {
-      this.populate(this.scene, p, this.material)
+      this.scene.clear()
+      const inv = new T.Matrix4()
+        .makeRotationY((p.turn * Math.PI) / 2)
+        .setPosition(p.x, p.y, p.z)
+        .invert()
+      const layout = group ? { ...board, parts: [...group, ...board.parts] } : board
+      for (const q of group ?? [p]) {
+        const pose = new T.Matrix4().makeRotationY((q.turn * Math.PI) / 2).setPosition(q.x, q.y, q.z)
+        this.populate(this.scene, q, this.material, pose.premultiply(inv), layout)
+      }
+      this.wasGroup = !!group
     }
     this.last = p
     this.scene.position.lerp(this.position.set(p.x, p.y, p.z), k)
@@ -112,15 +137,28 @@ export class Previews {
     this.gl.render(this.scene, camera)
   }
 
-  thumbnail(model: string, vertical = false) {
-    const key = (vertical ? 'v' : 'h') + model
+  thumbnail(model: string, vertical = false, assembly?: Part[]) {
+    const key = (vertical ? 'v' : 'h') + model + (assembly ? JSON.stringify(assembly) : '')
     if (this.cache.has(key)) return this.cache.get(key)!
     if (!this.models.has(model)) return ''
     const scene = this.cards
     const part: Part = { id: '', model, x: 0, y: 0, z: 0, turn: 0 }
     // Neutralise the pane yaw in the inventory to keep its face visible.
     if (vertical && isOptic(model)) part.control = 0.5
-    this.populate(scene, part, this.card)
+    scene.clear()
+    if (assembly?.length) {
+      const board: Board = { mode: '3d', cols: 1, rows: 1, parts: assembly, title: '' }
+      for (const q of assembly)
+        this.populate(
+          scene,
+          q,
+          this.card,
+          new T.Matrix4()
+            .makeRotationY((q.turn * Math.PI) / 2)
+            .setPosition(q.x - assembly[0].x, q.y - assembly[0].y, q.z - assembly[0].z),
+          board,
+        )
+    } else this.populate(scene, part, this.card)
     // A single fixed isometric camera keeps all ten slots aligned.
     const cam = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 500)
     if (vertical) cam.position.set(-1, 1, -1)
@@ -130,7 +168,9 @@ export class Previews {
     } else if (standSpec(model) || model === 'collimator') {
       cam.position.set(0.4, 0.45, 1)
     } else cam.position.set(0.29, 1, 0.66)
-    cam.position.normalize().multiplyScalar(200)
+    const extent = assembly ? new T.Box3().setFromObject(scene).getSize(new T.Vector3()).length() : 0
+    cam.far = 500 + extent * 6
+    cam.position.normalize().multiplyScalar(200 + extent * 2)
     cam.lookAt(0, 0, 0)
     cam.updateMatrixWorld()
     const box = new T.Box3().setFromObject(scene, true).applyMatrix4(cam.matrixWorldInverse)
@@ -166,7 +206,7 @@ export class Previews {
       }
     ctx.putImageData(image, 0, 0)
     const url = canvas.toDataURL()
-    this.cache.set(key, url)
+    if (!assembly) this.cache.set(key, url)
     return url
   }
 

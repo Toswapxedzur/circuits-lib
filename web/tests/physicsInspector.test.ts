@@ -29,7 +29,7 @@ test('the driver picker omits the selected part and every dependent in a branche
     [drive.id, 'idler', 'second'],
   )
   const html = inspect(gear, [drive, extra])
-  assert.match(html, /value="motor1" selected/)
+  assert.match(html, /value="motor1" aria-selected="true"/)
   assert.match(html, /Speed × \(reversed\)/)
   assert.match(html, /60 rpm/)
   assert.match(html, /25 mN·m/)
@@ -81,9 +81,14 @@ test('emitter ranges, editable radius and tint follow the source type', () => {
       const html = inspect({ ...drive, model, sourceSize: 1.7, beamWidth: min })
       assert.match(
         html,
-        new RegExp(`aria-label="Beam width"[^>]*min="${min}" max="${max}"[^>]*value="${min}"`),
+        new RegExp(
+          `aria-label="Beam width"[^>]*aria-valuemin="${min}" aria-valuemax="${max}"[^>]*aria-valuenow="${min}"`,
+        ),
       )
-      assert.match(html, /aria-label="Source radius"[^>]*min="0.1" max="6"[^>]*value="1.7"/)
+      assert.match(
+        html,
+        /aria-label="Source radius"[^>]*aria-valuemin="0.1" aria-valuemax="6"[^>]*aria-valuenow="1.7"/,
+      )
       assert.match(html, /Reset light source/)
       assert.equal(html.includes('Light tint'), model !== 'signal')
     }
@@ -93,7 +98,7 @@ test('emitter ranges, editable radius and tint follow the source type', () => {
 
 test('part and board surfaces use their own defaults and only reset explicit overrides', () => {
   const glass = inspect({ ...drive, material: 'glass' })
-  assert.match(glass, /aria-label="Opacity"[^>]*value="0"/)
+  assert.match(glass, /aria-label="Opacity"[^>]*aria-valuenow="0"/)
   assert.equal(glass.match(/aria-label="Refractive index"/g)?.length, 1)
   assert.doesNotMatch(glass, /Reset surface/)
   assert.doesNotMatch(inspect({ ...drive, model: 'splitter' }), /Reflectivity/)

@@ -15,6 +15,11 @@ export class PhysicalWorld {
   constructor(private readonly bullet: () => ReturnType<typeof loadBullet> = loadBullet) {}
 
   async advance(board: Board, state: PhysicalState, readings: Readings, paused = false) {
+    if (state.cords && Object.values(state.cords).some((n) => n < 48))
+      state = {
+        ...state,
+        cords: Object.fromEntries(Object.entries(state.cords).map(([id, n]) => [id, Math.min(48, n + 1)])),
+      }
     const mobile = Object.keys(state.bodies).length > 0
     if (!mobile) this.dispose()
     if (!paused) {

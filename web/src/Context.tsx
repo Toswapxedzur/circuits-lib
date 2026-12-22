@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Copy, Lock, LockOpen, Move, PackagePlus, RotateCw, SlidersHorizontal, Trash2, X } from 'lucide-react'
+import { Group, Ungroup, Lock, LockOpen, PackagePlus, SlidersHorizontal, Trash2, X } from 'lucide-react'
 import type { SceneProps } from './viewport'
 import { visualBounds } from './board'
 import { Button, label } from './ui'
@@ -18,7 +18,7 @@ type Props = {
   editor: SceneProps
   rotate: () => void
   remove: () => void
-  take: (move: boolean) => void
+  bundle: (split: boolean) => void
   tick: number
   rotateKey: string
   adjust: () => void
@@ -32,7 +32,7 @@ export function Context({
   editor,
   rotate,
   remove,
-  take,
+  bundle,
   tick,
   rotateKey,
   adjust,
@@ -49,7 +49,8 @@ export function Context({
     let id = 0
     const el = ref.current!
     const hide = (e: KeyboardEvent) => {
-      if (e.key === 'Shift' && !(e.target instanceof HTMLInputElement)) el.hidden = true
+      if (['Shift', 'Meta', 'Control'].includes(e.key) && !(e.target instanceof HTMLInputElement))
+        el.hidden = true
     }
     const reveal = () => {
       el.hidden = false
@@ -143,15 +144,16 @@ export function Context({
             </Button>
           </div>
           <div className="bar">
-            <Button label={t('Move', '移动')} onClick={() => take(true)} disabled={fixed}>
-              <Move />
-            </Button>
-            <Button label={t('Rotate', '旋转')} onClick={rotate} disabled={fixed}>
-              <RotateCw />
-            </Button>
-            <Button label={t('Duplicate', '复制')} onClick={() => take(false)}>
-              <Copy />
-            </Button>
+            {group.length > 1 &&
+              (part.group && group.every((q) => q.group === part.group) ? (
+                <Button label={t('Ungroup', '取消组合')} onClick={() => bundle(true)}>
+                  <Ungroup />
+                </Button>
+              ) : (
+                <Button label={t('Group', '组合')} onClick={() => bundle(false)}>
+                  <Group />
+                </Button>
+              ))}
             <Button
               label={locked ? t('Unlock', '解锁') : t('Lock', '锁定')}
               onClick={() =>

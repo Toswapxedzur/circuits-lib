@@ -4,7 +4,7 @@ import { searchParts } from '../src/partNames'
 import { physical } from '../src/kit'
 import { configured, slots, slotFor, starter } from '../src/inventory'
 import { anchorPoints, invalidPlacementIndex, snap } from '../src/board'
-import { wireRun, drop, transform, carryParts, suggest } from '../src/construction'
+import { wireRun, drop, transform, carryParts, placement } from '../src/construction'
 import { potentials, terminalAt, terminalInfo } from '../src/probes'
 import { mirrorFixture } from './illuminationFixture'
 import type { Board } from '../src/types'
@@ -25,9 +25,9 @@ test('quick search ranks pinyin, units, names and model IDs without switching la
   }))
     assert.equal(searchParts(physical, name)[0], model, name)
 })
-test('the cursor is independent from ten stable slots, including gaps', () => {
+test('cursor occupies zero with nine configurable slots, including gaps', () => {
   assert.deepEqual(slots(starter), starter)
-  assert.equal(slotFor('0'), 10)
+  assert.equal(slotFor('0'), 0)
   assert.equal(slotFor('1'), 1)
   assert.equal(slotFor('Enter'), 0)
   assert.deepEqual(slots(['', 'mirror', 'invalid', 'lamp']).slice(0, 4), ['', 'mirror', '', 'lamp'])
@@ -67,14 +67,14 @@ test('wire drags assemble supported runs and bridges in either axis and directio
   assert.equal(run.part.y, 5)
   assert.ok(run.valid)
 })
-test('automatic snapping finds a supported turn and respects a manual override', () => {
+test('placement never reorients to match nearby contacts', () => {
   const parts = [0, 24].map((z) => snap(board, 'wire_1', 0, z, 0, 0).part)
   const b = { ...board, parts }
-  assert.equal(suggest(b, 'lamp', 0, 0, 0, 0, true).valid, false)
-  const chosen = suggest(b, 'lamp', 0, 0, 0, 0, false)
+  assert.equal(placement(b, 'lamp', 0, 0, 2, 0).valid, false)
+  const chosen = placement(b, 'lamp', 0, 0, 0, 0)
   assert.equal(chosen.valid, true)
-  assert.equal(chosen.part.turn, 3)
-  assert.deepEqual(anchorPoints(chosen.part), [0, 0, 0, 24])
+  assert.equal(chosen.part.turn, 0)
+  assert.deepEqual(anchorPoints(chosen.part), [0, 0, 24, 0])
 })
 test('multi-part copies rotate together on a post, preserving only internal links', () => {
   const base = wireRun(board, 0, 0, 180, 0)!.group!

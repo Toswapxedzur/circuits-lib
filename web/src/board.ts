@@ -1,3 +1,4 @@
+import { cableDevices, flexible, validLeads } from './cables'
 import { standSpec } from './stands'
 import { expanded } from './expansion'
 import metadata from './geometry/metadata.json'
@@ -174,11 +175,8 @@ function blockedBy(p: Part, q: Part) {
 function obstacle(board: Board, p: Part): string | undefined {
   if (!specs.has(p.model) || p.pins || !Number.isInteger(p.turn) || ![p.x, p.y, p.z].every(Number.isFinite))
     return 'Invalid physical part'
-  const loose = !specs.get(p.model)!.pins.length
-  if (loose && p.model !== 'collimator' && p.y !== 0) return 'Place loose accessories on the board'
-  const others = board.parts
-    .filter((q) => q.id !== p.id)
-    .map((q) => ({ box: bounds(q, 'collision'), supports: !q.loose && specs.get(q.model)!.pins.length > 0 }))
+  if (p.y < 0 || p.y > 100000) return 'Invalid physical part'
+  const others = board.parts.filter((q) => q.id !== p.id && !flexible(q))
   const pins = anchorPoints(p)
   for (let i = 0; i < pins.length; i += 2) {
     const x = pins[i],
@@ -194,26 +192,11 @@ function obstacle(board: Board, p: Part): string | undefined {
     ) {
       return 'Align all terminals with board posts'
     }
-    // PhysicalBoardView.studSupported checks the *plate* beneath each
-    // terminal. Electrical contact still requires coincident connectors.
-    if (
-      Math.abs(p.y) >= 1.5 &&
-      !others.some(
-        ({ box: b, supports }) =>
-          supports &&
-          Math.abs(b[4] - p.y) < 1.6 &&
-          x > b[0] - 1 &&
-          x < b[3] + 1 &&
-          z > b[2] - 1 &&
-          z < b[5] + 1,
-      )
-    )
-      return 'Support every terminal at the same height'
   }
+  if (flexible(p)) return
   const box = bounds(p, 'collision')
-  if (others.some((q) => overlap(box, q.box))) return 'This space is occupied'
-  if (board.parts.some((q) => p.id !== q.id && (blockedBy(p, q) || blockedBy(q, p))))
-    return 'Leave room for the moving parts to turn'
+  if (others.some((q) => overlap(box, bounds(q, 'collision')))) return 'This space is occupied'
+  if (others.some((q) => blockedBy(p, q) || blockedBy(q, p))) return 'Leave room for the moving parts to turn'
 }
 
 export function validPlacement(board: Board, p: Part): boolean {
@@ -234,13 +217,15 @@ export function visualBounds(p: Part) {
 }
 
 // Batch check for imports. Compare a part only with the nearby plates
-// which can intersect or support it, regardless of placement order.
+// which can intersect it, regardless of placement order.
 export function invalidPlacementIndex(board: Board): number {
   // Keep the bucket loops in the range where an increment is exact.
   const bad = board.parts.findIndex(
     (p) => !specs.has(p.model) || ![p.x, p.y, p.z].every((v) => Number.isSafeInteger(Math.floor(v))),
   )
   if (bad >= 0) return bad
+  const stretched = validLeads(board)
+  if (stretched >= 0) return stretched
   const buckets = new Map<string, Part[]>()
   const groups = board.parts.map((p) => {
     const box = visualBounds(p)
@@ -308,6 +293,7 @@ export function devices(board: Board, client = false, includeOptics = true): Dev
   const simplify = client && board.parts.some((p) => isExpansion(p.model))
   return board.parts.flatMap((p): Device | Device[] => {
     if (p.loose) return { id: p.id, xz: [], kind: 'NONE', params: [] }
+    if (!client && p.lead) return cableDevices(board, p)
     const xz = contacts(p, true)
     if (board.runtime?.tripped?.[p.id]) return { id: p.id, xz, kind: 'NONE', params: [] }
     if (isExpansion(p.model)) {

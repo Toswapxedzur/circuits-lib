@@ -1,3 +1,4 @@
+import { flexible, cablePieces } from './cables'
 import * as T from 'three'
 import type { Board, Part } from './types'
 import { animate, bind, type Binding } from './render/models'
@@ -150,6 +151,10 @@ export class LightGeometry {
     this.bounds = this.slab.clone()
     this.bounds.max.y = 1
     for (const part of board.parts) {
+      if (flexible(part)) {
+        for (const { name, pose } of cablePieces(board, part)) this.add(part, name, pose)
+        continue
+      }
       const cell = cellPose(board, part)
       const name = modelOf(board, part)
       if (!shapes[name]) continue

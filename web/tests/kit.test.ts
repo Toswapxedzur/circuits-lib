@@ -52,7 +52,7 @@ test('loose accessories have movable anchors and no electrical or structural pos
   assert.deepEqual(anchorPoints(tree.part), [36, 36])
   assert.deepEqual(terminals(tree.part), [])
   assert.deepEqual(devices(board(tree.part))[0].xz, [])
-  assert.equal(validPlacement(board(), { ...tree.part, y: 5 }), false)
+  assert.equal(validPlacement(board(), { ...tree.part, y: 5 }), true)
   assert.equal(snap(board(tree.part), 'wire_1', 36, 36, 0, 0).valid, false)
   assert.equal(snap(board(part('wire_1')), 'tree', 36, 36, 0, 0).valid, false)
   assert.equal(snap(board(), 'magnet', -12, 0, 0, 0).valid, false)

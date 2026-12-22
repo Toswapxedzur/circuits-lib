@@ -236,13 +236,15 @@ const partKeys: (keyof Part)[] = [
   'roughness',
   'absorption',
   'fibre',
+  'group',
+  'lead',
 ]
 
 // Property order can change on a server round trip. IDs identify parts. Treat each part as one unit so pins always move with the body.
 export type Value = Board[(typeof settings)[number]] | Part
 export type Change = { key: string; before: Value; after: Value }
 
-const comparisonKeys = [...partKeys, 'target', 'width', 'links']
+const comparisonKeys = [...partKeys, 'target', 'width', 'links', 'ends', 'bends', 'ohms', 'at', 'pin']
 function equal(key: string, a: Value, b: Value) {
   // Resizing a legacy board can make its translucent default explicit.
   if (key === 'finish') return (a ?? 'clear') === (b ?? 'clear')

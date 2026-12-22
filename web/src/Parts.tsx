@@ -1,3 +1,4 @@
+import { Choice, Field } from './Controls'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Star, CircleDot, Check, Plus, ListPlus, MousePointer2, Search, Trash2 } from 'lucide-react'
 import { families, fibreEnds, physical, schematic } from './kit'
@@ -26,11 +27,13 @@ import type { Renderer } from './render'
 function Thumbnail({
   model,
   renderer,
+  assembly,
   vertical = false,
   flat = false,
 }: {
   model: string
   renderer?: Renderer
+  assembly?: Part[]
   vertical?: boolean
   flat?: boolean
 }) {
@@ -39,7 +42,7 @@ function Thumbnail({
   useEffect(() => {
     if (!renderer || !image.current || flat) return
     if (vertical) {
-      setUrl(renderer.thumbnail(model, true))
+      setUrl(renderer.thumbnail(model, true, assembly))
       return
     }
     // Each uncached card needs a WebGL readback. Only render visible rows.
@@ -50,7 +53,7 @@ function Thumbnail({
     })
     observer.observe(image.current)
     return () => observer.disconnect()
-  }, [model, renderer, vertical, flat])
+  }, [model, renderer, vertical, flat, assembly])
   if (!model) return <MousePointer2 fill="currentColor" />
   if (model === 'junction') return <CircleDot />
   if (flat)
@@ -79,56 +82,72 @@ export function Hotbar({
   choose,
   renderer,
   update,
+  stored = {},
   open,
   flat,
-}: { flat: boolean; update: (deck: string[], index: number) => void; open: () => void } & DeckProps) {
-  const dragging = useRef(0)
+}: {
+  stored?: Record<number, Part[]>
+  flat: boolean
+  update: (deck: string[], index: number) => void
+  open: () => void
+} & DeckProps) {
+  const legacyDrag = useRef(0)
   return (
     <nav className={'hotbar surface' + (flat ? ' legacy-slots' : '')} aria-label={t('Hotbar', '快捷栏')}>
-      {deck.slice(1, flat ? undefined : 11).map((m, j) => {
-        const n = j + 1
+      {(flat ? deck.slice(1) : [...deck.slice(1, 10), '']).map((m, j) => {
+        const n = flat ? j + 1 : (j + 1) % 10
+        const title = !n ? t('Cursor', '光标') : m ? drawerLabel(m) : t('Empty slot', '空槽位')
         return (
           <Button
             key={n}
-            draggable={!!m}
-            aria-pressed={index === n}
-            label={(n % 10) + ' · ' + (m ? drawerLabel(m) : t('Empty slot', '空槽位'))}
-            onClick={(e) => {
-              e.currentTarget.blur()
-              if (m) choose(index === n ? 0 : n)
-              else {
-                choose(n)
-                open()
+            draggable={flat && !!m}
+            onDragStart={(e) => {
+              if (flat) {
+                legacyDrag.current = n
+                e.dataTransfer.setData('text/plain', m)
               }
             }}
-            onDragStart={(e) => {
-              dragging.current = n
-              e.dataTransfer.effectAllowed = 'move'
-              e.dataTransfer.setData('text/plain', m)
-            }}
-            onDragEnd={() => (dragging.current = 0)}
+            onDragEnd={() => (legacyDrag.current = 0)}
             onDragOver={(e) => {
-              if (dragging.current) e.preventDefault()
+              if (flat && legacyDrag.current) e.preventDefault()
             }}
             onDrop={(e) => {
-              const from = dragging.current
-              if (!from) return
+              const from = legacyDrag.current
+              if (!flat || !from) return
               e.preventDefault()
               const next = deck.slice()
               next[from] = m
               next[n] = deck[from]
               update(next, index === n ? from : index === from ? n : index)
             }}
+            data-slot={n}
+            data-model={m}
+            aria-pressed={index === n}
+            label={n + ' · ' + title}
+            onClick={(e) => {
+              e.currentTarget.blur()
+              choose(index === n ? 0 : n)
+              if (n && !m) open()
+            }}
           >
-            {m ? <Thumbnail renderer={renderer} model={m} flat={flat} vertical /> : <Plus />}
-            <kbd>{n % 10}</kbd>
+            {!n ? (
+              <MousePointer2 fill="currentColor" />
+            ) : m ? (
+              <Thumbnail key={m} model={m} flat={flat} renderer={renderer} vertical assembly={stored?.[n]} />
+            ) : null}
+            <kbd>{n}</kbd>
+            {!flat && stored?.[n]?.length > 1 && <small>×{stored![n].length}</small>}
           </Button>
         )
       })}
+      <span className="trash-slot" title={t('Remove from hotbar', '从快捷栏移除')}>
+        <Trash2 />
+      </span>
     </nav>
   )
 }
 interface DrawerProps extends DeckProps {
+  stored?: Record<number, Part[]>
   editor: SceneProps
   notice: (message: string) => void
   fit?: () => void
@@ -184,13 +203,14 @@ export function Drawer(props: DrawerProps) {
   function take(slot = 0, model = id) {
     if (!model) return
     const next = deck.slice()
+    const bare = next.findIndex((m, j) => m === model && !props.stored?.[j])
     const i = flat
       ? next.includes(model)
         ? next.indexOf(model)
         : next.length
       : slot ||
         (index > 0 && !deck[index] ? index : 0) ||
-        (next.includes(model) ? next.indexOf(model) : next.indexOf('', 1) > 0 ? next.indexOf('', 1) : 11)
+        (bare > 0 ? bare : next.indexOf('', 1) > 0 ? next.indexOf('', 1) : 10)
     next[i] = model
     update(next, i)
     close()
@@ -276,7 +296,7 @@ export function Drawer(props: DrawerProps) {
                 }}
               />
             </label>
-            <select
+            <Choice
               aria-label={t('Part category', '元件类别')}
               value={family}
               onChange={(e) => {
@@ -299,12 +319,13 @@ export function Drawer(props: DrawerProps) {
                     {t(name, categories[name as keyof typeof categories])}
                   </option>
                 ))}
-            </select>
+            </Choice>
           </div>
           <div className="tray" key={family + query}>
             {parts.map((m, i) => (
               <div className="part-tile" key={m}>
                 <button
+                  data-model={m}
                   id={'item-' + i}
                   aria-label={drawerLabel(m)}
                   aria-pressed={i === focus}
@@ -351,27 +372,7 @@ export function Drawer(props: DrawerProps) {
             </small>
           )}
           <div className="row insert">
-            {!flat && (
-              <select
-                className="slot-hint"
-                value=""
-                aria-label={t('Assign slot', '分配槽位')}
-                disabled={!id}
-                onChange={(e) => take(+e.currentTarget.value)}
-              >
-                <option value="" disabled>
-                  {t('Assign · 1–0', '分配槽位 · 1–0')}
-                </option>
-                {deck.slice(1, 11).map((m, i) => (
-                  <option key={i} value={i + 1}>
-                    {(i + 1) % 10} · {m ? drawerLabel(m) : t('Empty', '空')}
-                  </option>
-                ))}
-              </select>
-            )}
-            <button className="primary" disabled={!id} onClick={() => take()}>
-              {t('Equip', '拿取')} ↵
-            </button>
+            {!flat && <small>{t('Drag to the board or a slot · 1–9', '拖至底板或快捷栏 · 1–9')}</small>}
             <Button
               label={t('Remove held part (Delete)', '移除当前元件 (Delete)')}
               disabled={!index}
@@ -444,7 +445,7 @@ function ShelfView({
             : selected
               ? [selected]
               : []
-          : deck.slice(1, flat ? undefined : 11).filter(Boolean),
+          : deck.slice(1, flat ? undefined : 10).filter(Boolean),
       ),
     )
     create(true)
@@ -483,22 +484,27 @@ function ShelfView({
   function loadItem(item: SavedItem, append = false) {
     if (item.kind === 'collection') {
       if (!append && !flat && item.layout) {
-        update(slots(item.layout), item.layout.indexOf(item.models[0]))
+        update(slots(item.layout), Math.max(0, slots(item.layout).indexOf(item.models[0])))
         close()
         return
       }
       const hand = [
         ...new Set([
-          ...(append ? deck.slice(0, flat ? undefined : 11).filter((m, i) => !i || !!m) : ['']),
+          ...(append ? deck.slice(0, flat ? undefined : 10).filter((m, i) => !i || !!m) : ['']),
           ...item.models,
         ]),
       ]
-      if (!flat && hand.length > 11)
-        notice(t('The first ten items fit in the hotbar', '快捷栏仅显示前十个元件'))
+      if (!flat && hand.length > 10)
+        notice(t('The first nine items fit in the hotbar', '快捷栏仅显示前九个元件'))
       const first = hand.indexOf(item.models[0])
-      update(flat ? hand : slots(hand), flat || first <= 10 ? first : 0)
+      update(flat ? hand : slots(hand), flat || first <= 9 ? first : 0)
     } else {
       try {
+        if (!flat) {
+          editor.place?.(item.parts)
+          close()
+          return
+        }
         const next = insertModule(board, item)
         editor.change(next)
         editor.setTool('')

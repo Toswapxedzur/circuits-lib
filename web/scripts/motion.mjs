@@ -1,6 +1,34 @@
 // Split the approved artwork at its bearings before baking. No positions, UVs
 // or face pixels change. The runtime only animates these registered subparts.
 export function motion(models) {
+  // Preserve the authored connectors and their UVs. Each flexible span uses
+  // its own insulation sprite on a unit link, transformed by the rope solver.
+  const layouts = { wire: [0, 5, 10], jumper: [0, 5, 10, 15, 20], audio: [0, 7, 8, 13, 18] }
+  for (const [name, starts] of Object.entries(layouts)) {
+    const model = models.get(name)
+    for (let i = 1; i < starts.length; i++) {
+      const id = '$cord_' + name + (i - 1)
+      models.set(id, {
+        id,
+        elements: model.elements.slice(starts[i - 1], starts[i]),
+        movables: [],
+        quads: [],
+      })
+    }
+    const sprites = { wire: [0], jumper: [0, 30], audio: [0, 12, 24] }
+    sprites[name].forEach((index, i) => {
+      const id = '$cord_link_' + name + i
+      const faces = Object.fromEntries(
+        ['east', 'west', 'up', 'down', 'south', 'north'].map((face) => [face, model.quads[index].sprite]),
+      )
+      models.set(id, {
+        id,
+        elements: [{ from: [-0.5, -0.5, -0.5], to: [0.5, 0.5, 0.5], faces }],
+        quads: [],
+        movables: [],
+      })
+    })
+  }
   function bearing(name, first, count, height = 0) {
     const model = models.get(name)
     if (model.elements.length !== first + count || model.movables?.length)

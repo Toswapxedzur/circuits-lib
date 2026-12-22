@@ -1,3 +1,4 @@
+import { flexible, cablePieces } from '../cables'
 import type { Highlight, Silhouette } from './contour'
 import * as T from 'three'
 import { modelOf, angleOf } from '../partState'
@@ -29,6 +30,7 @@ class Instance {
     readonly binding?: Binding,
     public value = 0,
     readonly cell = false,
+    readonly channel?: string,
   ) {
     this.pose = binding ? bind(new T.Matrix4(), root, binding, value) : root
   }
@@ -253,6 +255,17 @@ export class Instances {
     }
     for (const part of board.parts) {
       if (!this.models.has(part.model)) continue
+      if (flexible(part)) {
+        this.pieces.set(
+          part.id,
+          cablePieces(board, part).map((piece) => {
+            const instance = new Instance(part, piece.pose, undefined, 0, false, piece.channel)
+            register(piece.name, instance)
+            return instance
+          }),
+        )
+        continue
+      }
       const root = poseOf(board, part)
       const frame = frameOf(board, part, readings)
       if (frame) this.frames.set(part, frame)
@@ -338,7 +351,12 @@ export class Instances {
     if (resized) this.base(board)
     const readingsChanged = readings !== this.lastReadings
     const snapshotChanged = board.runtime !== this.lastBoard?.runtime
-    let rebuild = resized || board.parts !== this.parts
+    let rebuild =
+      resized ||
+      board.parts !== this.parts ||
+      board.gravity !== this.lastBoard?.gravity ||
+      (snapshotChanged &&
+        JSON.stringify(board.runtime?.cords) !== JSON.stringify(this.lastBoard?.runtime?.cords))
     // Readings usually change far more often than artwork. Rebatch only on
     // crossing a lit threshold or the next position of a moving meter strip.
     if (!rebuild && (readingsChanged || snapshotChanged)) {
@@ -448,7 +466,11 @@ export class Instances {
       channel === 'ejected' ? this.ejected.filter((i) => i.part.id === id) : (this.pieces.get(id) ?? [])
     return pieces.flatMap((item) => {
       const raised = channel === 'raised' || channel === 'scale' || channel === 'pad'
-      if (raised ? !!item.binding : channel && channel !== 'ejected' && item.binding?.channel !== channel)
+      if (
+        raised
+          ? !!item.binding
+          : channel && channel !== 'ejected' && (item.channel ?? item.binding?.channel) !== channel
+      )
         return []
       return item.slots.map(({ mesh }) => ({
         geometry: mesh.geometry,
@@ -458,14 +480,23 @@ export class Instances {
       }))
     })
   }
-  pick(ray: T.Raycaster) {
-    const hit = ray.intersectObjects(this.pickable, false)[0]
+  pick(ray: T.Raycaster, skip?: string, cycle = 0) {
+    const hits = ray.intersectObjects(this.pickable, false)
+    const ids = new Set<string>()
+    const stack = hits.filter((h) => {
+      const mesh = h.object as T.InstancedMesh<T.BufferGeometry, T.Material>
+      const id = this.groups.get(batchKey(mesh.geometry, mesh.material))!.instances[h.instanceId!].part.id
+      if (id === skip || ids.has(id)) return false
+      ids.add(id)
+      return true
+    })
+    const hit = stack[cycle % stack.length]
     if (!hit || hit.instanceId === undefined) return null
     const mesh = hit.object as T.InstancedMesh<T.BufferGeometry, T.Material>
     const group = this.groups.get(batchKey(mesh.geometry, mesh.material))!
     const entry = group.instances[hit.instanceId]
     const { model, id } = entry.part
-    let channel = entry.cell ? 'ejected' : entry.binding?.channel
+    let channel = entry.cell ? 'ejected' : (entry.channel ?? entry.binding?.channel)
     if (model === 'wet' && !entry.part.loose) {
       const local = hit.point.clone().applyMatrix4(entry.root.clone().invert())
       if (Math.abs(local.x) <= 7.501 && local.y > 4.001) channel = 'pad'

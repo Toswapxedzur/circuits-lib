@@ -1,3 +1,4 @@
+import { cableFixture } from '../tests/cableFixture'
 // Node 22+. Run from web/ against a local :server:runWeb instance.
 import assert from 'node:assert/strict'
 import { on, once } from 'node:events'
@@ -56,6 +57,7 @@ const stopped = sweep()
 stopped.title = 'Overload disconnect'
 stopped.parts.find((p) => p.model === 'slowmotor')!.tripCurrent = 0.08
 const cases: [Board, number][] = [
+  [cableFixture(), 3],
   [{ ...bench(), finish: 'azure' }, 24],
   [transitions(), 24],
   [{ ...sweep(), finish: 'clear' }, 22],
@@ -105,9 +107,13 @@ socket.onclose = socket.onerror = () => closed.abort()
 const signal = AbortSignal.any([closed.signal, AbortSignal.timeout(60000)])
 const messages = on(socket, 'message', { signal })
 
-async function receive(type: string, revision: number, tick: number) {
+async function receive(type: string, revision: number, tick: number): Promise<any> {
   const { value } = await messages.next()
   const msg = JSON.parse(value![0].data)
+  if (msg.type === 'physics') {
+    assert.ok(msg.runtime)
+    return receive(type, revision, tick)
+  }
   if (msg.type === 'error') throw Error(msg.message)
   assert.equal(msg.type, type)
   assert.equal(msg.revision, revision)

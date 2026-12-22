@@ -184,6 +184,19 @@ final class WebCircuit {
     private static void physicalProperty(JsonObject part, String key) {
         JsonElement value = part.get(key);
         switch (key) {
+            case "group" -> require(ID.matcher(string(part,key)).matches());
+            case "lead" -> {
+                String model = string(part, "model");
+                require(Set.of("wire","jumper","audio").contains(model));
+                JsonObject lead = object(part,key);
+                require(lead.size() <= 3 && lead.has("ends") && lead.get("ends").isJsonArray());
+                require(lead.getAsJsonArray("ends").size() == (model.equals("wire") ? 2 : 4));
+                if (lead.has("ohms")) {
+                    require(model.equals("wire"));
+                    number(lead.get("ohms"), 0, 100);
+                }
+                // The geometry worker validates socket references and span lengths.
+            }
             case "loose", "motor", "empty", "reset" -> bool(part, key);
             case "pan" -> number(value, -90, 90);
             case "tilt" -> number(value, -60, 60);
@@ -257,7 +270,7 @@ final class WebCircuit {
     static void validateRuntime(JsonObject runtime, JsonObject board, int maxParts) {
         require(string(board, "mode").equals("3d"));
         Map<String, JsonObject> parts = validateBoard(board, maxParts);
-        require(runtime != null && Set.of("bodies", "rotors", "reeds", "tripped", "instruments")
+        require(runtime != null && Set.of("bodies", "rotors", "reeds", "tripped", "instruments", "cords")
                 .containsAll(runtime.keySet()));
         JsonObject bodies = object(runtime, "bodies");
         JsonObject rotors = object(runtime, "rotors");
@@ -286,6 +299,13 @@ final class WebCircuit {
         for (String id : reeds.keySet()) {
             require(parts.containsKey(id) && string(parts.get(id), "model").equals("reed"));
             bool(reeds, id);
+        }
+        if (runtime.has("cords")) {
+            JsonObject cords = object(runtime, "cords");
+            for (String id : cords.keySet()) {
+                require(parts.containsKey(id) && Set.of("wire", "jumper", "audio").contains(string(parts.get(id),"model")));
+                integer(cords, id, 0, 48);
+            }
         }
         if (runtime.has("tripped")) {
             JsonObject tripped = object(runtime, "tripped");
@@ -361,7 +381,7 @@ final class WebCircuit {
             require(part != null && device.size() == 4 + (device.has("optical") ? 1 : 0) + (device.has("emitter") ? 1 : 0));
             Model model = CATALOG.get(string(part, "model"));
             if (separator >= 0) {
-                require(computed && model.electrical.equals("EXPANSION") && !loose(part) && !expansionCapacitor(model)
+                require(computed && (model.electrical.equals("EXPANSION") || (part.has("lead") && id.equals(owner+"~b"))) && !loose(part) && !expansionCapacitor(model)
                         && BRANCH.matcher(id.substring(separator + 1)).matches()
                         && branches.merge(owner, 1, Integer::sum) < MAX_BRANCHES);
             }
@@ -485,6 +505,13 @@ final class WebCircuit {
         double control = part.has("control") ? part.get("control").getAsDouble() : 0;
         double[] contacts = spec.studs == null ? spec.pins : spec.studs;
         // The client and disconnected parts keep the entire footprint as NONE.
+        if (computed && part.has("lead") && coords.length == 4) {
+            JsonObject lead = object(part,"lead");
+            double resistance = lead.has("ohms") ? number(lead.get("ohms"), 0, 100) : 0;
+            require(resistance > 0 ? kind == Kind.RESISTOR && params.length == 1 && params[0] == resistance
+                    : kind == Kind.CONDUCTOR && params.length == 0);
+            return;
+        }
         if (computed && spec.electrical.equals("EXPANSION") && coords.length == 4) {
             validateBranch(spec, part, kind, contacts, coords, params);
             return;

@@ -1,3 +1,4 @@
+import { Choice, Field } from './Controls'
 import { t } from './i18n'
 import { invalidPlacementIndex, terminals } from './board'
 import { fibreRoute, isFibreSource, isFibreTarget, suggestedLinks } from './fibre'
@@ -49,7 +50,7 @@ export function StandControls({ scene, p, edit, notice }: Props) {
     return (
       <label>
         {title} · {key === 'power' ? (value > 0 ? '+' : '') + value : value + '°'}
-        <input
+        <Field
           type="range"
           min={-max}
           max={max}
@@ -65,19 +66,13 @@ export function StandControls({ scene, p, edit, notice }: Props) {
     <>
       <label className="physics-choice stand-size">
         {t('Glass size', '玻璃尺寸')}
-        <select
+        <Choice
           disabled={p.loose || p.locked}
           value={spec.width}
           onChange={(e) => {
             const part = resizedStand(scene, p, +e.target.value)
             if (part) edit(part)
-            else
-              notice(
-                t(
-                  'Leave room for the stand and support every terminal',
-                  '请为支架留出空间，并确保每个接线柱都有支撑',
-                ),
-              )
+            else notice(t('Leave room for the stand', '请为支架留出空间'))
           }}
         >
           {standWidths.map((w, i) => (
@@ -85,7 +80,7 @@ export function StandControls({ scene, p, edit, notice }: Props) {
               {sizeNames[i]} · {w} px
             </option>
           ))}
-        </select>
+        </Choice>
       </label>
       {spec.pan && slider('pan', t('Pan', '水平转角'), p.pan ?? 0, 90)}
       {spec.tilt && slider('tilt', t('Tilt', '俯仰角'), p.tilt ?? 0, 60)}
@@ -141,7 +136,7 @@ export function FibreControls({ scene, p, edit }: Props) {
       return (
         <label>
           {outgoing ? t('Fibre to', '光纤接至') : t('Fibre from', '光纤来自')}
-          <select
+          <Choice
             disabled={!options.length}
             value=""
             onChange={(e) => {
@@ -164,7 +159,7 @@ export function FibreControls({ scene, p, edit }: Props) {
                 {position(q)}
               </option>
             ))}
-          </select>
+          </Choice>
         </label>
       )
     }
@@ -197,7 +192,7 @@ export function FibreControls({ scene, p, edit }: Props) {
       </p>
       <label className="physics-choice">
         {t('Jacket width', '护套宽度')}
-        <select
+        <Choice
           value={cable.width}
           onChange={(e) => {
             const width = widths.find((n) => n === +e.target.value)!
@@ -209,11 +204,11 @@ export function FibreControls({ scene, p, edit }: Props) {
               {w} px
             </option>
           ))}
-        </select>
+        </Choice>
       </label>
       <label>
         {cable.links} {t('links', '节')} · {cable.links * 4} px
-        <input
+        <Field
           type="range"
           aria-label={t('Fibre links', '光纤节数')}
           min={3}

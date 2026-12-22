@@ -2,6 +2,7 @@ import { anchorPoints, contacts, invalidPlacementIndex, released } from './board
 import { contact } from './flat/physics'
 import { physical, schematic } from './kit'
 import type { Board, Part } from './types'
+import { relink } from './cables'
 import { uid, validate } from './worlds'
 
 export type SavedItem = {
@@ -38,7 +39,7 @@ export function shelf(mode: Board['mode']): SavedItem[] {
           if (
             item.layout &&
             (!Array.isArray(item.layout) ||
-              item.layout.length !== 11 ||
+              ![10, 11].includes(item.layout.length) ||
               item.layout[0] !== '' ||
               item.layout.some((m) => m !== '' && !item.models.includes(m)) ||
               !item.models.every((m) => item.layout!.includes(m)))
@@ -68,13 +69,20 @@ export function removeItem(id: string) {
 // solver's readings. Include intermediate studs on long snap wires.
 function pins(p: Part) {
   const coords = contacts(p, true)
-  const keys: string[] = []
+  const keys: string[] = ['part:' + p.id]
+  for (const end of p.lead?.ends ?? []) if (end.target) keys.push('part:' + end.target)
   for (let i = 0; i < coords.length; i += 2) keys.push(contact([coords[i], coords[i + 1]]))
   return keys
 }
 export function neighbors(board: Board, selected: Part) {
   const keys = new Set(pins(selected))
-  return board.parts.filter((p) => p.id !== selected.id && pins(p).some((key) => keys.has(key)))
+  return board.parts.filter(
+    (p) =>
+      p.id !== selected.id &&
+      (selected.lead?.ends.some((e) => e.target === p.id) ||
+        p.lead?.ends.some((e) => e.target === selected.id) ||
+        pins(p).some((k) => !k.startsWith('part:') && keys.has(k))),
+  )
 }
 
 export function connected(board: Board, ids: Set<string>) {
@@ -108,13 +116,16 @@ function checkModule(board: Board) {
     const { right, bottom } = extent(board.parts, 12)
     const source = { ...board, cols: right + 1, rows: bottom + 1 }
     validate(source)
-    if (invalidPlacementIndex(source) >= 0) throw Error('Include all supporting parts in the module')
+    if (invalidPlacementIndex(source) >= 0) throw Error('Check module clearance and cable length')
   }
 }
 
 export function moduleParts(board: Board, ids: Set<string>) {
   const selection = released({ ...board, parts: board.parts.filter((p) => ids.has(p.id)) })
   if (selection.parts.length !== ids.size) throw Error('The selection changed. Select the parts again.')
+  selection.parts = selection.parts.map((p) =>
+    p.lead ? { ...p, lead: relink(p, board.parts, new Map(selection.parts.map((p) => [p.id, p.id]))) } : p,
+  )
   checkModule(selection)
   return structuredClone(selection.parts)
 }
@@ -154,7 +165,10 @@ export function insertModule(board: Board, item: Extract<SavedItem, { kind: 'mod
   checkModule({ mode: item.mode, title: item.name, cols: 1, rows: 1, parts: item.parts })
   const parts = structuredClone(released({ ...board, parts: item.parts }).parts)
   const ids = new Map(parts.map((p) => [p.id, uid()]))
+  const groups = new Map(parts.filter((p) => p.group).map((p) => [p.group, uid()]))
   for (const p of parts) {
+    if (p.group) p.group = groups.get(p.group)
+    if (p.lead) p.lead = relink(p, parts, ids)
     p.id = ids.get(p.id)!
     if (p.driver) p.driver = ids.get(p.driver)
     if (p.fibre) p.fibre.target = ids.get(p.fibre.target)!

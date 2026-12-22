@@ -66,6 +66,20 @@ export function reconcile(board: Board, runtime?: PhysicalState, previous?: Boar
     const q = old?.get(p.id)
     const same =
       !old || (q && p.model === q.model && p.x === q.x && p.y === q.y && p.z === q.z && p.turn === q.turn)
+    if (flexible(p)) {
+      const unchanged =
+        same &&
+        (!previous ||
+          (previous.gravity === board.gravity &&
+            JSON.stringify(q?.lead) === JSON.stringify(p.lead) &&
+            !p.lead?.ends.some(
+              (e) =>
+                e.target &&
+                JSON.stringify(old?.get(e.target)) !==
+                  JSON.stringify(board.parts.find((t) => t.id === e.target)),
+            )))
+      ;(next.cords ??= {})[p.id] = unchanged ? (runtime?.cords?.[p.id] ?? 0) : 0
+    }
     if (
       runtime?.instruments?.[p.id] &&
       (!old || (q?.model === p.model && q.pan === p.pan && q.tilt === p.tilt))
@@ -105,7 +119,12 @@ const choices = {
   filter: ['red', 'green', 'blue'],
   tint: ['red', 'green', 'blue', 'white'],
 }
+import { validLeads, flexible } from './cables'
 export function validateDynamics(board: Board) {
+  check(validLeads(board) < 0, 'cable length or attachment')
+  for (const p of board.parts)
+    if (p.group !== undefined)
+      check(board.mode === '3d' && typeof p.group === 'string' && /^[\w-]{1,64}$/.test(p.group), 'group')
   check(board.runtime === undefined, 'state on design')
   const snap = board.mode === '3d'
   if (board.air !== undefined) check(snap && airOptions.includes(board.air), 'air')
@@ -206,13 +225,24 @@ export function validateRuntime(board: Board, runtime?: PhysicalState) {
     board.mode === '3d' &&
       record(runtime) &&
       Object.keys(runtime).length ===
-        3 + Number(runtime.tripped !== undefined) + Number(runtime.instruments !== undefined) &&
+        3 +
+          Number(runtime.cords !== undefined) +
+          Number(runtime.tripped !== undefined) +
+          Number(runtime.instruments !== undefined) &&
       record(runtime.bodies) &&
       record(runtime.rotors) &&
       record(runtime.reeds),
     'state',
   )
   const parts = new Map(board.parts.map((p) => [p.id, p]))
+  if (runtime.cords !== undefined) {
+    check(record(runtime.cords), 'cables')
+    for (const [id, n] of Object.entries(runtime.cords))
+      check(
+        parts.has(id) && flexible(parts.get(id)!) && Number.isInteger(n) && n >= 0 && n <= 48,
+        'cable time',
+      )
+  }
   if (runtime.instruments !== undefined) {
     check(record(runtime.instruments), 'instruments')
     for (const [id, values] of Object.entries(runtime.instruments)) {

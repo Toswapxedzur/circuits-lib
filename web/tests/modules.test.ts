@@ -26,11 +26,11 @@ const moduleOf = (b: Board) => ({
   parts: moduleParts(b, new Set(b.parts.map((p) => p.id))),
 })
 
-test('save a stack only with its supports, then insert a detached copy without changing its wiring', () => {
+test('save a stack with or without supports, then insert a detached copy without changing its wiring', () => {
   const base = { id: 'a', model: 'wire_3', x: 24, y: 0, z: 24, turn: 0 }
   const cap = { id: 'b', model: 'wire_2', x: 30, y: 5, z: 24, turn: 0 }
   const b = board([cap, base])
-  assert.throws(() => moduleParts(b, new Set(['b'])), /supporting/)
+  assert.equal(moduleParts(b, new Set(['b'])).length, 1)
   assert.throws(() => moduleParts(b, new Set(['deleted'])), /changed/)
   assert.throws(() => moduleParts(b, new Set()), /Select/)
   assert.deepEqual(connected(b, new Set(['a'])), new Set(['a', 'b']))

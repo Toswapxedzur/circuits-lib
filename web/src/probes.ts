@@ -55,6 +55,14 @@ export function terminalInfo(p: Part, pin: number, board: Board, values: Map<str
   const v = values.get(name)
   const count = board.parts.filter((q) => {
     if (q.loose || q.id === p.id) return false
+    if (
+      q.lead?.ends.some(
+        (e) =>
+          e.target === p.id &&
+          (e.pin === pin || (e.pin === -1 && (pin === 0 || pin === contacts(p, true).length / 2 - 1))),
+      )
+    )
+      return true
     const coords = contacts(q, true)
     for (let i = 0; i < coords.length; i += 2) if (key(coords, i) === name) return true
     return false

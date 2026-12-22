@@ -41,19 +41,19 @@ test('all registered physical terminals can be pinned to a socket in every orien
   assert.deepEqual(terminals(snap(board(), 'wire_2', 12, 12, -1, -1).part), [12, 0, 12, 12])
 })
 
-test('off-board, misaligned, overlapping and unsupported placements are blocked', () => {
+test('off-board, misaligned, and overlapping placements are blocked, unsupported placements are allowed', () => {
   assert.equal(snap(board(), 'resistor', 108, 0, 0, 0).valid, false)
   assert.equal(validPlacement(board(), part('wire_2', 8)), false)
   const left = part('resistor', 12)
   const right = part('switch', 48, 0, 0, 3)
   assert.equal(validPlacement(board(left), part('led', 36)), false)
   assert.equal(validPlacement(board(left), part('wire_2', 18, 0, 5)), true)
-  assert.equal(snap(board(left), 'wire_2', 24, 0, 0, 0).valid, false)
+  assert.equal(snap(board(left), 'wire_2', 24, 0, 0, 0).valid, true)
   const stack = board(left, { ...right, z: 12 })
   const bridge = snap(stack, 'resistor', 24, 0, 0, 0)
   assert.ok(bridge.valid)
   assert.equal(bridge.part.y, 5)
-  assert.equal(validPlacement(stack, { ...bridge.part, y: 10 }), false)
+  assert.equal(validPlacement(stack, { ...bridge.part, y: 10 }), true)
   assert.equal(snap(board(...stack.parts, bridge.part), 'resistor', 24, 0, 0, 0).part.y, 10)
   // The loose cell's dedicated collision data has a different top.
   assert.equal(snap(board(part('battery_cell', 6)), 'wire_2', 0, 0, 0, 0).part.y, 3)
@@ -66,7 +66,7 @@ test('moving ignores the original part and retains its electrical state', () => 
   assert.deepEqual(moved.part, { ...sw, x: 0, z: 12, turn: 3 })
 })
 
-test('whole-board checks find unsupported terminals after changes to lower plates', () => {
+test('whole-board checks allow floating terminals after changes to lower plates', () => {
   const b = demo()
   assert.equal(invalidPlacementIndex(b), -1)
   b.parts = b.parts.filter((p) => p.model !== 'battery')
@@ -75,7 +75,7 @@ test('whole-board checks find unsupported terminals after changes to lower plate
     index,
     b.parts.findIndex((p) => !validPlacement(b, p)),
   )
-  assert.equal(b.parts[index].model, 'wire_2')
+  assert.equal(index, -1)
 })
 
 test('device order, post coordinates and desktop control thresholds', () => {

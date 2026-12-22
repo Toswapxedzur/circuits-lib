@@ -1,3 +1,4 @@
+import { Choice, Field } from './Controls'
 import { RotateCcw } from 'lucide-react'
 import { limits } from './dynamics'
 import { t } from './i18n'
@@ -39,7 +40,7 @@ export function SurfaceControls(props: Props) {
     return (
       <label className="surface-slider">
         {label}
-        <input
+        <Field
           aria-label={label}
           aria-valuetext={text}
           type="range"
@@ -59,7 +60,7 @@ export function SurfaceControls(props: Props) {
       <summary>{plate ? t('Board surface', '底板表面') : t('Surface optics', '表面光学属性')}</summary>
       <label>
         {t('Surface tint', '表面色调')}
-        <input type="color" value={surface.color} onChange={(e) => change('color', e.target.value)} />
+        <Field type="color" value={surface.color} onChange={(e) => change('color', e.target.value)} />
       </label>
       {(plate || props.p.model !== 'splitter') && slider('reflectivity', t('Reflectivity', '反射率'))}
       {slider('roughness', t('Roughness', '粗糙度'))}

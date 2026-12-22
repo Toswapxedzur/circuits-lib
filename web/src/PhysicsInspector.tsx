@@ -1,3 +1,4 @@
+import { Choice as Dropdown, Field } from './Controls'
 import { t, language } from './i18n'
 import { useMemo } from 'react'
 import { RotateCcw } from 'lucide-react'
@@ -50,7 +51,7 @@ function Driver({ p, editor, update }: Props) {
   return (
     <label className="physics-driver">
       {p.joint === 'spring' ? t('Anchor', '锚点') : t('Driver', '驱动元件')}
-      <select
+      <Dropdown
         title={p.driver ?? t('Choose a part', '选择元件')}
         value={p.driver ?? ''}
         onChange={(e) => update({ driver: e.target.value || undefined })}
@@ -59,7 +60,7 @@ function Driver({ p, editor, update }: Props) {
           {p.joint === 'spring' ? t('Starting position', '初始位置') : t('Independent', '独立')}
         </option>
         {options}
-      </select>
+      </Dropdown>
     </label>
   )
 }
@@ -100,14 +101,14 @@ function Choice<T extends string>({
   return (
     <label className="physics-choice">
       {title}
-      <select value={value ?? ''} onChange={(e) => change(values.find((v) => v === e.target.value))}>
+      <Dropdown value={value ?? ''} onChange={(e) => change(values.find((v) => v === e.target.value))}>
         {empty && <option value="">{empty}</option>}
         {values.map((v) => (
           <option key={v} value={v}>
             {choiceName(v, true)}
           </option>
         ))}
-      </select>
+      </Dropdown>
     </label>
   )
 }
@@ -139,7 +140,7 @@ export function PhysicsInspector({ p, editor, update, section }: Props) {
     return (
       <label>
         {title} · {text}
-        <input
+        <Field
           aria-label={title}
           aria-valuetext={text}
           type="range"
@@ -236,7 +237,7 @@ export function PhysicsInspector({ p, editor, update, section }: Props) {
               {linked
                 ? t('Motor physics · linked', '电机物理模拟 · 已连接')
                 : t('Motor physics', '电机物理模拟')}
-              <input
+              <Field
                 type="checkbox"
                 checked={!!rotating}
                 disabled={linked}

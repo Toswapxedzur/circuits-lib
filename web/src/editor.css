@@ -328,3 +328,328 @@ main:has(.hotbar) .bottom.end .zoom-view {
 .advanced > label {
   margin: 8px 0;
 }
+/* Single continuous inventory strip. The only active marker is the
+   illuminated key and the short underline beneath the part. */
+.editorUi {
+  --button: 30px;
+}
+.editorUi .bar {
+  padding: 3px;
+  gap: 2px;
+}
+.editorUi .bar button,
+.editorUi .float button.surface,
+.editorUi .panel button:not(.tray button, .track, .tiny-toggle, .tints button) {
+  height: auto;
+  min-height: 26px;
+  min-width: 26px;
+  padding: 5px 7px;
+  gap: 5px;
+  font-size: 13px;
+}
+.editorUi button svg:not(.part-symbol, .hotbar svg) {
+  width: 16px;
+  height: 16px;
+}
+.editorUi .identity img {
+  width: 19px;
+  height: 19px;
+}
+.hotbar:not(.legacy-slots) {
+  padding: 4px 7px 5px;
+  gap: 1px;
+}
+.hotbar:not(.legacy-slots) button,
+.hotbar:not(.legacy-slots) button:is(:active, :hover, [aria-pressed='true']) {
+  box-shadow: none;
+  background: transparent;
+  border-radius: 0;
+  touch-action: none;
+}
+.hotbar:not(.legacy-slots) button[data-slot='0'] {
+  cursor: default;
+}
+.hotbar:not(.legacy-slots) button:after {
+  content: '';
+  position: absolute;
+  bottom: -2px;
+  left: 18%;
+  right: 18%;
+  height: 2px;
+  background: var(--on);
+  border-radius: 3px;
+  opacity: 0;
+  transition: opacity 0.16s;
+}
+.hotbar:not(.legacy-slots) button:is([aria-pressed='true'], .drop-here):after {
+  opacity: 1;
+  box-shadow: 0 0 9px var(--on);
+}
+.hotbar:not(.legacy-slots) button:is([aria-pressed='true'], .drop-here) :is(kbd, svg) {
+  color: var(--on);
+  opacity: 1;
+}
+.hotbar:not(.legacy-slots) img {
+  bottom: 4%;
+  width: 99%;
+  transition:
+    transform 0.18s,
+    filter 0.18s;
+  animation: equip 0.2s ease-out;
+}
+.hotbar:not(.legacy-slots) kbd {
+  background: transparent;
+  left: 1px;
+  bottom: 0;
+  color: #acbbcf;
+  font-size: 11px;
+  text-shadow: 0 1px 3px #111;
+}
+.hotbar small {
+  position: absolute;
+  top: 0;
+  right: 0;
+  font-size: 11px;
+  color: var(--on);
+}
+.hotbar button:hover img {
+  transform: scale(1.07);
+}
+.hotbar button:is(.drop-here, [aria-pressed='true']) img {
+  filter: drop-shadow(0 1px 7px #70bbff8c);
+}
+@keyframes equip {
+  from {
+    opacity: 0.45;
+    transform: rotate(-18deg) scale(0.85);
+  }
+}
+.select-box {
+  position: absolute;
+  pointer-events: none;
+  background: #5dadff24;
+  box-shadow: inset 0 0 0 1px #99ccff;
+  z-index: 4;
+}
+.trash-slot {
+  display: none;
+  position: absolute;
+  bottom: calc(100% + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 14px;
+  padding: 10px 16px;
+  background: #302537;
+  color: #ff8e98;
+}
+.from-slot .trash-slot {
+  display: flex;
+}
+.trash-slot.drop-here {
+  background: #91344a;
+  color: white;
+}
+.drag-item {
+  position: fixed;
+  width: 84px;
+  z-index: 200;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  filter: drop-shadow(0 6px 9px #0008);
+}
+.dragging-item :is(.part-library, .dismiss, .part-context),
+.moving-item .part-context {
+  opacity: 0;
+  pointer-events: none;
+}
+.dragging-item .hotbar {
+  z-index: 20;
+}
+.part-library .tray [data-model] {
+  touch-action: pan-y;
+  user-select: none;
+}
+.part-library .insert small {
+  flex: 1;
+}
+.part-context .inspector {
+  font-size: 13px;
+}
+.part-context .inspector label {
+  gap: 6px;
+}
+.pick-list {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+}
+.editorUi .panel .pick-list > button {
+  background: var(--soft);
+  border-radius: 9px;
+  max-width: 100%;
+  margin: 0;
+  display: flex;
+}
+.pick-list > button > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.choice-popup {
+  position: fixed;
+  margin: 0;
+  background: #30394a;
+  color: #f0f6ff;
+  box-shadow: 0 8px 28px #080c1a80;
+  border: 0;
+  max-height: min(45vh, 300px);
+  max-width: min(300px, 85vw);
+  padding: 5px;
+  border-radius: 13px;
+  overscroll-behavior: contain;
+}
+.editorUi .panel .choice-popup button {
+  display: flex;
+  justify-content: flex-start;
+  text-align: left;
+  width: 100%;
+  margin: 0;
+  border-radius: 8px;
+}
+.choice-popup [aria-selected='true'] {
+  color: var(--on);
+  background: #ffffff10;
+}
+.editorUi .panel button.track {
+  height: 20px;
+  min-width: 0;
+  padding: 0;
+  width: 100%;
+  position: relative;
+  margin: 0;
+  cursor: ew-resize;
+  touch-action: none;
+  background: transparent;
+  display: flex;
+  justify-content: start;
+}
+.track:before,
+.track i {
+  height: 4px;
+  border-radius: 4px;
+  position: absolute;
+  left: 0;
+}
+.track:before {
+  content: '';
+  right: 0;
+  background: #505d75;
+}
+.track i {
+  background: var(--on);
+}
+.track i:after {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translate(50%, -50%);
+  background: var(--on);
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+}
+.track:hover i:after {
+  box-shadow: 0 0 0 4px #80baff30;
+}
+.editorUi .panel button.tiny-toggle {
+  padding: 3px;
+  min-width: 30px;
+  width: 30px;
+  height: 18px;
+  background: #4d5769;
+  justify-content: start;
+}
+.tiny-toggle:after {
+  content: '';
+  width: 12px;
+  height: 12px;
+  background: white;
+  border-radius: 50%;
+  transition: transform 0.15s;
+}
+.editorUi .panel button.tiny-toggle[aria-checked='true'] {
+  background: #4c94e6;
+}
+.tiny-toggle[aria-checked='true']:after {
+  transform: translateX(12px);
+}
+.editorUi .panel input.scrub,
+.editorUi .panel .tints input {
+  height: 25px;
+  max-width: 100%;
+  padding: 3px 6px;
+  border-radius: 8px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.scrub {
+  cursor: ew-resize;
+  touch-action: none;
+}
+.scrub:focus {
+  cursor: text;
+}
+.editorUi .panel .tints {
+  display: grid;
+  gap: 4px;
+  grid-template-columns: repeat(5, 1fr);
+}
+.editorUi .panel .tints button {
+  height: 15px;
+  min-width: 0;
+  padding: 0;
+  border-radius: 50%;
+  margin: 0;
+}
+.tints button[aria-pressed='true'] {
+  outline: 2px solid var(--on);
+}
+.tints input {
+  grid-column: 1/-1;
+}
+.part-context summary {
+  list-style: none;
+  cursor: pointer;
+}
+.part-context summary:before {
+  content: '›';
+  display: inline-block;
+  transition: transform 0.18s;
+  margin-right: 6px;
+}
+.part-context details[open] > summary:before {
+  transform: rotate(90deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .editorUi *,
+  .editorUi *:after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+.exit-edit {
+  position: absolute;
+  top: 82px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.board-hints output.guide {
+  width: var(--length);
+  height: 1px;
+  background: #b6d7ff50;
+  transform: rotate(var(--angle));
+  transform-origin: left center;
+  padding: 0;
+  box-shadow: none;
+}

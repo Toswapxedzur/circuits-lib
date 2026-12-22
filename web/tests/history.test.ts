@@ -240,15 +240,14 @@ test('legacy extra fields cannot smuggle a room into project backups', () => {
   validateProject(clean)
 })
 
-test('a deleted support and an incoming upper wire cannot form an invalid merge', () => {
+test('a deleted support and an incoming upper wire merge independently', () => {
   const support = part('base', 0)
   const board = { ...empty(), parts: [support] }
   const above = { ...snap(board, 'resistor', 0, 12, 0, 0).part, id: 'upper' }
   const p = save(createBranch(createProject(world(board)), 'new'), { parts: [support, above] })
   const main = save(switchBranch(p, 'main'), { parts: [] })
   validateProject(main)
-  assert.throws(() => merge(main, 'new'), /Resolve/)
-  validateProject(merge(main, 'new', { layout: 'theirs' }))
+  assert.deepEqual(working(merge(main, 'new')).board.parts, [above])
 })
 
 test('a merge between equal edits requires no conflict resolution', () => {
@@ -283,4 +282,26 @@ test('schematic branch additions at the same location need a choice', () => {
   const result = merge(right, 'changes', { layout: 'theirs' })
   assert.equal(working(result).board.parts[0].id, 'r')
   validateProject(result)
+})
+
+import { cableFixture } from './cableFixture'
+import { connected, neighbors } from '../src/modules'
+import { fork } from '../src/projects'
+test('assemblies and individual endpoint edits survive forks, backup and merge', () => {
+  const b = cableFixture()
+  const base = createProject(world(b))
+  validateProject(base)
+  const copy = JSON.parse(JSON.stringify(sanitizeProject(fork(base))))
+  validateProject(copy)
+  assert.deepEqual(working(copy).board, b)
+  assert.deepEqual(connected(b, new Set(['pack'])), new Set(['pack', 'leads', 'load']))
+  assert.deepEqual(neighbors(b, b.parts[0]), [b.parts[2]])
+  const next = structuredClone(b)
+  next.parts[0].group = 'other'
+  next.parts[2].lead!.ends[0] = { at: [-12, 6, -24] }
+  assert.equal(compare(b, next).length, 2)
+  const edited = save(createBranch(base, 'disconnect'), { parts: next.parts })
+  const merged = merge(switchBranch(edited, 'main'), 'disconnect')
+  validateProject(merged)
+  assert.deepEqual(working(merged).board.parts, next.parts)
 })

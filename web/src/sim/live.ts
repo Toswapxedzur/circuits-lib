@@ -40,7 +40,11 @@ export class Live {
     const old = this.runtime!
     const runtime = await this.world.advance(this.board!, old, this.readings, true)
     this.update(runtime)
-    return { physics: true, runtime, moving: JSON.stringify(runtime.bodies) !== JSON.stringify(old.bodies) }
+    return {
+      physics: true,
+      runtime,
+      moving: runtime.cords !== old.cords || JSON.stringify(runtime.bodies) !== JSON.stringify(old.bodies),
+    }
   }
 
   async solve(charges: Charges, lights?: LightLevels) {

@@ -734,6 +734,9 @@ test('placing another mirror while paused retraces light without advancing simul
     )
     s.undo()
     assert.deepEqual(s.get().frame.preview, reading)
+    const wire = { id: 'unrelated', model: 'wire_2', x: 78, y: 0, z: 96, turn: 0 }
+    s.change({ ...board, parts: [...board.parts, wire] })
+    assert.deepEqual(s.get().frame.preview, reading)
     s.change({ ...board, parts: board.parts.filter((p) => p.model !== 'battery') })
     assert.equal(s.get().frame.preview, undefined)
     s.reset()

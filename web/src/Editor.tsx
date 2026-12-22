@@ -50,6 +50,10 @@ import { PublicationBar } from './Community'
 import { Shortcuts, readKeys } from './Shortcuts'
 import './editor.css'
 
+import { uid } from './worlds'
+import { relink } from './cables'
+import { startDrag, templates, saveTemplates, type Templates } from './slotDrag'
+let clipboard: Part[] = []
 type Menu =
   | 'worlds'
   | 'simulation'
@@ -94,11 +98,29 @@ export function Editor({
   const [target, setTarget] = useState<Target>({ kind: 'body', pin: -1 })
   const [source, copy] = useState<Part>()
   const [carry, carrying] = useState<Carry>()
-  const [manual, override] = useState(false)
   const [free, temporary] = useState(false)
+  const [inside, enter] = useState<string>()
+  const [stored, store] = useState(templates)
+  const [isolated, isolate] = useState<string[]>()
+  const stopDrag = useRef<(() => void) | undefined>(undefined)
+  function members(ids: string[]) {
+    const chosen = new Set(ids)
+    const groups = new Set(
+      b.parts.filter((q) => chosen.has(q.id) && q.group && q.group !== inside).map((q) => q.group),
+    )
+    return b.parts.filter((q) => chosen.has(q.id) || groups.has(q.group))
+  }
+  function selectMany(ids: string[], add = false) {
+    const next = members(ids).map((q) => q.id)
+    const list = add ? [...new Set([...selection, ...next])] : next
+    setId(list.at(-1) ?? null)
+    setMulti(list)
+    setTarget({ kind: 'body', pin: -1 })
+  }
   function select(id: string | null) {
+    if (id && !flat && tool) choose(0)
     setId(id)
-    setMulti([])
+    setMulti(id ? members([id]).map((q) => q.id) : [])
     setTarget({ kind: 'body', pin: -1 })
   }
   const [deck, hand] = useState([''])
@@ -114,33 +136,32 @@ export function Editor({
   const timeout = useRef(0)
   const tool =
     free || present || !mayEdit ? '' : (carry?.parts[0].model ?? source?.model ?? deck[index] ?? '')
-  const selection = multi.length
-    ? multi.filter((id) => b.parts.some((q) => q.id === id))
-    : selected
-      ? [selected]
-      : []
-  const group = b.parts.filter((q) => selection.includes(q.id))
-  const p = b.parts.find((part) => part.id === selected)
+  const activeIds = new Set(multi.length ? multi : selected ? [selected] : [])
+  const group = b.parts.filter((q) => activeIds.has(q.id))
+  const selection = group.map((q) => q.id)
+  const p = group.find((q) => q.id === selected) ?? group.at(-1)
   const ModeIcon = modes[s.mode].icon
   function notice(m: string) {
     say(m)
     clearTimeout(timeout.current)
     timeout.current = window.setTimeout(() => say(''), 3800)
   }
-  function choose(i: number, record = true) {
+  function choose(i: number, record = true, presets = stored, items = deck) {
     copy(undefined)
     carrying(undefined)
-    override(false)
     temporary(false)
-    if (i && !flat && record) remember(deck[i])
+    if (i && !flat && record) remember(items[i])
+    if (i && !flat && presets[i]?.[0]?.model === items[i]) {
+      carrying(carryParts(presets[i], false))
+      rotateTool(presets[i][0].turn)
+    } else rotateTool(0)
     hold(i)
     select(null)
-    rotateTool(0)
     pin(0)
   }
-  function update(items: string[], i: number) {
+  function update(items: string[], i: number, presets?: Templates) {
     const next = flat ? items : slots(items)
-    if (!flat && i > 10) {
+    if (!flat && i > 9) {
       choose(0)
       copy({ id: '', model: items[i], x: 0, y: 0, z: 0, turn: 0 })
       remember(items[i])
@@ -148,24 +169,56 @@ export function Editor({
     }
     hand(next)
     if (!flat && !saveList('slots', next)) notice(t('Browser storage unavailable', '无法使用浏览器存储空间'))
-    choose(i, false)
+    const saved =
+      presets ?? Object.fromEntries(Object.entries(stored).filter(([k]) => next[+k] === deck[+k] && +k !== i))
+    if (!flat) {
+      store(saved)
+      if (!saveTemplates(saved)) notice(t('Browser storage unavailable', '浏览器存储不可用'))
+    }
+    choose(i, false, saved, next)
     if (i && !flat) remember(next[i])
+  }
+  function slotDrop(from: number, to: number, model: string, parts?: Part[]) {
+    if (from === to) return
+    const next = deck.slice(),
+      saved = { ...stored }
+    if (from) {
+      next[from] = to ? deck[to] : ''
+      if (saved[to]) saved[from] = saved[to]
+      else delete saved[from]
+    }
+    if (to) {
+      next[to] = model
+      if (parts) saved[to] = carryParts(parts, false, b.parts).parts
+      else if (stored[from]) saved[to] = stored[from]
+      else delete saved[to]
+    }
+    update(next, from ? (index === from ? to : to && index === to ? from : index) : 0, saved)
+  }
+  function place(parts: Part[]) {
+    if (!parts.length || !mayEdit || present) return
+    choose(0)
+    carrying(carryParts(parts, false))
+    rotateTool(parts[0].turn)
+  }
+  function bundle(split = false) {
+    if (!group.length || !mayEdit || present) return
+    if (!split && group.length < 2) return
+    const id = split ? undefined : uid()
+    session.change({ ...b, parts: b.parts.map((q) => (selection.includes(q.id) ? { ...q, group: id } : q)) })
+    enter(undefined)
+  }
+  function lockParts() {
+    const locked = !group.some((q) => q.locked)
+    session.change({ ...b, parts: b.parts.map((q) => (selection.includes(q.id) ? { ...q, locked } : q)) })
   }
   function pickItem(q: Part) {
     if (!mayEdit || present) return
     choose(0)
+    if (q.group || q.lead) return place(carryParts(members([q.id]), false, b.parts).parts)
     copy(q)
     rotateTool(q.turn)
-    override(true)
     remember(q.model)
-  }
-  function pickGroup(move: boolean) {
-    if (!group.length || (move && group.some((q) => q.locked || q.loose))) return
-    if (!move && group.length === 1) return pickItem(group[0])
-    choose(0)
-    carrying(carryParts(group, move))
-    rotateTool(group[0].turn)
-    override(true)
   }
   function close() {
     show(undefined)
@@ -180,7 +233,6 @@ export function Editor({
   }
   function rotate() {
     if (tool) {
-      override(true)
       rotateTool((v) => (v + 1) % 4)
       return
     }
@@ -198,22 +250,21 @@ export function Editor({
       return notice(t('Return the part to its mount before rotating it', '请先将元件装回原位再旋转'))
     if (p.locked) return notice(t('Unlock the part to rotate it', '请先解锁元件再旋转'))
     const next = flat ? rotateFlat(b, p.id) : rotateSnap(b, p)
-    if (next === b)
-      return notice(t('Rotation blocked by a connection or support', '元件受连接或支撑限制，无法旋转'))
+    if (next === b) return notice(t('Rotation blocked', '旋转受阻'))
     session.change(next)
   }
   function remove() {
     if (!p) return
     if (group.some((q) => q.locked)) return notice(t('Unlock the part to delete it', '请先解锁元件再删除'))
+    const remaining = new Map(b.parts.filter((q) => !selection.includes(q.id)).map((q) => [q.id, q.id]))
     const next = {
       ...b,
       parts: b.parts
         .filter((q) => !selection.includes(q.id))
+        .map((q) => (q.lead ? { ...q, lead: relink(q, b.parts, remaining) } : q))
         .map((q) => (q.fibre && selection.includes(q.fibre.target) ? { ...q, fibre: undefined } : q))
         .map((q) => (q.driver && selection.includes(q.driver) ? { ...q, driver: undefined } : q)),
     }
-    if (!flat && invalidPlacementIndex(next) >= 0)
-      return notice(t('Remove the part above first', '请先移除上方的元件'))
     session.change(next)
     select(null)
   }
@@ -242,9 +293,29 @@ export function Editor({
           },
     selected,
     selection,
+    inside,
+    isolated,
+    place,
+    enter: (q) => {
+      enter(q.group)
+      setId(q.id)
+      setMulti([q.id])
+      setTarget({ kind: 'body', pin: -1 })
+    },
+    selectMany,
+    dragMembers: (q) => (selection.includes(q.id) ? group : members([q.id])),
+    saveSlot: (n, parts) => slotDrop(0, n, parts[0].model, parts),
+    placed: () => {
+      if (carry && index && !carry.move) carrying(carryParts(carry.parts, false))
+      else if (carry) choose(0)
+    },
+
     inspect: (q, kind, pin, add) => {
       if (add) {
-        const ids = selection.includes(q.id) ? selection.filter((id) => id !== q.id) : [...selection, q.id]
+        const toggled = members([q.id]).map((q) => q.id)
+        const ids = selection.includes(q.id)
+          ? selection.filter((id) => !toggled.includes(id))
+          : [...selection, ...toggled]
         setMulti(ids)
         setId(ids.at(-1) ?? null)
         setTarget({ kind: 'body', pin: -1 })
@@ -254,11 +325,9 @@ export function Editor({
       }
     },
     spin: (v) => {
-      override(true)
       rotateTool(v)
     },
     carry: free ? undefined : carry,
-    manual,
     source: free ? undefined : source,
     pickItem,
     blocked: !!menu,
@@ -299,6 +368,7 @@ export function Editor({
       .catch(() => fail(true))
     return () => {
       disposed = true
+      stopDrag.current?.()
       controls.current?.dispose()
       document.removeEventListener('pointerlockchange', lock)
 
@@ -309,11 +379,15 @@ export function Editor({
   }, [])
   useLayoutEffect(() => {
     choose(0)
+    enter(undefined)
+    isolate(undefined)
+    store(templates())
     hand(flat ? [''] : loadList('slots'))
     fit((v) => v + 1)
   }, [s.id, b.mode, project.active])
   useEffect(() => {
-    if (!p && selected) select(null)
+    if (selected && !p) select(null)
+    else if (p && p.id !== selected) setId(p.id)
   }, [selected, p])
   useEffect(() => {
     document.title = b.title + ' · CircuitsLib'
@@ -342,8 +416,11 @@ export function Editor({
         }
         if (menu) close()
         else {
-          choose(0)
-          select(null)
+          if (inside) {
+            enter(undefined)
+            select(null)
+          } else if (isolated) isolate(undefined)
+          else choose(0)
         }
         return
       }
@@ -351,9 +428,26 @@ export function Editor({
       if (present || e.target instanceof HTMLTextAreaElement || menu === 'shortcuts') return
       const k = e.key.toLowerCase()
       if (e.ctrlKey || e.metaKey) {
+        if (!flat && mayEdit && !menu && ['a', 'c', 'x', 'v', 'g', 'l'].includes(k)) {
+          e.preventDefault()
+          if (e.repeat) return
+          if (k === 'a') {
+            choose(0)
+            selectMany(isolated ?? b.parts.map((q) => q.id))
+          }
+          if (k === 'v') place(clipboard)
+          if ((k === 'c' || k === 'x') && group.length) {
+            clipboard = carryParts(group, false, b.parts).parts
+            if (k === 'x') remove()
+            else notice(t('Copied · click after pasting to place', '已复制 · 粘贴后单击放置'))
+          }
+          if (k === 'g') bundle(e.shiftKey)
+          if (k === 'l' && p) lockParts()
+          return
+        }
         if (!flat && k === 'd' && p && mayEdit && !menu) {
           e.preventDefault()
-          pickGroup(false)
+          place(carryParts(group, false, b.parts).parts)
           return
         }
         if (k === 'z' && mayEdit && !menu) {
@@ -370,7 +464,12 @@ export function Editor({
         return
       }
       if (menu) return
-      if (!flat && mayEdit && slotFor(k)) {
+      if (!flat && mayEdit && k === 'l' && p) lockParts()
+      else if (!flat && k === 'i' && e.shiftKey && (p || isolated)) isolate(isolated ? undefined : selection)
+      else if (!flat && k === 'tab') controls.current?.cycleStack()
+      else if (!flat && mayEdit && index && !p && (k === 'delete' || k === 'backspace'))
+        slotDrop(index, 0, '')
+      else if (!flat && mayEdit && /^\d$/.test(k)) {
         if (!e.repeat) choose(index === slotFor(k) ? 0 : slotFor(k))
       } else if (!flat && k === 't') view('top')
       else if (!flat && k === ' ' && !flying && (tool || free)) {
@@ -415,6 +514,25 @@ export function Editor({
     <main
       data-theme="dark"
       onPointerDownCapture={(e) => {
+        if (
+          !flat &&
+          mayEdit &&
+          controls.current &&
+          e.target instanceof Element &&
+          e.target.closest('[data-model]')
+        ) {
+          stopDrag.current?.()
+          stopDrag.current = startDrag(
+            e.nativeEvent,
+            controls.current,
+            (n) => stored[n],
+            slotDrop,
+            () => {
+              close()
+              choose(0)
+            },
+          )
+        }
         if (e.target === canvas.current || (e.target instanceof Element && e.target.closest('.flat-editor')))
           left(e.clientX > innerWidth * 0.65)
       }}
@@ -590,28 +708,14 @@ export function Editor({
               {t('Parts', '元件')}
               <kbd>{keys.parts.toUpperCase()}</kbd>
             </Button>
-            {!!tool && (
-              <div className="surface bar placing-tools">
-                <Button label={t('Cursor (Esc)', '光标 (Esc)')} onClick={() => choose(0)}>
-                  <MousePointer2 />
-                </Button>
-                <Button label={`${t('Rotate', '旋转')} (${keys.rotate.toUpperCase()})`} onClick={rotate}>
-                  <RotateCw />
-                </Button>
-                {pinCount > 1 && (
-                  <Button label={t('Change terminal (])', '切换引脚 (])')} onClick={() => cycle(1)}>
-                    {t('Pin', '引脚')} {terminal + 1}
-                  </Button>
-                )}
-              </div>
-            )}
           </div>
         )}
         {mayEdit && (!flat || deck.length > 1) && !item && (
           <Hotbar
+            stored={stored}
             flat={flat}
             deck={deck}
-            index={free ? 0 : index}
+            index={free ? 0 : index || (tool ? -1 : 0)}
             renderer={renderer}
             choose={choose}
             update={update}
@@ -686,6 +790,7 @@ export function Editor({
         {menu === 'simulation' && <Simulation session={session} close={close} invite="" notice={notice} />}
         {menu === 'parts' && (
           <Drawer
+            stored={stored}
             editor={editor}
             notice={notice}
             fit={() => view('fit')}
@@ -769,8 +874,8 @@ export function Editor({
             </p>
             <p>
               {t(
-                'Click a base to move, copy or lock it. Click a control to operate it. Drag a wire between posts to connect them.',
-                '点击底座移动、复制或锁定元件。点击控件可直接操作。在接线柱之间拖动导线即可连接。',
+                'Drag to move, Option-drag to copy. Drag empty space to select. Double-click a group to edit inside it. Drag from a terminal to draw wire.',
+                '拖动可移动，按住 Option 拖动可复制。拖动空白处框选，双击组合可进入编辑，从接线柱拖出导线。',
               )}
             </p>
             {!flat && (
@@ -787,7 +892,14 @@ export function Editor({
               [t('Temporary cursor', '临时光标'), 'Space'],
               [t('Top view', '俯视'), 'T'],
               [t('Pick item', '吸取元件'), t('Middle click', '中键')],
-              [t('Multi-select', '多选'), t('Shift + click', 'Shift + 单击')],
+              [t('Multi-select', '多选'), t('⌘/Ctrl + click', '⌘/Ctrl + 单击')],
+              [t('Group / ungroup', '组合 / 取消组合'), '⌘G / ⇧⌘G'],
+              [t('Copy / cut / place', '复制 / 剪切 / 放置'), '⌘C / X / V'],
+              [t('Replace matching part', '替换匹配的元件'), t('Option + click', 'Option + 单击')],
+              [t('Cycle stack', '切换叠层'), 'Tab'],
+              [t('Raise / lower layer', '升降层级'), t('Shift + scroll', 'Shift + 滚轮')],
+              [t('Move entire cable', '移动整条线缆'), t('M + drag', 'M + 拖动')],
+              [t('Lock / isolate', '锁定 / 隔离'), 'L / ⇧I'],
               [t('Show readings', '显示读数'), 'Alt'],
               [t('Duplicate', '复制'), '⌘/Ctrl + D'],
               [t('Rotate', '旋转'), keys.rotate.toUpperCase()],
@@ -806,8 +918,8 @@ export function Editor({
             ))}
             <p>
               {t(
-                'Search by name, pinyin or initials. Enter equips the first result. Hover and press 1–0 to assign a slot. Drag to swap slots. Save presets in Collections and camera views in Environment.',
-                '按名称、拼音或首字母搜索，回车拿取。悬停并按 1–0 分配槽位，拖动可交换位置。在集合中保存预设，在环境中保存视角。',
+                'Search by name, pinyin or initials. Enter equips the first result. Hover and press 1–9 to assign a slot. Drag to swap slots. Save presets in Collections and camera views in Environment.',
+                '按名称、拼音或首字母搜索，回车拿取。悬停并按 1–9 分配槽位，拖动可交换位置。在集合中保存预设，在环境中保存视角。',
               )}
             </p>
           </Panel>
@@ -822,7 +934,7 @@ export function Editor({
             project={projectPoint}
             rotate={rotate}
             remove={remove}
-            take={pickGroup}
+            bundle={bundle}
             tick={s.tick}
             rotateKey={keys.rotate}
             adjust={() => setTarget({ kind: 'object', pin: -1 })}
@@ -840,9 +952,24 @@ export function Editor({
             remove={remove}
           />
         )}
+        {!menu && (inside || isolated) && (
+          <button
+            className="exit-edit surface"
+            onClick={() => {
+              enter(undefined)
+              isolate(undefined)
+              select(null)
+            }}
+          >
+            {inside ? t('Exit group', '退出组合') : t('Show all', '显示全部')} <kbd>Esc</kbd>
+          </button>
+        )}
         {!menu && tool && (
           <div className="toolName">
-            {label(tool)} · {turn * 90}°
+            {carry && carry.parts.length > 1
+              ? t(carry.parts.length + ' parts', carry.parts.length + ' 个元件')
+              : label(tool)}{' '}
+            · {turn * 90}°
           </div>
         )}
       </div>

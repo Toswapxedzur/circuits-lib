@@ -1,3 +1,5 @@
+import { flexible, leadOf, lengths, relink } from './cables'
+import { Choice, Field } from './Controls'
 import { t } from './i18n'
 import { useMemo } from 'react'
 import { RotateCcw, RotateCw, Trash2 } from 'lucide-react'
@@ -249,7 +251,7 @@ export function Inspector({
       {slider ? (
         <label>
           {slider.text}
-          <input
+          <Field
             type="range"
             min={0}
             max={slider.max ?? 1}
@@ -263,7 +265,7 @@ export function Inspector({
         params.map((v, i) => (
           <label key={i}>
             {t(...fields[spec!.kind][i])}
-            <input
+            <Field
               key={v}
               type="number"
               step="any"
@@ -272,7 +274,7 @@ export function Inspector({
                 if (e.key === 'Enter') e.currentTarget.blur()
               }}
               onBlur={(e) => {
-                const n = e.target.valueAsNumber
+                const n = e.target.value.trim() ? Number(e.target.value) : NaN
                 if (n !== v) {
                   if (!update({ params: params.map((value, index) => (index === i ? n : value)) }))
                     e.target.value = String(v)
@@ -291,7 +293,7 @@ export function Inspector({
       {p.model === 'lens' && (
         <label>
           {t('Focal length at n=1.5 ·', '焦距 (n=1.5) ·')} {focalLength(p)} {t('units', '单位')}
-          <input
+          <Field
             type="range"
             min={12}
             max={120}
@@ -305,7 +307,7 @@ export function Inspector({
       {p.model === 'splitter' && (
         <label>
           {t('Reflection ratio ·', '反射比例 ·')} {Math.round(splitRatio(p) * 100)}%
-          <input
+          <Field
             type="range"
             min={0}
             max={1}
@@ -341,7 +343,7 @@ export function Inspector({
       {board.mode === '2d' && (
         <label>
           {t('Motion', '运动方式')}
-          <select
+          <Choice
             value={p.locked ? 'locked' : p.oriented ? 'oriented' : p.pivot ? 'pivot' : 'free'}
             onChange={(e) => {
               const mode = e.target.value
@@ -365,7 +367,7 @@ export function Inspector({
               </>
             )}
             <option value="locked">{t('Locked', '已锁定')}</option>
-          </select>
+          </Choice>
         </label>
       )}
       {p.model === 'reed' && board.mode === '3d' ? (
@@ -387,7 +389,42 @@ export function Inspector({
       {momentary(p.model) && (
         <p>{t('Hold this part on the board to close the circuit.', '按住底板上的此元件即可接通电路。')}</p>
       )}
-      {description[p.model] ? (
+      {flexible(p) ? (
+        <>
+          <p>
+            {t('Fixed length', '固定长度')} · {lengths(p).join(' / ')} px
+          </p>
+          <p>
+            {t(
+              'Drag a tip onto a terminal. Drag the line to bend it. Double-click to release the bend.',
+              '把线端拖到接线柱上，拖动线身弯折，双击取消弯折。',
+            )}
+          </p>
+          {p.model === 'wire' && (
+            <label>
+              {t('Resistance', '电阻')} · {p.lead?.ohms ?? 0} Ω
+              <Field
+                type="range"
+                value={p.lead?.ohms ?? 0}
+                min={0}
+                max={100}
+                step={0.1}
+                onChange={(e) =>
+                  update({ lead: { ...leadOf(p), ohms: e.target.valueAsNumber } }, 'ohms-' + p.id)
+                }
+              />
+            </label>
+          )}
+          {p.lead?.ends.some((e) => e.target) && (
+            <button onClick={() => update({ lead: relink(p, board.parts, new Map()) })}>
+              {t('Unplug all', '全部拔出')}
+            </button>
+          )}
+          {p.lead && (
+            <button onClick={() => update({ lead: undefined })}>{t('Reset cable', '重置线缆')}</button>
+          )}
+        </>
+      ) : description[p.model] ? (
         <p>{t(...description[p.model])}</p>
       ) : (
         spec?.kind === 'NONE' &&
@@ -401,7 +438,7 @@ export function Inspector({
           {p.rigid ? t('Rigid wire', '刚性导线') : t('Flexible wire', '柔性导线')}
         </button>
       )}
-      {board.mode === '3d' && spec && (
+      {board.mode === '3d' && spec && !flexible(p) && (
         <>
           <details className="advanced">
             <summary>{t('Connections and physics', '连接与物理')}</summary>

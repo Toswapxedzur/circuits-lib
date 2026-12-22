@@ -1,4 +1,5 @@
-import { anchorPoints, contacts, invalidPlacementIndex, snap } from './board'
+import { anchorPoints, invalidPlacementIndex, snap } from './board'
+import { relink } from './cables'
 import { configured } from './inventory'
 import { uid } from './worlds'
 import type { Board, Part } from './types'
@@ -40,9 +41,10 @@ export function transform(parts: Part[], x: number, z: number, turn: number, pin
     }
   })
 }
-export function carryParts(parts: Part[], move: boolean): Carry {
+export function carryParts(parts: Part[], move: boolean, all = parts): Carry {
   if (move) return { parts, move }
   const ids = new Map(parts.map((p) => [p.id, uid()]))
+  const groups = new Map(parts.filter((p) => p.group).map((p) => [p.group, uid()]))
   return {
     move,
     parts: parts.map((p) => {
@@ -51,50 +53,26 @@ export function carryParts(parts: Part[], move: boolean): Carry {
         ...p,
         id: ids.get(p.id)!,
         locked: false,
+        group: groups.get(p.group),
+        lead: relink(p, all, ids),
         driver: p.driver && ids.get(p.driver),
         fibre: p.fibre && target ? { ...p.fibre, target } : undefined,
       }
     }),
   }
 }
-export function suggest(
+export function placement(
   board: Board,
   model: string,
   x: number,
   z: number,
   turn: number,
   pin: number,
-  manual: boolean,
   source?: Part,
 ): Placement {
-  const attempt = (v: number) => {
-    const result = snap(board, model, x, z, v, pin)
-    result.part = configured(result.part, source)
-    return result
-  }
-  const initial = attempt(turn)
-  if (manual || !board.parts.length || (initial.valid && initial.part.y === 0)) return initial
-  let best = initial,
-    score = initial.valid ? 0 : -1
-  const connected = new Set<string>()
-  for (const q of board.parts) {
-    if (q.loose) continue
-    const pins = contacts(q, true)
-    for (let j = 0; j < pins.length; j += 2) connected.add(pins[j] + ',' + pins[j + 1])
-  }
-  for (let i = 0; i < 4; i++) {
-    const result = i ? attempt((turn + i) % 4) : initial
-    if (!result.valid) continue
-    const pins = anchorPoints(result.part)
-    let count = 0
-    for (let j = 0; j < pins.length; j += 2) if (connected.has(pins[j] + ',' + pins[j + 1])) count++
-    if (count > score) {
-      score = count
-      best = result
-    }
-    if (score === pins.length / 2) break
-  }
-  return best
+  const result = snap(board, model, x, z, turn, pin)
+  result.part = configured(result.part, source)
+  return result
 }
 
 // Straight runs use the longest available conductor. Adjacent plates need a

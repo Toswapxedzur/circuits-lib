@@ -42,6 +42,8 @@ export interface Part extends PhysicalPart {
   focalLength?: number
   splitRatio?: number
   params?: number[]
+  group?: string
+  lead?: import('./cables').Lead
   locked?: boolean
   rigid?: boolean
   ejected?: boolean

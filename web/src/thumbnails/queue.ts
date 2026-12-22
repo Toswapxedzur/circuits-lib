@@ -91,11 +91,18 @@ export function previewBoard({ board, runtime }: World, prefix: string): Board {
     parts: board.parts.map((p) => ({
       ...p,
       id: prefix + p.id,
+      ...(p.lead && {
+        lead: {
+          ...p.lead,
+          ends: p.lead.ends.map((e) => (e.target ? { ...e, target: prefix + e.target } : e)),
+        },
+      }),
       driver: p.driver && prefix + p.driver,
       ...(p.fibre && { fibre: { ...p.fibre, target: prefix + p.fibre.target } }),
     })),
     runtime: runtime && {
       bodies: renamed(runtime.bodies),
+      ...(runtime.cords && { cords: renamed(runtime.cords) }),
       rotors: renamed(runtime.rotors),
       reeds: renamed(runtime.reeds),
       ...(runtime.instruments && { instruments: renamed(runtime.instruments) }),

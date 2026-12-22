@@ -18,6 +18,7 @@ export interface PhysicalState {
   instruments?: Record<string, Record<string, number>>
   bodies: Record<string, BodyState>
   rotors: Record<string, RotorState>
+  cords?: Record<string, number>
   tripped?: Record<string, true>
   reeds: Record<string, boolean>
 }

@@ -69,7 +69,7 @@ const models = new Map(Object.entries(art))
 motion(models)
 const shapes = {}
 const used = new Set(included)
-for (const id of models.keys()) if (/^\$(on_|red_|amber_|green_)/.test(id)) used.add(id)
+for (const id of models.keys()) if (/^\$(cord_|on_|red_|amber_|green_)/.test(id)) used.add(id)
 for (const id of included) for (const m of models.get(id).movables ?? []) used.add(m.part)
 for (const id of used) {
   const model = models.get(id)

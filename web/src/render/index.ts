@@ -1,3 +1,4 @@
+import { EditMotion } from './editMotion'
 import { Contour, type Highlight } from './contour'
 import { paths } from '../lightPaths'
 import { airOf } from '../illumination'
@@ -34,8 +35,12 @@ export interface Renderer {
     running?: boolean,
     overlay?: Overlay,
   ): void
-  pick(ndc: T.Vector2): { id: string; point: T.Vector3; channel?: string } | null
-  thumbnail(model: string, vertical?: boolean): string
+  pick(
+    ndc: T.Vector2,
+    skip?: string,
+    cycle?: number,
+  ): { id: string; point: T.Vector3; channel?: string } | null
+  thumbnail(model: string, vertical?: boolean, assembly?: Part[]): string
   setOptions(options: { shadows?: boolean; graphics?: Graphics }): void
   stats: { drawCalls: number; triangles: number; lights: number; shadowPasses: number; entities: number }
   dispose(): void
@@ -139,6 +144,7 @@ export async function createRenderer(
   const volume = new Volume(finish.depth)
   const instances = new Instances(models, solid, glass, plate, clear)
   const fibres = new Fibres(instances.scene, models, glass)
+  const edits = new EditMotion()
   const optics = new Optics(instances.scene, models.get('$light')!.solid!)
   const fields = new FieldOverlay(instances.scene, models.get('$light')!.solid!)
   const previews = new Previews(gl, models, atlas, octant)
@@ -155,7 +161,7 @@ export async function createRenderer(
   return {
     camera,
     stats,
-    thumbnail: (model, vertical) => previews.thumbnail(model, vertical),
+    thumbnail: (model, vertical, assembly) => previews.thumbnail(model, vertical, assembly),
     setOptions({ shadows, graphics: next }) {
       if (shadows !== undefined) uniforms.shadows.value = shadows
       if (next) {
@@ -210,7 +216,7 @@ export async function createRenderer(
       dt = T.MathUtils.clamp(dt, 0, 0.1)
       // The simulation clock lives in the worker or on the server. Drawing a
       // second view of a snapshot must never advance a body or a drive.
-      const moving = instances.update(board, readings, selected, dt, running)
+      const moving = instances.update(size ? board : edits.frame(board, dt), readings, selected, dt, running)
       size?.fit?.(camera, instances.bounds)
       if (moving) shadowDirty = true
       // Moving the eye and interacting with a preview never invalidate a
@@ -241,16 +247,15 @@ export async function createRenderer(
           false,
         )
       if (overlay.hover) contour.draw(gl, camera, instances.silhouette(overlay.hover), true)
-      if (overlay.group) for (const piece of overlay.group) previews.ghost(camera, piece, valid, 1)
-      else previews.ghost(camera, ghost, valid, dt)
+      previews.ghost(camera, ghost, valid, dt, board, overlay.group)
       stats.drawCalls = gl.info.render.calls
       stats.triangles = gl.info.render.triangles
       stats.lights = lights.length
     },
-    pick(ndc) {
+    pick(ndc, skip, cycle) {
       camera.updateMatrixWorld()
       ray.setFromCamera(ndc, camera)
-      return instances.pick(ray)
+      return instances.pick(ray, skip, cycle)
     },
     dispose() {
       canvas.removeEventListener('webglcontextrestored', restored)

@@ -446,9 +446,10 @@ final class Rooms implements AutoCloseable {
 
     private void settle(Room room) {
         Snapshot s = room.snapshot;
-        if (room.settled || s.runtime == null || s.runtime.getAsJsonObject("bodies").isEmpty()) return;
+        if (room.settled || s.runtime == null || (s.runtime.getAsJsonObject("bodies").isEmpty() && !s.runtime.has("cords"))) return;
         Setup next = motion(room, s.readings, true);
-        room.settled = next.runtime.get("bodies").equals(s.runtime.get("bodies"));
+        room.settled = next.runtime.get("bodies").equals(s.runtime.get("bodies"))
+                && java.util.Objects.equals(next.runtime.get("cords"), s.runtime.get("cords"));
         if (next.runtime.equals(s.runtime)) return;
         room.circuit = next.circuit;
         room.snapshot = new Snapshot(s.shared, s.revision, s.tick, false, s.board, next.runtime,

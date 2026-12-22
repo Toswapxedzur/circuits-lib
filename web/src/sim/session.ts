@@ -53,6 +53,7 @@ type Command = {
 const empty = (tick: number, runtime?: PhysicalState): Frame => ({ tick, runtime, readings: {}, ms: 0 })
 // An optical edit retraces the scene with the last solved emitter drive. Keep
 // this out of instruments, history, simulation feedback and saved snapshots.
+import { network } from '../net'
 function editedFrame(s: State, board: Board, runtime?: PhysicalState): State['frame'] {
   const result: State['frame'] = empty(s.tick, runtime)
   const readings = s.frame.preview ?? s.frame.readings
@@ -68,11 +69,17 @@ function editedFrame(s: State, board: Board, runtime?: PhysicalState): State['fr
     devices({ ...b, runtime: r }, false, false).filter((d) => d.kind !== 'NONE')
   const next = plan(board, runtime)
   const emitters = next.filter((d) => d.emitter && readings[d.id])
-  if (emitters.length && JSON.stringify(plan(s.board, s.runtime)) === JSON.stringify(next))
-    result.preview = Object.fromEntries(emitters.map((d) => [d.id, readings[d.id]]))
+  if (emitters.length) {
+    const previous = network(plan(s.board, s.runtime)),
+      current = network(next)
+    const same = emitters.filter((d) => previous(d.id) === current(d.id))
+    if (same.length) result.preview = Object.fromEntries(same.map((d) => [d.id, readings[d.id]]))
+  }
   return result
 }
-const hasBodies = (board: Board) => board.mode === '3d' && board.parts.some((p) => p.loose || p.ejected)
+const hasBodies = (board: Board) =>
+  board.mode === '3d' &&
+  board.parts.some((p) => p.loose || p.ejected || ['wire', 'audio', 'jumper'].includes(p.model))
 function stateOf(w: World): State {
   const runtime = w.board.mode === '3d' ? w.runtime : undefined
   return {

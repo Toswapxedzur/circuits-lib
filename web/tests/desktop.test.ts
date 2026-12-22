@@ -56,7 +56,7 @@ test('invalid desktop files fail as a whole', () => {
     [12, -6],
     [12, 7],
     [12, 1e9],
-    [13, 5],
+    [13, -5],
     [14, NaN],
     [15, 0],
   ]) {

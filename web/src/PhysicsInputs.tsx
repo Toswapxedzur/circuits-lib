@@ -1,3 +1,4 @@
+import { Choice, Field } from './Controls'
 import { t } from './i18n'
 import { limits } from './dynamics'
 import type { EditorProps, V3 } from './types'
@@ -14,7 +15,7 @@ type NumericProps = {
 export function Numeric({ label, name, value, change, notice, clear }: NumericProps) {
   const [min, max] = limits[name]
   return (
-    <input
+    <Field
       key={value}
       type="number"
       aria-label={label}
@@ -28,7 +29,7 @@ export function Numeric({ label, name, value, change, notice, clear }: NumericPr
         if (e.key === 'Enter') e.currentTarget.blur()
       }}
       onBlur={({ currentTarget: input }) => {
-        const n = input.valueAsNumber
+        const n = input.value.trim() ? Number(input.value) : NaN
         if (clear && !input.value && !input.validity.badInput) {
           if (value !== undefined) clear()
         } else if (!Number.isFinite(n) || n < min || n > max) {
