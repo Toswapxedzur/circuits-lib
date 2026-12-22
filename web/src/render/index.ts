@@ -1,3 +1,4 @@
+import { Contour, type Highlight } from './contour'
 import { paths } from '../lightPaths'
 import { airOf } from '../illumination'
 import { updatePlate } from './baseboard'
@@ -15,6 +16,12 @@ import { Previews } from './previews'
 import { vertex, fragment } from './shader'
 import { FieldOverlay } from './fieldOverlay'
 
+export interface Overlay {
+  selection?: string[]
+  hover?: Highlight
+  group?: Part[]
+  optical?: Board
+}
 export interface Renderer {
   camera: T.PerspectiveCamera
   draw(
@@ -25,6 +32,7 @@ export interface Renderer {
     selected: string | null,
     dt: number,
     running?: boolean,
+    overlay?: Overlay,
   ): void
   pick(ndc: T.Vector2): { id: string; point: T.Vector3; channel?: string } | null
   thumbnail(model: string, vertical?: boolean): string
@@ -127,6 +135,7 @@ export async function createRenderer(
     face: { value: [] },
   })
   plate.depthWrite = true
+  const contour = new Contour(finish.depth)
   const volume = new Volume(finish.depth)
   const instances = new Instances(models, solid, glass, plate, clear)
   const fibres = new Fibres(instances.scene, models, glass)
@@ -134,6 +143,7 @@ export async function createRenderer(
   const fields = new FieldOverlay(instances.scene, models.get('$light')!.solid!)
   const previews = new Previews(gl, models, atlas, octant)
   let lastBoard: Board | undefined
+  let lastPreview: Board | undefined
   let lastReadings: Readings | undefined
   const restored = () => {
     shadowDirty = true
@@ -153,7 +163,7 @@ export async function createRenderer(
         finish.configure(next)
       }
     },
-    draw(board, readings, ghost, valid, selected, dt, running = true) {
+    draw(board, readings, ghost, valid, selected, dt, running = true, overlay = {}) {
       const w = Math.max(1, size?.width ?? canvas.clientWidth),
         h = Math.max(1, size?.height ?? canvas.clientHeight)
       const ratio = size?.pixelRatio ?? pixelRatio(graphics.quality, window.devicePixelRatio || 1)
@@ -174,13 +184,15 @@ export async function createRenderer(
         board.cols !== lastBoard.cols ||
         board.rows !== lastBoard.rows ||
         (uniforms.shadows.value && shadowDirty)
-      if (edited || board !== lastBoard || readings !== lastReadings) {
+      if (edited || board !== lastBoard || readings !== lastReadings || lastPreview !== overlay.optical) {
+        lastPreview = overlay.optical
+        const trace = overlay.optical ?? board
         fibres.update(board)
-        const local = activeSources(board, readings)
+        const local = activeSources(trace, readings)
         const gain = board.ambient ?? 1
-        const segments = gain && board.parts.length ? paths(board).daylight() : []
+        const segments = gain && trace.parts.length ? paths(trace).daylight() : []
         lights = segments.length ? [...local, { gain, segments }] : local
-        optics.update(board, readings)
+        optics.update(trace, readings)
         fields.update(board, readings)
         stats.entities = board.runtime ? Object.keys(board.runtime.bodies).length : 0
         lastBoard = board
@@ -220,7 +232,17 @@ export async function createRenderer(
         camera,
         lights.length ? () => volume.draw(gl, camera, lights, air, graphics.volumes) : undefined,
       )
-      previews.ghost(camera, ghost, valid, dt)
+      const selectedIds = overlay.selection ?? (selected ? [selected] : [])
+      if (selectedIds.length)
+        contour.draw(
+          gl,
+          camera,
+          selectedIds.flatMap((id) => instances.silhouette({ id })),
+          false,
+        )
+      if (overlay.hover) contour.draw(gl, camera, instances.silhouette(overlay.hover), true)
+      if (overlay.group) for (const piece of overlay.group) previews.ghost(camera, piece, valid, 1)
+      else previews.ghost(camera, ghost, valid, dt)
       stats.drawCalls = gl.info.render.calls
       stats.triangles = gl.info.render.triangles
       stats.lights = lights.length
@@ -235,6 +257,7 @@ export async function createRenderer(
       fields.dispose()
       fibres.dispose()
       optics.dispose()
+      contour.dispose()
       volume.dispose()
 
       finish.dispose()

@@ -122,3 +122,209 @@
     padding: 0;
   }
 }
+
+.hotbar {
+  --slot: min(74px, 5.65vw);
+  position: absolute;
+  left: 50%;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: flex-end;
+  padding: 5px;
+  gap: 3px;
+  border-radius: 19px;
+  background: #222938ef;
+  z-index: 1;
+}
+.hotbar button {
+  width: var(--slot);
+  min-width: 0;
+  height: calc(var(--slot) * 0.82);
+  padding: 0;
+  background: #ffffff0b;
+  border-radius: 14px;
+  cursor: grab;
+}
+.hotbar button:hover {
+  background: #ffffff1f;
+}
+.hotbar button[aria-pressed='true'] {
+  background: #466faf;
+  box-shadow:
+    inset 0 -3px 0 #94ceff,
+    0 0 14px #609bee50;
+}
+.hotbar img {
+  pointer-events: none;
+  position: absolute;
+  bottom: 12%;
+  width: 106%;
+  height: auto;
+  filter: drop-shadow(0 4px 4px #0006);
+}
+.hotbar kbd {
+  pointer-events: none;
+  position: absolute;
+  bottom: 2px;
+  left: 2px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 800;
+  padding: 0 4px;
+  color: #e5edff;
+  background: #212738e6;
+}
+.hotbar button > svg {
+  opacity: 0.45;
+}
+main:has(.hotbar) .placing-tools {
+  position: absolute;
+  bottom: 54px;
+  left: 0;
+}
+main:has(.hotbar) .toolName {
+  bottom: min(116px, 9vw);
+}
+main:has(.hotbar) .bottom.end .zoom-view {
+  display: none;
+}
+.panel.drawer .slot-hint {
+  font-size: 12px;
+  flex: 1;
+  text-align: center;
+}
+.panel.drawer .insert .primary {
+  padding-inline: 9px;
+}
+.part-context {
+  position: absolute;
+  z-index: 2;
+  max-width: calc(100vw - 16px);
+}
+.part-context .panel.inspector {
+  position: relative;
+  inset: auto;
+  max-height: min(448px, 100dvh - 180px);
+  width: min(290px, 100vw - 16px);
+  padding: 13px;
+  border-radius: 18px;
+}
+.part-context .context-body {
+  padding: 6px;
+  border-radius: 18px;
+}
+.context-body > .row {
+  justify-content: space-between;
+  gap: 6px;
+  padding-left: 10px;
+}
+.context-body strong {
+  font-size: 14px;
+}
+.context-body .bar {
+  padding: 0;
+  gap: 1px;
+  flex-wrap: wrap;
+}
+.context-body button {
+  height: 34px;
+  min-width: 34px;
+}
+.context-body output {
+  padding: 7px 10px 0;
+  display: block;
+  font-size: 13px;
+}
+.board-hints {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.board-hints output {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  background: #202635ed;
+  font-weight: 700;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  padding: 5px 9px;
+  white-space: nowrap;
+  border-radius: 12px;
+}
+.board-hints .post {
+  width: 11px;
+  height: 11px;
+  padding: 0;
+  background: #92ffda;
+  box-shadow: 0 0 8px #45ffbc;
+}
+@media (max-width: 1000px) {
+  .hotbar {
+    --slot: min(69px, 9.1vw);
+    gap: 2px;
+    bottom: max(6px, env(safe-area-inset-bottom));
+  }
+  main:has(.hotbar) .bottom {
+    bottom: calc(min(69px, 9.1vw) + 19px + env(safe-area-inset-bottom));
+  }
+  main:has(.hotbar) .toolName {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .hotbar button {
+    border-radius: 9px;
+    height: 42px;
+  }
+  .hotbar img {
+    bottom: 25%;
+  }
+  .hotbar kbd {
+    font-size: 10px;
+    line-height: 12px;
+  }
+  main:has(.hotbar) .bottom {
+    bottom: calc(66px + env(safe-area-inset-bottom));
+  }
+  .part-context .panel.inspector {
+    max-height: min(37dvh, 100dvh - 260px);
+  }
+}
+@media (max-height: 520px) {
+  .part-context .panel.inspector {
+    max-height: calc(100dvh - 24px);
+  }
+  .hotbar {
+    --slot: min(46px, 8.8vw);
+  }
+}
+
+.hotbar button:active {
+  transform: none;
+}
+.part-context .panel.inspector .meters {
+  display: flex;
+  justify-content: flex-start;
+  margin: 4px 0;
+}
+.part-context .panel.inspector .meters strong {
+  font-size: 13px;
+}
+.part-context .panel.inspector .meters small {
+  font-size: 11px;
+}
+.part-context .inspector > label {
+  margin: 6px 0;
+}
+.part-context .inspector details.advanced {
+  margin-top: 10px;
+}
+.advanced > summary {
+  font-size: 13px;
+  cursor: pointer;
+  color: var(--muted);
+}
+.advanced > label {
+  margin: 8px 0;
+}

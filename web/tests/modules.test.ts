@@ -125,6 +125,11 @@ test('collections preserve order, filter incompatible models and keep damaged re
     data[key + 'other'] = '{'
     assert.deepEqual(shelf('3d'), [item])
     assert.deepEqual(shelf('2d'), [])
+    const layout = ['', 'lamp', '', '', '', '', '', '', '', 'mirror', 'mirror']
+    storeItem({ ...item, layout })
+    assert.deepEqual(shelf('3d'), [{ ...item, layout }])
+    storeItem({ ...item, layout: ['', 'deleted'] })
+    assert.deepEqual(shelf('3d'), [item])
     removeItem(item.id)
     assert.deepEqual(shelf('3d'), [])
     assert.equal(Object.keys(data).length, 1)

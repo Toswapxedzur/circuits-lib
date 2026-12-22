@@ -304,7 +304,7 @@ export const isExpansion = (model: string) => specs.get(model)?.electrical === '
 // The socket sends a static footprint for validation. Only the solver workers
 // compile internal branches and the optical links that reference those IDs.
 export const clientDevices = (board: Board) => devices(board, true)
-export function devices(board: Board, client = false): Device[] {
+export function devices(board: Board, client = false, includeOptics = true): Device[] {
   const simplify = client && board.parts.some((p) => isExpansion(p.model))
   return board.parts.flatMap((p): Device | Device[] => {
     if (p.loose) return { id: p.id, xz: [], kind: 'NONE', params: [] }
@@ -340,7 +340,7 @@ export function devices(board: Board, client = false): Device[] {
     if (p.model === 'generator' || p.model === 'mic') params[0] *= control
     const device: Device = { id: p.id, xz, kind, params }
     if (!client && (spec.electrical === 'LED' || spec.electrical === 'LAMP')) device.emitter = p.model
-    if (kind === 'SOLAR' || p.model === 'photo') {
+    if (includeOptics && (kind === 'SOLAR' || p.model === 'photo')) {
       const light = board.mode === '3d' ? paths(board) : undefined
       const base = light?.background(p, client) ?? p.control ?? 1
       if (p.model === 'photo') params[0] = 100 + 99900 * (1 - base)

@@ -8,7 +8,7 @@ export type SavedItem = {
   id: string
   name: string
   mode: Board['mode']
-} & ({ kind: 'collection'; models: string[] } | { kind: 'module'; parts: Part[] })
+} & ({ kind: 'collection'; models: string[]; layout?: string[] } | { kind: 'module'; parts: Part[] })
 
 export function collectionModels(mode: Board['mode'], models: string[]) {
   const allowed = new Set(mode === '2d' ? ['junction', ...schematic] : physical)
@@ -35,6 +35,15 @@ export function shelf(mode: Board['mode']): SavedItem[] {
           return []
         if (item.kind === 'collection') {
           item.models = collectionModels(mode, item.models)
+          if (
+            item.layout &&
+            (!Array.isArray(item.layout) ||
+              item.layout.length !== 11 ||
+              item.layout[0] !== '' ||
+              item.layout.some((m) => m !== '' && !item.models.includes(m)) ||
+              !item.models.every((m) => item.layout!.includes(m)))
+          )
+            delete item.layout
           if (item.models.length) return [item]
         } else if (item.kind === 'module' && Array.isArray(item.parts) && item.parts.length) {
           // Validate the stored component records before rendering previews.

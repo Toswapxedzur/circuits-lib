@@ -1,3 +1,5 @@
+import { mirrorFixture } from './illuminationFixture'
+import { activeSources } from '../src/render/lights'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -110,7 +112,12 @@ test('board dimensions retain the legacy per-axis and area limits', () => {
   const template: Board = { title: 'Custom', mode: '3d', cols: 400, rows: 250, parts: [] }
   validate(template)
   validate({ ...template, cols: 4096, rows: 1 })
-  for (const [cols, rows] of [[400, 251], [4097, 1], [1, 0], [2.5, 8]])
+  for (const [cols, rows] of [
+    [400, 251],
+    [4097, 1],
+    [1, 0],
+    [2.5, 8],
+  ])
     assert.throws(() => validate({ ...template, cols, rows }), /dimensions/)
 })
 
@@ -694,5 +701,67 @@ test('disconnected capacitor retains its charge across a local step, remount and
     assert.deepEqual(session.get().charges, {})
   } finally {
     session.stop()
+  }
+})
+
+test('placing another mirror while paused retraces light without advancing simulation or recording stale measurements', async () => {
+  const board = mirrorFixture(5, -12, 16),
+    source = board.parts[7]
+  const s = new Session({ ...world(board), running: false })
+  try {
+    s.start()
+    s.step()
+    await delay(15)
+    const worker = WorkerStub.last
+    const reading = { [source.id]: { voltage: 5, current: 0.1 } }
+    worker.done(reading)
+    const tick = s.get().tick
+    const second = { ...board.parts[8], id: 'second', x: 48 }
+    s.change({ ...board, parts: [...board.parts, second] })
+    const state = s.get()
+    assert.equal(state.tick, tick)
+    assert.equal(state.running, false)
+    assert.equal(worker.steps, 1)
+    assert.deepEqual(state.frame.readings, {})
+    assert.deepEqual(state.frame.preview, reading)
+    assert.equal(state.lights, undefined)
+    const light = activeSources(state.board, state.frame.preview!)[0]
+    assert.ok(light.segments.some((ray) => ray.depth === 1 && ray.part?.id === 'second'))
+    assert.ok(
+      light.segments.some(
+        (ray) => !ray.diffuse && ray.depth === 2 && ray.origin.x > 42 && ray.point.z > 80 && ray.power > 0,
+      ),
+    )
+    s.undo()
+    assert.deepEqual(s.get().frame.preview, reading)
+    s.change({ ...board, parts: board.parts.filter((p) => p.model !== 'battery') })
+    assert.equal(s.get().frame.preview, undefined)
+    s.reset()
+    assert.equal(s.get().frame.preview, undefined)
+  } finally {
+    s.stop()
+  }
+})
+test('cloud peers keep a paused emitter preview across an optical revision only', () => {
+  const board = mirrorFixture(),
+    source = board.parts[7]
+  const s = new Session({ ...world(board), mode: 'cloud', running: false })
+  try {
+    s.start()
+    const socket = SocketStub.last
+    socket.onopen?.()
+    socket.state(3, undefined, { board })
+    const readings = { [source.id]: { voltage: 5, current: 0.1 } }
+    socket.receive({ type: 'frame', revision: 3, tick: 11, ms: 1, readings })
+    const next = { ...board, parts: [...board.parts, { ...board.parts[8], x: 48, id: 'two' }] }
+    socket.state(4, undefined, { board: next, tick: 11 })
+    assert.deepEqual(s.get().frame.preview, readings)
+    socket.state(5, undefined, {
+      board: { ...next, parts: next.parts.filter((p) => p.model !== 'switch') },
+      tick: 11,
+    })
+    assert.equal(s.get().frame.preview, undefined)
+  } finally {
+    s.stop()
   }
 })

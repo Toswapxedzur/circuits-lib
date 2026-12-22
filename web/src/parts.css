@@ -123,3 +123,54 @@
     margin-bottom: 4px;
   }
 }
+.part-library .part-tile {
+  position: relative;
+  display: flex;
+}
+.part-library .part-tile button[id] {
+  width: 100%;
+}
+.part-library .tray .favorite-item {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 26px;
+  min-width: 0;
+  min-height: 0;
+  height: 26px;
+  background: transparent;
+  opacity: 0;
+  align-items: center;
+  justify-content: center;
+}
+.part-library .tray .part-tile .favorite-item svg {
+  padding: 0;
+  width: 15px;
+  height: 15px;
+}
+.part-library .part-tile:is(:hover, :focus-within) .favorite-item,
+.part-library .tray .favorite-item[aria-pressed='true'] {
+  opacity: 1;
+}
+@media (hover: none) {
+  .part-library .tray .favorite-item {
+    opacity: 0.78;
+  }
+}
+.part-library .slot-hint {
+  margin: 0 6px 0 0;
+  width: auto;
+  min-width: 0;
+}
+.hotbar.legacy-slots {
+  max-width: 60vw;
+  overflow-x: auto;
+}
+.hotbar.legacy-slots button > svg {
+  width: 70%;
+  height: 70%;
+  opacity: 1;
+}
+.hotbar.legacy-slots kbd {
+  display: none;
+}

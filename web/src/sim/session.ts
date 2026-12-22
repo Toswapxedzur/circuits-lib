@@ -1,4 +1,4 @@
-import { clientDevices, released } from '../board'
+import { clientDevices, devices, released } from '../board'
 import { reconcile, validateRuntime } from '../worldModel'
 import {
   design,
@@ -31,7 +31,7 @@ type StorageHooks = {
 type State = World & {
   speed: number
   collaborators: Collaborator[]
-  frame: Frame
+  frame: Frame & { preview?: Frame['readings'] }
   connection: 'loading' | 'connected' | 'lost'
   peers: number
   error: string
@@ -51,6 +51,27 @@ type Command = {
   runtime?: PhysicalState
 }
 const empty = (tick: number, runtime?: PhysicalState): Frame => ({ tick, runtime, readings: {}, ms: 0 })
+// An optical edit retraces the scene with the last solved emitter drive. Keep
+// this out of instruments, history, simulation feedback and saved snapshots.
+function editedFrame(s: State, board: Board, runtime?: PhysicalState): State['frame'] {
+  const result: State['frame'] = empty(s.tick, runtime)
+  const readings = s.frame.preview ?? s.frame.readings
+  if (
+    !s.tick ||
+    board.mode !== '3d' ||
+    s.board.mode !== '3d' ||
+    s.board.temperature !== board.temperature ||
+    !Object.keys(readings).length
+  )
+    return result
+  const plan = (b: Board, r?: PhysicalState) =>
+    devices({ ...b, runtime: r }, false, false).filter((d) => d.kind !== 'NONE')
+  const next = plan(board, runtime)
+  const emitters = next.filter((d) => d.emitter && readings[d.id])
+  if (emitters.length && JSON.stringify(plan(s.board, s.runtime)) === JSON.stringify(next))
+    result.preview = Object.fromEntries(emitters.map((d) => [d.id, readings[d.id]]))
+  return result
+}
 const hasBodies = (board: Board) => board.mode === '3d' && board.parts.some((p) => p.loose || p.ejected)
 function stateOf(w: World): State {
   const runtime = w.board.mode === '3d' ? w.runtime : undefined
@@ -534,7 +555,9 @@ export class Session {
             ? this.s.frame
             : sameRevision && msg.tick === this.s.tick
               ? { ...this.s.frame, runtime: msg.runtime }
-              : empty(msg.tick, msg.runtime),
+              : !first && msg.tick === this.s.tick
+                ? editedFrame(this.s, board, msg.runtime)
+                : empty(msg.tick, msg.runtime),
         })
         this.acknowledged = {
           board,
@@ -595,7 +618,14 @@ export class Session {
     }
     const runtime = board.mode === '3d' ? reconcile(board, this.s.runtime, this.s.board) : undefined
     this.moving = hasBodies(board)
-    this.set({ board, charges, runtime, lights: undefined, error: '', frame: empty(this.s.tick, runtime) })
+    this.set({
+      board,
+      charges,
+      runtime,
+      lights: undefined,
+      error: '',
+      frame: editedFrame(this.s, board, runtime),
+    })
     this.send({
       type: 'edit',
       board,

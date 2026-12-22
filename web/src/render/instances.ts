@@ -1,3 +1,4 @@
+import type { Highlight, Silhouette } from './contour'
 import * as T from 'three'
 import { modelOf, angleOf } from '../partState'
 import { surfaceOf } from '../opticalMaterials'
@@ -92,7 +93,7 @@ export class Instances {
   private rows = 0
   private slab?: T.Mesh
   private posts?: T.InstancedMesh
-  private selected = new T.Box3Helper(new T.Box3(), 0x000000)
+
   private values = new Map<string, number>()
   private frames = new Map<Part, string>()
   private lastReadings?: Readings
@@ -185,14 +186,7 @@ export class Instances {
     private glass: T.Material,
     private plate: T.Material,
     private clear: T.Material = glass,
-  ) {
-    const line = this.selected.material as T.LineBasicMaterial
-    line.transparent = true
-    line.opacity = 0.55
-    line.depthWrite = false
-    this.selected.renderOrder = 3
-    this.scene.add(this.selected)
-  }
+  ) {}
 
   private base({ cols, rows }: Board) {
     this.cols = cols
@@ -446,18 +440,24 @@ export class Instances {
       for (const item of this.mobile)
         for (const { mesh } of item.slots) this.bounds.union(extent(box, mesh.geometry, item))
     }
-    const selection = this.selected.box.makeEmpty()
-    if (selected) {
-      for (const item of this.pieces.get(selected) ?? []) {
-        for (const { mesh } of item.slots)
-          selection.union(box.copy(mesh.geometry.boundingBox!).applyMatrix4(item.pose))
-      }
-    }
-    this.selected.visible = !selection.isEmpty()
-    if (this.selected.visible) selection.expandByScalar(0.12)
     return dirty
   }
 
+  silhouette({ id, channel }: Highlight): Silhouette[] {
+    const pieces =
+      channel === 'ejected' ? this.ejected.filter((i) => i.part.id === id) : (this.pieces.get(id) ?? [])
+    return pieces.flatMap((item) => {
+      const raised = channel === 'raised' || channel === 'scale' || channel === 'pad'
+      if (raised ? !!item.binding : channel && channel !== 'ejected' && item.binding?.channel !== channel)
+        return []
+      return item.slots.map(({ mesh }) => ({
+        geometry: mesh.geometry,
+        pose: item.pose,
+        raised,
+        pad: channel === 'pad',
+      }))
+    })
+  }
   pick(ray: T.Raycaster) {
     const hit = ray.intersectObjects(this.pickable, false)[0]
     if (!hit || hit.instanceId === undefined) return null
@@ -466,11 +466,31 @@ export class Instances {
     const entry = group.instances[hit.instanceId]
     const { model, id } = entry.part
     let channel = entry.cell ? 'ejected' : entry.binding?.channel
-    if (model === 'voltmeter' || model === 'ammeter') {
+    if (model === 'wet' && !entry.part.loose) {
+      const local = hit.point.clone().applyMatrix4(entry.root.clone().invert())
+      if (Math.abs(local.x) <= 7.501 && local.y > 4.001) channel = 'pad'
+    } else if (model === 'voltmeter' || model === 'ammeter') {
       const p = hit.point.clone().applyMatrix4(entry.root.clone().invert())
       // The 9 × 7 scale window includes the fixed pointer, never the badge.
       if (p.y >= 6.999 && p.x >= -1.5 && p.x <= 7.5 && Math.abs(p.z) <= 3.5) channel = 'scale'
-    }
+    } else if (
+      !channel &&
+      !entry.part.loose &&
+      hit.point.y > entry.part.y + 5.001 &&
+      ![
+        'press',
+        'switch',
+        'varres_clock',
+        'varres_bar',
+        'varres_tee',
+        'spotlight',
+        'laser',
+        'mirror',
+        'splitter',
+        'lens',
+      ].includes(model)
+    )
+      channel = 'raised'
     return { id, point: hit.point, channel }
   }
 
@@ -478,7 +498,7 @@ export class Instances {
     for (const { mesh } of this.groups.values()) mesh.dispose()
     for (const m of this.variants.values()) m.dispose()
     this.variants.clear()
-    this.selected.dispose()
+
     this.posts?.dispose()
     this.scene.clear()
   }

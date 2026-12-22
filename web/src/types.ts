@@ -71,6 +71,7 @@ export interface Frame {
   tick: number
 }
 export interface EditorProps {
+  previewReadings?: Readings
   runtime?: PhysicalState
   board: Board
   change: (next: Board, group?: string) => void

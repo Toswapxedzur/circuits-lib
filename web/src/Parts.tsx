@@ -1,18 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import {
-  ArrowLeftToLine,
-  ArrowRightToLine,
-  CircleDot,
-  Check,
-  Plus,
-  ListPlus,
-  MousePointer2,
-  Replace,
-  Search,
-  Trash2,
-} from 'lucide-react'
+import { Star, CircleDot, Check, Plus, ListPlus, MousePointer2, Search, Trash2 } from 'lucide-react'
 import { families, fibreEnds, physical, schematic } from './kit'
-import { standSpec } from './stands'
+import { loadList, saveList, slotFor, slots, starter } from './inventory'
 import {
   collectionModels,
   connected,
@@ -31,7 +20,7 @@ import type { Part } from './types'
 import './parts.css'
 import { Button, Panel } from './ui'
 import { language, t } from './i18n'
-import { drawerName, matchesPart } from './partNames'
+import { drawerName, matchesPart, searchParts } from './partNames'
 import type { Renderer } from './render'
 
 function Thumbnail({
@@ -84,103 +73,59 @@ interface DeckProps {
   choose: (i: number) => void
   renderer?: Renderer
 }
-export function Fan({ deck, index, choose, renderer }: DeckProps) {
-  if (deck.length === 1) return null
-  // Span along the short axis of the camera-facing model, measured in thumbnail widths.
-  const span = (m: string) =>
-    m === ''
-      ? 0.46
-      : standSpec(m) ||
-          [
-            'collimator',
-            'solar_panel',
-            'motor',
-            'fan',
-            'generator',
-            'mirror',
-            'splitter',
-            'lens',
-            'battery',
-            'battery_3v',
-            'speaker',
-            'ic',
-            'digit',
-            'tree',
-            'wire_1',
-            'rotor',
-            'magnet',
-            'adapters',
-            'jumper',
-            'audio',
-            'fiber',
-            'hooks',
-            'wire',
-          ].includes(m)
-        ? 0.88
-        : [
-              'tee_blue',
-              'transistor_npn',
-              'transistor_pnp',
-              'wire_2',
-              'battery_cell',
-              'varres_tee',
-              'tilt',
-              'ir',
-              'amp',
-              'alarm',
-              'space',
-              'music',
-              'recording',
-              'radio',
-              'holder',
-              'cover',
-              'relay',
-              'transformer',
-              'signal',
-              'selector',
-              'bridge',
-              'fork',
-              'motion',
-              'range',
-              'servo_b',
-              'servo_f',
-              'scope',
-              'counter',
-            ].includes(m)
-          ? 0.64
-          : 0.42
-  let width = 0
-  const centers = deck.map((m) => {
-    const at = width + span(m) / 2
-    width += span(m)
-    return at
-  })
+export function Hotbar({
+  deck,
+  index,
+  choose,
+  renderer,
+  update,
+  open,
+  flat,
+}: { flat: boolean; update: (deck: string[], index: number) => void; open: () => void } & DeckProps) {
+  const dragging = useRef(0)
   return (
-    <div className="fan" aria-label={t('Hand', '元件栏')}>
-      {deck.map((m, i) => {
-        const delta = centers[i] - centers[index]
-        const angle = delta * 8.4
-        // Large collections can exceed one full turn. Keep the visible
-        // arc continuous without wrapping remote cards over the held part.
-        if (Math.abs(angle) > 90) return null
+    <nav className={'hotbar surface' + (flat ? ' legacy-slots' : '')} aria-label={t('Hotbar', '快捷栏')}>
+      {deck.slice(1, flat ? undefined : 11).map((m, j) => {
+        const n = j + 1
         return (
           <Button
-            key={m}
-            label={drawerLabel(m)}
-            className={'card' + (index === i ? ' held' : '')}
-            aria-pressed={index === i}
-            onClick={() => choose(i)}
-            style={{
-              width: span(m) + 'em',
-              transform: 'translateX(-50%) rotate(' + angle + 'deg)',
-              zIndex: 30 - Math.abs(i - index),
+            key={n}
+            draggable={!!m}
+            aria-pressed={index === n}
+            label={(n % 10) + ' · ' + (m ? drawerLabel(m) : t('Empty slot', '空槽位'))}
+            onClick={(e) => {
+              e.currentTarget.blur()
+              if (m) choose(index === n ? 0 : n)
+              else {
+                choose(n)
+                open()
+              }
+            }}
+            onDragStart={(e) => {
+              dragging.current = n
+              e.dataTransfer.effectAllowed = 'move'
+              e.dataTransfer.setData('text/plain', m)
+            }}
+            onDragEnd={() => (dragging.current = 0)}
+            onDragOver={(e) => {
+              if (dragging.current) e.preventDefault()
+            }}
+            onDrop={(e) => {
+              const from = dragging.current
+              if (!from) return
+              e.preventDefault()
+              const next = deck.slice()
+              next[from] = m
+              next[n] = deck[from]
+              update(next, index === n ? from : index === from ? n : index)
             }}
           >
-            <Thumbnail model={m} renderer={renderer} vertical />
+            {m ? <Thumbnail renderer={renderer} model={m} flat={flat} vertical /> : <Plus />}
+            <kbd>{n % 10}</kbd>
           </Button>
         )
       })}
-    </div>
+    </nav>
   )
 }
 interface DrawerProps extends DeckProps {
@@ -216,6 +161,9 @@ function drawerLabel(model: string) {
 }
 export function Drawer(props: DrawerProps) {
   const { deck, index, renderer, close, flat, update } = props
+  const [favorites, favorite] = useState(() => loadList('favorites'))
+  const [recent] = useState(() => loadList('recent'))
+  const [hovered, hover] = useState('')
   const [tab, open] = useState<Tab>('Catalog')
   const [query, search] = useState('')
   const [family, filter] = useState('')
@@ -226,42 +174,62 @@ export function Drawer(props: DrawerProps) {
     : flat
       ? ['junction', ...schematic]
       : physical
-  const parts = available.filter((m) => matchesPart(m, query, flat))
+  const parts = searchParts(
+    family === 'recent' ? recent : family === 'favorites' ? favorites : available,
+    query,
+    flat,
+  )
   const [focus, point] = useState(0)
   const id = parts[focus]
-  function take(dir: number, model = id) {
+  function take(slot = 0, model = id) {
     if (!model) return
     const next = deck.slice()
-    if (next.includes(model)) {
-      update(next, next.indexOf(model))
-      close()
-      return
-    }
-    const i = Math.max(1, index + Number(dir > 0))
-    next.splice(i, dir || !index ? 0 : 1, model)
+    const i = flat
+      ? next.includes(model)
+        ? next.indexOf(model)
+        : next.length
+      : slot ||
+        (index > 0 && !deck[index] ? index : 0) ||
+        (next.includes(model) ? next.indexOf(model) : next.indexOf('', 1) > 0 ? next.indexOf('', 1) : 11)
+    next[i] = model
     update(next, i)
     close()
   }
+  function toggleFavorite(m: string) {
+    const list = favorites.includes(m) ? favorites.filter((q) => q !== m) : [m, ...favorites]
+    favorite(list)
+    if (!saveList('favorites', list)) props.notice(t('Browser storage unavailable', '无法使用浏览器存储空间'))
+    if (family === 'favorites') point(0)
+  }
   function remove() {
-    if (index > 0)
-      update(
-        deck.filter((_, i) => i !== index),
-        index - 1,
-      )
+    if (!index) return
+    const next = deck.slice()
+    if (flat) next.splice(index, 1)
+    else next[index] = ''
+    update(next, 0)
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.isComposing || e.keyCode === 229) return
       if (tab !== 'Catalog' || e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLSelectElement)
         return
-      if (e.target instanceof HTMLInputElement && e.key !== 'Escape' && e.key !== 'Enter') return
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-        const n = (focus + (e.key === 'ArrowRight' ? 1 : -1) + parts.length) % (parts.length || 1)
+      if (!flat && slotFor(e.key) && hovered && parts.includes(hovered)) {
+        e.preventDefault()
+        take(slotFor(e.key), hovered)
+        return
+      }
+      if (e.target instanceof HTMLInputElement && !['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) return
+      if (['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
+        const n =
+          (focus + (['ArrowDown', 'ArrowRight'].includes(e.key) ? 1 : -1) + parts.length) %
+          (parts.length || 1)
         point(n)
         document.getElementById('item-' + n)?.scrollIntoView({ block: 'nearest' })
-      } else if (e.key === 'Enter' && (!(e.target instanceof HTMLButtonElement) || e.target.closest('.tray')))
+      } else if (
+        e.key === 'Enter' &&
+        (!(e.target instanceof HTMLButtonElement) || e.target.closest('.tray button[id]'))
+      )
         take(0)
-      else if (e.key === '[' || e.key === ']') take(e.key === '[' ? -1 : 1)
       else if (e.key === 'Delete' || e.key === 'Backspace') remove()
       else return
       e.preventDefault()
@@ -296,12 +264,14 @@ export function Drawer(props: DrawerProps) {
             <label className="search">
               <Search />
               <input
+                autoFocus
                 type="search"
                 placeholder={t('Find a part', '搜索元件')}
                 aria-label={t('Find a part', '搜索元件')}
                 value={query}
                 onChange={(e) => {
                   search(e.target.value)
+                  hover('')
                   point(0)
                 }}
               />
@@ -316,6 +286,12 @@ export function Drawer(props: DrawerProps) {
               }}
             >
               <option value="">{t('All parts', '全部元件')}</option>
+              {!flat && (
+                <>
+                  <option value="favorites">{t('Favorites', '收藏')}</option>
+                  <option value="recent">{t('Recent', '最近使用')}</option>
+                </>
+              )}
               {Object.entries(groups)
                 .filter(([, list]) => !flat || list.split(' ').some((m) => schematic.includes(m)))
                 .map(([name]) => (
@@ -327,19 +303,36 @@ export function Drawer(props: DrawerProps) {
           </div>
           <div className="tray" key={family + query}>
             {parts.map((m, i) => (
-              <button
-                key={m}
-                id={'item-' + i}
-                aria-label={drawerLabel(m)}
-                aria-pressed={i === focus}
-                onFocus={() => point(i)}
-                onClick={() => point(i)}
-                onDoubleClick={() => take(1, m)}
-              >
-                <Thumbnail renderer={renderer} model={m} flat={flat} />
-                {deck.includes(m) && <Check className="in-hand" aria-label={t('In hand', '已加入元件栏')} />}
-                <span>{drawerLabel(m)}</span>
-              </button>
+              <div className="part-tile" key={m}>
+                <button
+                  id={'item-' + i}
+                  aria-label={drawerLabel(m)}
+                  aria-pressed={i === focus}
+                  onFocus={() => point(i)}
+                  onPointerMove={() => {
+                    hover(m)
+                    point(i)
+                  }}
+                  onPointerLeave={() => hover('')}
+                  onClick={() => take(0, m)}
+                >
+                  <Thumbnail renderer={renderer} model={m} flat={flat} />
+                  {deck.includes(m) && (
+                    <Check className="in-hand" aria-label={t('In hand', '已加入元件栏')} />
+                  )}
+                  <span>{drawerLabel(m)}</span>
+                </button>
+                {!flat && (
+                  <Button
+                    className="favorite-item"
+                    label={t('Favorite ', '收藏 ') + drawerLabel(m)}
+                    aria-pressed={favorites.includes(m)}
+                    onClick={() => toggleFavorite(m)}
+                  >
+                    <Star fill={favorites.includes(m) ? 'currentColor' : 'none'} />
+                  </Button>
+                )}
+              </div>
             ))}
             {!parts.length && <p>{t('No matches', '未找到匹配的元件')}</p>}
           </div>
@@ -358,28 +351,27 @@ export function Drawer(props: DrawerProps) {
             </small>
           )}
           <div className="row insert">
-            <Button label={t('Add left ([)', '添加到左侧 ([)')} disabled={!id} onClick={() => take(-1)}>
-              <ArrowLeftToLine />
-              {t('Left', '左侧')}
-            </Button>
-            <Button
-              className="replace-part"
-              label={t('Replace (Enter)', '替换 (Enter)')}
-              disabled={!id}
-              onClick={() => take(0)}
-            >
-              <Replace />
-              {t('Replace', '替换')}
-            </Button>
-            <Button
-              className="primary"
-              label={t('Add right (])', '添加到右侧 (])')}
-              disabled={!id}
-              onClick={() => take(1)}
-            >
-              {t('Right', '右侧')}
-              <ArrowRightToLine />
-            </Button>
+            {!flat && (
+              <select
+                className="slot-hint"
+                value=""
+                aria-label={t('Assign slot', '分配槽位')}
+                disabled={!id}
+                onChange={(e) => take(+e.currentTarget.value)}
+              >
+                <option value="" disabled>
+                  {t('Assign · 1–0', '分配槽位 · 1–0')}
+                </option>
+                {deck.slice(1, 11).map((m, i) => (
+                  <option key={i} value={i + 1}>
+                    {(i + 1) % 10} · {m ? drawerLabel(m) : t('Empty', '空')}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button className="primary" disabled={!id} onClick={() => take()}>
+              {t('Equip', '拿取')} ↵
+            </button>
             <Button
               label={t('Remove held part (Delete)', '移除当前元件 (Delete)')}
               disabled={!index}
@@ -444,7 +436,17 @@ function ShelfView({
     rename('')
     search('')
     deleting('')
-    pick(new Set(modules ? (selected ? [selected] : []) : deck.slice(1)))
+    pick(
+      new Set(
+        modules
+          ? editor.selection?.length
+            ? editor.selection
+            : selected
+              ? [selected]
+              : []
+          : deck.slice(1, flat ? undefined : 11).filter(Boolean),
+      ),
+    )
     create(true)
   }
   function save() {
@@ -458,7 +460,15 @@ function ShelfView({
     try {
       const item: SavedItem = modules
         ? { ...common, kind: 'module', parts: moduleParts(board, ids) }
-        : { ...common, kind: 'collection', models: [...ids] }
+        : {
+            ...common,
+            kind: 'collection',
+            models: [...ids],
+            layout:
+              !flat && [...ids].every((m) => deck.includes(m)) && deck.every((m) => !m || ids.has(m))
+                ? deck
+                : undefined,
+          }
       storeItem(item)
       refresh()
       create(false)
@@ -472,8 +482,21 @@ function ShelfView({
   }
   function loadItem(item: SavedItem, append = false) {
     if (item.kind === 'collection') {
-      const hand = [...new Set([...(append ? deck : ['']), ...item.models])]
-      update(hand, hand.indexOf(item.models[0]))
+      if (!append && !flat && item.layout) {
+        update(slots(item.layout), item.layout.indexOf(item.models[0]))
+        close()
+        return
+      }
+      const hand = [
+        ...new Set([
+          ...(append ? deck.slice(0, flat ? undefined : 11).filter((m, i) => !i || !!m) : ['']),
+          ...item.models,
+        ]),
+      ]
+      if (!flat && hand.length > 11)
+        notice(t('The first ten items fit in the hotbar', '快捷栏仅显示前十个元件'))
+      const first = hand.indexOf(item.models[0])
+      update(flat ? hand : slots(hand), flat || first <= 10 ? first : 0)
     } else {
       try {
         const next = insertModule(board, item)
@@ -575,6 +598,16 @@ function ShelfView({
   }
   return (
     <>
+      {!modules && !flat && (
+        <button
+          onClick={() => {
+            update(starter, 0)
+            close()
+          }}
+        >
+          {t('Restore default slots', '恢复默认快捷栏')}
+        </button>
+      )}
       <div className="part-list">
         {items.map((item) => {
           const parts = item.kind === 'collection' ? item.models : item.parts

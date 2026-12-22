@@ -5,7 +5,7 @@ const defaults = { parts: 'e', rotate: 'r', fit: 'f', lab: 'i', history: 'b', pr
 const name = 'circuitslib:shortcuts'
 type Keys = typeof defaults
 const valid = (keys: Keys) =>
-  Object.keys(defaults).every((k) => /^[a-z0-9]$/.test(keys[k as keyof Keys])) &&
+  Object.keys(defaults).every((k) => /^(?![wasdt])[a-z]$/.test(keys[k as keyof Keys])) &&
   new Set(Object.values(keys)).size === 6
 export function readKeys(): Keys {
   try {
@@ -51,8 +51,8 @@ export function Shortcuts({ keys, bind, close }: { keys: Keys; bind: (k: Keys) =
         {!valid(draft) && (
           <small>
             {t(
-              'Choose a different letter or number for each shortcut.',
-              '每个快捷键需使用不同的英文字母或数字。',
+              'Choose unique letters. WASD and T control the camera.',
+              '请使用不同的字母，WASD 和 T 用于控制视角。',
             )}
           </small>
         )}

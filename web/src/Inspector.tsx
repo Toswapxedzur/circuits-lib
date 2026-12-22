@@ -1,6 +1,6 @@
 import { t } from './i18n'
 import { useMemo } from 'react'
-import { Lock, LockOpen, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
+import { RotateCcw, RotateCw, Trash2 } from 'lucide-react'
 import { measurable, catalog, invalidPlacementIndex, isHolder, momentary, toggled } from './board'
 import { Button, label, Panel, replace } from './ui'
 import type { EditorProps, Part } from './types'
@@ -158,11 +158,25 @@ export function Inspector({
   const scene = useMemo(() => (runtime ? { ...board, runtime } : board), [board, runtime])
   const links = useMemo(() => (p.loose ? [] : neighbors(board, p).filter((q) => !q.loose)), [board, p])
   const emitter = board.mode === '3d' && beamWidthRange(p.model)
+  const preview = editor.previewReadings
   const output =
     emitter && !p.loose && !tripped && emission(p, scene)
-      ? brightness(p) * drive(p.model, readings[lightSourceId(scene, p)])
+      ? brightness(p) * drive(p.model, (preview ?? readings)[lightSourceId(scene, p)])
       : 0
   const beam = p.model === 'laser' && output > 0 ? paths(scene).beam(p) : undefined
+  function received() {
+    const guide = paths(scene)
+    const base = guide.background(p)
+    if (!preview) return base
+    return Math.min(
+      1,
+      base +
+        (guide.receiver(p, base, true)?.links ?? []).reduce(
+          (v, l) => v + l.weight * drive(guide.model(l.id), preview[l.id]),
+          0,
+        ),
+    )
+  }
   const on = (p.control ?? 0) > 0.5
   function update(properties: Partial<Part>, group?: string) {
     return edit({ ...p, ...properties }, group)
@@ -268,6 +282,7 @@ export function Inspector({
           </label>
         ))
       )}
+      {emitter && <PhysicsInspector p={p} editor={editor} update={update} section="source" />}
       {custom && !slider && (
         <button className="meter-reset" onClick={() => update({ params: undefined })}>
           <RotateCcw /> {t('Restore ratings', '恢复额定值')}
@@ -302,8 +317,7 @@ export function Inspector({
       )}
       {sensor && board.mode === '3d' && !p.loose && !tripped && (
         <p>
-          {t('Received light ·', '接收光强 ·')}{' '}
-          {Math.round(100 * (reading?.light ?? paths(scene).background(p)))}%
+          {t('Received light ·', '接收光强 ·')} {Math.round(100 * (reading?.light ?? received()))}%
         </p>
       )}
       {emitter && (
@@ -389,22 +403,25 @@ export function Inspector({
       )}
       {board.mode === '3d' && spec && (
         <>
-          <FibreControls scene={scene} p={p} edit={edit} notice={notice} />
-          {pins && <PinMap p={p} labels={pins} />}
-          {measurable.has(p.model) && !['fuse', 'breaker'].includes(p.model) && (
-            <label className="trip-current">
-              {t('Trip current (A)', '脱扣电流 (A)')}
-              <Numeric
-                label={t('Trip current (A)', '脱扣电流 (A)')}
-                name="tripCurrent"
-                value={p.tripCurrent}
-                notice={notice}
-                change={(tripCurrent) => update({ tripCurrent })}
-                clear={() => update({ tripCurrent: undefined })}
-              />
-            </label>
-          )}
-          <PhysicsInspector p={p} editor={editor} update={update} />
+          <details className="advanced">
+            <summary>{t('Connections and physics', '连接与物理')}</summary>
+            <FibreControls scene={scene} p={p} edit={edit} notice={notice} />
+            {pins && <PinMap p={p} labels={pins} />}
+            {measurable.has(p.model) && !['fuse', 'breaker'].includes(p.model) && (
+              <label className="trip-current">
+                {t('Trip current (A)', '脱扣电流 (A)')}
+                <Numeric
+                  label={t('Trip current (A)', '脱扣电流 (A)')}
+                  name="tripCurrent"
+                  value={p.tripCurrent}
+                  notice={notice}
+                  change={(tripCurrent) => update({ tripCurrent })}
+                  clear={() => update({ tripCurrent: undefined })}
+                />
+              </label>
+            )}
+            <PhysicsInspector p={p} editor={editor} update={update} section="other" />
+          </details>
         </>
       )}
       {!!links.length && (
@@ -422,27 +439,20 @@ export function Inspector({
           ))}
         </details>
       )}
-      <div className="row part-actions">
-        <Button
-          label={`${t('Rotate', '旋转')} (${rotateKey.toUpperCase()})`}
-          disabled={p.loose || p.locked || p.oriented || p.model === 'junction'}
-          onClick={rotate}
-        >
-          <RotateCw />
-        </Button>
-        {board.mode === '3d' && (
+      {board.mode === '2d' && (
+        <div className="row part-actions">
           <Button
-            label={p.locked ? t('Unlock', '解锁') : t('Lock', '锁定')}
-            aria-pressed={!!p.locked}
-            onClick={() => update({ locked: !p.locked })}
+            label={`${t('Rotate', '旋转')} (${rotateKey.toUpperCase()})`}
+            disabled={p.loose || p.locked || p.oriented || p.model === 'junction'}
+            onClick={rotate}
           >
-            {p.locked ? <Lock /> : <LockOpen />}
+            <RotateCw />
           </Button>
-        )}
-        <Button label={t('Delete', '删除')} className="danger" disabled={p.locked} onClick={remove}>
-          <Trash2 />
-        </Button>
-      </div>
+          <Button label={t('Delete', '删除')} className="danger" disabled={p.locked} onClick={remove}>
+            <Trash2 />
+          </Button>
+        </div>
+      )}
     </Panel>
   )
 }

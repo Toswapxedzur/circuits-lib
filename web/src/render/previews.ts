@@ -90,7 +90,7 @@ export class Previews {
       return
     }
     const last = this.last
-    const k = p.model === last?.model ? Math.min(1, dt * 12) : 1
+    const k = p.model === last?.model && p.turn === last.turn ? Math.min(1, dt * 24) : 1
     if (
       p.model !== last?.model ||
       p.control !== last.control ||
@@ -100,8 +100,8 @@ export class Previews {
       p.tilt !== last.tilt
     ) {
       this.populate(this.scene, p, this.material)
-      this.last = p
     }
+    this.last = p
     this.scene.position.lerp(this.position.set(p.x, p.y, p.z), k)
     this.scene.quaternion.slerp(this.rotation.setFromAxisAngle(axis, (p.turn * Math.PI) / 2), k)
     this.tint.set(1, valid ? 1 : 0.45, valid ? 1 : 0.4, 0.5)
@@ -117,19 +117,18 @@ export class Previews {
     if (this.cache.has(key)) return this.cache.get(key)!
     if (!this.models.has(model)) return ''
     const scene = this.cards
-    const part = { id: '', model, x: 0, y: 0, z: 0, turn: 0 }
+    const part: Part = { id: '', model, x: 0, y: 0, z: 0, turn: 0 }
+    // Neutralise the pane yaw in the inventory to keep its face visible.
+    if (vertical && isOptic(model)) part.control = 0.5
     this.populate(scene, part, this.card)
-    // DeckHud convention: long X points up, top +Y faces the viewer, Z right.
+    // A single fixed isometric camera keeps all ten slots aligned.
     const cam = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 500)
-    if (isOptic(model)) {
+    if (vertical) cam.position.set(-1, 1, -1)
+    else if (isOptic(model)) {
       // Upright panes are nearly edge-on in the overhead strip view.
       cam.position.set(0.4, 0.45, 1).applyAxisAngle(axis, T.MathUtils.degToRad(opticYaw(part)))
     } else if (standSpec(model) || model === 'collimator') {
-      if (vertical) cam.up.set(1, 0, 0)
       cam.position.set(0.4, 0.45, 1)
-    } else if (vertical) {
-      cam.up.set(1, 0, 0)
-      cam.position.set(0.268, 1, 0)
     } else cam.position.set(0.29, 1, 0.66)
     cam.position.normalize().multiplyScalar(200)
     cam.lookAt(0, 0, 0)

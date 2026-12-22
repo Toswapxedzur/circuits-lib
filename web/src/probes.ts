@@ -1,0 +1,79 @@
+import { contacts, devices } from './board'
+import type { Board, Part, Readings } from './types'
+import { t } from './i18n'
+
+export function terminalAt(p: Part, point: { x: number; y: number; z: number }) {
+  if (p.loose || point.y < p.y + 3.5 || point.y > p.y + 5.1) return -1
+  const pins = contacts(p, true)
+  for (let j = 0; j < pins.length; j += 2)
+    if (Math.hypot(pins[j] - point.x, pins[j + 1] - point.z) <= 3.6) return j / 2
+  return -1
+}
+const key = (pins: number[], i: number) => pins[i] + ',' + pins[i + 1]
+// Recover node potentials from solved branch drops, referencing the negative
+// battery terminal on each connected circuit. Unknown branches stay unknown.
+export function potentials(board: Board, readings: Readings) {
+  const graph = new Map<string, [string, number][]>(),
+    roots: string[] = []
+  function edge(a: string, b: string, v: number) {
+    if (!graph.has(a)) graph.set(a, [])
+    graph.get(a)!.push([b, v])
+  }
+  for (const d of devices(board, false, false)) {
+    const pins = d.xz,
+      a = key(pins, 0)
+    if (d.kind === 'CONDUCTOR') {
+      for (let j = 2; j < pins.length; j += 2) {
+        const b = key(pins, j)
+        edge(a, b, 0)
+        edge(b, a, 0)
+      }
+    } else if (d.kind !== 'NONE' && d.kind !== 'TRANSISTOR' && readings[d.id]) {
+      const b = key(pins, pins.length === 6 ? 4 : 2)
+      edge(a, b, -readings[d.id].voltage)
+      edge(b, a, readings[d.id].voltage)
+      if (d.kind === 'BATTERY') roots.unshift(b)
+      else roots.push(b)
+    }
+  }
+  const values = new Map<string, number>()
+  for (const root of roots) {
+    if (values.has(root)) continue
+    values.set(root, 0)
+    const queue = [root]
+    for (const node of queue)
+      for (const [other, v] of graph.get(node) ?? []) {
+        if (values.has(other)) continue
+        values.set(other, values.get(node)! + v)
+        queue.push(other)
+      }
+  }
+  return values
+}
+export function terminalInfo(p: Part, pin: number, board: Board, values: Map<string, number>) {
+  const name = key(contacts(p, true), pin * 2)
+  const v = values.get(name)
+  const count = board.parts.filter((q) => {
+    if (q.loose || q.id === p.id) return false
+    const coords = contacts(q, true)
+    for (let i = 0; i < coords.length; i += 2) if (key(coords, i) === name) return true
+    return false
+  }).length
+  return (
+    t('Pin', '引脚') +
+    ' ' +
+    (pin + 1) +
+    ' · ' +
+    (v === undefined ? '—' : v.toFixed(3)) +
+    ' V · ' +
+    t(count + ' connected', '连接 ' + count)
+  )
+}
+export function powerInfo(p: Part, readings: Readings) {
+  const r = readings[p.id]
+  if (!r) return ''
+  const current = (r.current * 1000).toFixed(2) + ' mA'
+  return p.model.startsWith('transistor_')
+    ? current
+    : current + ' · ' + (r.current * r.voltage * 1000).toFixed(2) + ' mW'
+}
