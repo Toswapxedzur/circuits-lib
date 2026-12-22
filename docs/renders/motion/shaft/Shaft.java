@@ -42,7 +42,12 @@ public final class Shaft extends ApplicationAdapter {
         return Artwork.capture(loader.model(id),scale,Sensors.BG,x,y,z,new ComponentEntity(),true);
     }
 
+    // Indices refer to the original comparison sheets in db532b4.
+    static final int[] PICKS={2,2,0};
+    static final String[] labels=new String[PICKS.length];
+
     void sheets() throws IOException {
+        var chosen=new Sensors.Sheet(1536,564);
         int family=0;
         for(String line:Files.readAllLines(SRC.resolve("index.tsv"))){
             var fields=line.split("\t");
@@ -69,8 +74,16 @@ public final class Shaft extends ApplicationAdapter {
                 s.label(fields[2+i],left+57,y+436,32,LIGHT);
             }
             save(s,fields[0]);
+            int pick=PICKS[family], x=256+512*family;
+            labels[family]=(char)('A'+pick)+"   /   "+fields[pick+2];
+            center(chosen,new String[]{"Shaft coupling","Flywheel","Disc brake"}[family],x,58,36,LIGHT);
+            var selected=pic(fields[0]+"_"+pick, new int[]{18,11,13}[family],
+                             new int[]{125,44,44}[family],new int[]{60,25,46}[family],100);
+            chosen.place(selected,x,290,502,408);
+            center(chosen,labels[family],x,535,31,ORANGE);
             family++;
         }
+        save(chosen,"selected");
     }
 
     // Three detail cameras share one angular position and a single braking phase.
@@ -87,12 +100,12 @@ public final class Shaft extends ApplicationAdapter {
         }
         Detail(int i){
             brake=i==2;
-            body=move(new String[]{"coupling_2","flywheel_6","rotor_2"}[i]);
+            body=move(new String[]{"coupling_","flywheel_","rotor_"}[i]+PICKS[i]);
             bar=move(new String[]{"joint","mass","stop"}[i]);
             if(brake){
-                stage.engine.add(new ComponentInstance(loader.model("holder_2"),new com.badlogic.gdx.math.Matrix4()));
-                front=move("pad_2_1");
-                rear=move("pad_2_-1");
+                stage.engine.add(new ComponentInstance(loader.model("holder_"+PICKS[i]),new com.badlogic.gdx.math.Matrix4()));
+                front=move("pad_"+PICKS[i]+"_1");
+                rear=move("pad_"+PICKS[i]+"_-1");
                 stage.setup(12,new Vector3(0,12,0),107,42,100);
             }else if(i==0)stage.setup(13,new Vector3(0,20,0),152,58,100);
             else stage.setup(11,new Vector3(0,20,0),45,26,100);
@@ -116,9 +129,7 @@ public final class Shaft extends ApplicationAdapter {
         try(var coupling=new Detail(0);var wheel=new Detail(1);var brake=new Detail(2)){
             for(int i=0;i<frames.length;i++){
                 var s=new Sensors.Sheet(1620,562);
-                center(s,"C   /   Twin clamps",270,51,30,LIGHT);
-                center(s,"G   /   Five spokes",810,51,30,LIGHT);
-                center(s,"C   /   Open coil",1350,51,30,LIGHT);
+                for(int j=0;j<labels.length;j++)center(s,labels[j],270+540*j,51,30,LIGHT);
                 float t=i;
                 // Integrate a trapezoidal speed curve over one full turn.
                 float distance=i<8?t*t/16:i<24?t-4:i<40?28-(40-t)*(40-t)/32:28;

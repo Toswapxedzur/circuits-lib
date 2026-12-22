@@ -1,6 +1,6 @@
 # Shaft couplings, flywheels and disc brakes
 
-Choose one letter independently on each sheet. The three families fit [shaft A](../octagon/README.md) and can share a drive with [the selected gears and pulleys](../transmission/README.md). Orange identifies the mechanical mounts. The two red calipers are painted castings on the same orange strip.
+The owner selected **coupling C (twin clamps), flywheel C (six spokes) and brake A (cast block)** from `db532b4`. The third coupling is C. [View the selected parts](selected.png) · [Watch them turn and stop](motion.gif) The three families fit [shaft A](../octagon/README.md) and can share a drive with [the selected gears and pulleys](../transmission/README.md). Orange identifies the mechanical mounts. The two red calipers are painted castings on the same orange strip.
 
 | Study | What to compare | Editable model |
 | --- | --- | --- |
@@ -10,7 +10,7 @@ Choose one letter independently on each sheet. The three families fit [shaft A](
 
 ## Fit and motion
 
-The [motion study](motion.gif) shows three synchronized detail views. Coupling C joins two shaft ends. Flywheel G turns with the shaft. Brake C closes its pads, slows the shaft to rest, holds it and releases. The letters illustrate movement and remain open for selection. Motion is prescribed. The prototype leaves inertia, torque, friction and coil current to the physics implementation.
+The [motion study](motion.gif) shows three synchronized detail views. Coupling C joins two shaft ends. Flywheel C turns with the shaft. Brake A closes its pads, slows the shaft to rest, holds it and releases. Motion is prescribed. The prototype leaves inertia, torque, friction and coil current to the physics implementation.
 
 - **Couplings** accept two aligned 4 × 4 square ends meeting halfway through a common bore. The shells range from 14 to 22 model pixels long including the orange liners. The flexible types currently turn as one rigid unit. Angular and lateral offsets are outside this study.
 - **Flywheels** measure 32 px across flats in the comparison. Each has a raised rim 6–12 px deep. The rectangular spokes carry their own pixel grids. The radius parameter also supports a 48 px diameter with the socket unchanged. Allow 18 px of radial clearance for the 32 px wheel. With bearing C at a height of 16 px, place the flywheel beyond the board edge with space below, over an opening or on a raised drive.
