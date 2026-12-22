@@ -124,6 +124,7 @@ function extent(box: T.Box3, geometry: T.BufferGeometry, item: Instance) {
 export class Instances {
   readonly scene = new T.Scene()
   readonly bounds = new T.Box3()
+  readonly shadowBounds = new T.Box3()
   private fixedBounds = new T.Box3()
   private mobile = new Set<Instance>()
   private mounted = new Set<string>()
@@ -602,6 +603,9 @@ export class Instances {
       this.bounds.copy(this.fixedBounds)
       for (const item of this.mobile)
         for (const { mesh } of item.slots) this.bounds.union(extent(box, mesh.geometry, item))
+      // A departing body can travel indefinitely. Keep sub-stud precision
+      // around the workbench without clipping the visible world or picking.
+      this.shadowBounds.copy(this.fixedBounds).expandByScalar(192).intersect(this.bounds)
     }
     return dirty
   }

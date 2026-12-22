@@ -302,7 +302,7 @@ export function cableDevices(board: Board, p: Part): Device[] {
 import { Rope, interval } from './rope'
 
 type Piece = { name: string; pose: Matrix4; channel: string }
-type Geometry = { clock: number; gravity: number; pieces: Piece[] }
+type Geometry = { cols: number; rows: number; clock: number; gravity: number; pieces: Piece[] }
 
 // The editor replaces parts arrays on edits. Reuse one broad phase per
 // array for every cord, including during a drag against a stationary board.
@@ -389,7 +389,7 @@ function spans(board: Board, p: Part) {
   })
 }
 export function cableLayoutKey(board: Board, p: Part) {
-  return JSON.stringify([board.gravity ?? 1, p.model, p.turn, spans(board, p)])
+  return JSON.stringify([board.cols, board.rows, board.gravity ?? 1, p.model, p.turn, spans(board, p)])
 }
 
 // Bound the replay cache across undo, network snapshots and unrelated edits.
@@ -397,6 +397,7 @@ export function cableLayoutKey(board: Board, p: Part) {
 const settled = new WeakMap<Part, { key: string; geometry: Geometry }>()
 const chains = new Map<string, Rope>()
 function solve(
+  { cols, rows }: Board,
   active: Map<string, Rope>,
   a: V,
   b: V,
@@ -408,12 +409,12 @@ function solve(
   clock: number,
   preview: boolean,
 ) {
-  const key = JSON.stringify([a, b, len, gravity, metal, dir, obstacles, preview])
+  const key = JSON.stringify([cols, rows, a, b, len, gravity, metal, dir, obstacles, preview])
   let chain = active.get(key)
   if (chain) return chain.at(preview ? 1 : Math.max(1, Math.round(clock * 1.5)))
   chain = chains.get(key)
   if (chain) chains.delete(key)
-  else chain = new Rope(a, b, len, gravity, metal, dir, obstacles, preview)
+  else chain = new Rope(a, b, len, gravity, metal, dir, obstacles, preview, { cols, rows })
   chains.set(key, chain)
   active.set(key, chain)
   if (chains.size > 1024) chains.delete(chains.keys().next().value!)
@@ -437,7 +438,13 @@ export function cablePieces(board: Board, p: Part, preview = false) {
   const clock = preview ? 0 : (board.runtime?.cords?.[p.id] ?? 48),
     gravity = board.gravity ?? 1
   const prev = table.get(p)
-  if (prev?.clock === clock && prev.gravity === gravity) return prev.pieces
+  if (
+    prev?.clock === clock &&
+    prev.gravity === gravity &&
+    prev.cols === board.cols &&
+    prev.rows === board.rows
+  )
+    return prev.pieces
   const key = clock === 48 ? cableLayoutKey(board, p) : undefined
   const asleep = settled.get(p)
   if (key && asleep?.key === key) {
@@ -445,7 +452,8 @@ export function cablePieces(board: Board, p: Part, preview = false) {
     return asleep.geometry.pieces
   }
   let active = layout.active.get(p)
-  if (!active || (prev && prev.gravity !== gravity)) layout.active.set(p, (active = new Map()))
+  if (!active || (prev && (prev.gravity !== gravity || prev.cols !== board.cols || prev.rows !== board.rows)))
+    layout.active.set(p, (active = new Map()))
   const def = layouts.get(p.model)!
   const pieces: Piece[] = leadOf(p).ends.map((e, i) => ({
     name: '$cord_' + p.model + i,
@@ -458,7 +466,7 @@ export function cablePieces(board: Board, p: Part, preview = false) {
   const dir = new V(0, 0, p.model === 'audio' ? -1 : 1).transformDirection(matrix(p))
   spans(board, p).forEach(({ a, b, len, via, obstacles }, i) => {
     const trace = (x: V, y: V, length: number) =>
-      solve(active, x, y, length, gravity, p.model === 'wire', dir, obstacles, clock, preview)
+      solve(board, active, x, y, length, gravity, p.model === 'wire', dir, obstacles, clock, preview)
     // Prefer a full interval at a pinned bend, unless it puts the tip out of reach.
     let points: V[]
     if (via) {
@@ -480,7 +488,7 @@ export function cablePieces(board: Board, p: Part, preview = false) {
       pieces.push({ name: '$cord_link_' + p.model + i, pose: linkPose(x, y), channel: 'bend:' + i })
     }
   })
-  const geometry = { clock, gravity, pieces }
+  const geometry = { cols: board.cols, rows: board.rows, clock, gravity, pieces }
   table.set(p, geometry)
   if (key) settled.set(p, { key, geometry })
   return pieces
@@ -515,6 +523,8 @@ export function receiveCables(board: Board, updates: Update[]) {
     const p = layout.parts.get(id)
     if (p) {
       const geometry = {
+        cols: board.cols,
+        rows: board.rows,
         clock,
         gravity: board.gravity ?? 1,
         pieces: pieces.map(({ name, channel, pose }) => ({

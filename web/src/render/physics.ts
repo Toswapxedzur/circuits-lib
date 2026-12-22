@@ -3,7 +3,7 @@ import type Ammo from 'ammojs3'
 import * as T from 'three'
 import { enabled, inertiaScale, servo } from '../mechanics'
 import { interfaces } from '../interfaces'
-import { visualBounds } from '../board'
+import { groundY } from '../scenery'
 import { adapterModel, carriedMount, localFittings, mountIndex } from '../mounts'
 import { bindings, colliders, initialBody, massProp, skin } from '../geometry/colliders'
 import { angleOf, modelOf } from '../partState'
@@ -53,7 +53,6 @@ export function createEntityWorld(a: Bullet) {
   const world = new a.btDiscreteDynamicsWorld(dispatcher, broadphase, solver, config)
   const vector = new a.btVector3(0, -30, 0)
   const zero = new a.btVector3(0, 0, 0)
-  const upper = new a.btVector3(0, 0, 0)
   const rotation = new a.btQuaternion(0, 0, 0, 1)
   const start = new a.btTransform()
   const q = new T.Quaternion()
@@ -117,28 +116,12 @@ export function createEntityWorld(a: Bullet) {
     return body
   }
 
-  // Keep free parts in reach even at zero gravity. The collision tray is a
-  // single static body with a plate and five invisible travel limits.
-  function tray(cols: number, rows: number, height: number, w = cols * 6, d = rows * 6) {
-    const shape = new a.btCompoundShape()
-    const children: Ammo.btBoxShape[] = []
-    const h = height / 2
-    function panel(x: number, y: number, z: number, dx: number, dy: number, dz: number) {
-      vector.setValue(dx, dy, dz)
-      const box = new a.btBoxShape(vector)
-      children.push(box)
-      shape.addChildShape(transform(new T.Matrix4().makeTranslation(x, y, z)), box)
-    }
-    panel(0, -1, 0, cols * 6, 1, rows * 6)
-    panel(0, height + 2, 0, w, 2, d)
-    for (const sign of [-1, 1]) {
-      panel(sign * (w + 2), h, 0, 2, h, d)
-      panel(0, h, sign * (d + 2), w, h, 2)
-    }
-    return add(shape, new T.Matrix4().makeTranslation((cols - 1) * 6, 0, (rows - 1) * 6), 0, () => {
-      a.destroy(shape)
-      for (const box of children) a.destroy(box)
-    })
+  function addGround() {
+    vector.setValue(0, 1, 0)
+    const plane = new a.btStaticPlaneShape(vector, groundY)
+    const ground = add(plane, origin, 0, () => a.destroy(plane))
+    // Bullet multiplies both coefficients. Preserve the falling part's bounce.
+    ground.rigid.setRestitution(1)
   }
 
   // Fixed assemblies have independently driven heads. A detached part carries
@@ -229,33 +212,45 @@ export function createEntityWorld(a: Bullet) {
     }
   }
 
-  // An old checkpoint or a resize can leave a body entirely beyond the
-  // new walls. Shift only the overhanging axes, keeping the launch, spin
-  // and elevation intact. Center an oversized accessory on a narrow tray.
-  function contain(body: Body, board: Board, travel?: { x: boolean; z: boolean }) {
+  // A new slab can appear through a grounded part. Test the actual compound
+  // against the slab: a rotated part's enclosing box may overlap a clear edge.
+  const upper = new a.btVector3(0, 0, 0)
+  const contact = new a.ConcreteContactResultCallback()
+  let depth = 0
+  contact.addSingleResult = (pointer) => {
+    // Ammo passes a raw pointer to callbacks despite the generated declaration.
+    const api = a as Bullet & {
+      wrapPointer(p: unknown, type: typeof a.btManifoldPoint): Ammo.btManifoldPoint
+    }
+    depth = Math.max(depth, -api.wrapPointer(pointer, a.btManifoldPoint).getDistance())
+    return 0
+  }
+  function slabLift(body: Body, slab: Body) {
     body.rigid.getAabb(vector, upper)
-    function correction(low: number, high: number, count: number) {
-      const min = -6 - low
-      const max = count * 12 - 6 - high
-      // Oversized bodies already meet the wider physical walls during travel.
-      if (min > max) return travel ? 0 : (min + max) / 2
-      return T.MathUtils.clamp(0, min, max)
+    let high = -vector.y()
+    if (high <= 0 || upper.y() <= groundY) return 0
+    const center = body.rigid.getWorldTransform().getOrigin()
+    const y = center.y()
+    function penetration(lift: number) {
+      center.setY(y + lift)
+      depth = 0
+      world.contactPairTest(body.rigid, slab.rigid, contact)
+      return depth
     }
-    const dx = travel && !travel.x ? 0 : correction(vector.x(), upper.x(), board.cols)
-    const dz = travel && !travel.z ? 0 : correction(vector.z(), upper.z(), board.rows)
-    if (!dx && !dz) return
-    const offset = new T.Vector3(dx, 0, dz)
-    const matrix = pose(body, new T.Matrix4())
-    matrix.elements[12] += dx
-    matrix.elements[14] += dz
-    move(body, matrix)
-    if (travel) {
-      const v = body.rigid.getLinearVelocity()
-      const bounce = -body.rigid.getRestitution()
-      vector.setValue(dx * v.x() < 0 ? bounce * v.x() : v.x(), v.y(), dz * v.z() < 0 ? bounce * v.z() : v.z())
-      body.rigid.setLinearVelocity(vector)
+    // Ignore ordinary contact slop on a restored stack. A penetration normal
+    // can point sideways or down, so find clearance along the vertical axis.
+    if (penetration(0) < 0.001) return 0
+    let low = 0
+    try {
+      while (high - low > 0.0001) {
+        const mid = (low + high) / 2
+        if (penetration(mid) > 0) low = mid
+        else high = mid
+      }
+      return high
+    } finally {
+      center.setY(y)
     }
-    return offset
   }
 
   function spawn(
@@ -344,28 +339,19 @@ export function createEntityWorld(a: Bullet) {
     for (const body of bodies) remove(body)
     for (const model of fixed.values()) model.release()
     fixed.clear()
-    for (const resource of [
-      start,
-      rotation,
-      vector,
-      zero,
-      upper,
-      world,
-      solver,
-      broadphase,
-      dispatcher,
-      config,
-    ])
+    a.destroy(contact)
+    a.destroy(upper)
+    for (const resource of [start, rotation, vector, zero, world, solver, broadphase, dispatcher, config])
       a.destroy(resource)
   }
   return {
     addBox,
     contacts,
-    tray,
+    addGround,
+    slabLift,
     mount,
     move,
     spawn,
-    contain,
     apply,
     setGravity,
     remove,
@@ -419,14 +405,12 @@ export class BoardPhysics {
   private world: ReturnType<typeof createEntityWorld>
   private loose = new Map<string, Loose>()
   private fixed = new Map<string, Mounted[]>()
-  private floor?: Body
-  private ceiling = 0
-  private wallX = 0
-  private wallZ = 0
+  private slab?: Body
   private previous?: Board
 
   constructor(a: Bullet) {
     this.world = createEntityWorld(a)
+    this.world.addGround()
   }
 
   get bodyCount() {
@@ -575,14 +559,6 @@ export class BoardPhysics {
       this.poses.set(p.id, pose)
       changed = true
     }
-    if (changed || board.cols !== this.previous?.cols || board.rows !== this.previous?.rows) {
-      const offset = this.world.contain(entry.body, board)
-      if (offset) {
-        const position = offset.add(new T.Vector3(...entry.state.position)).toArray()
-        entry.state = { ...entry.state, position }
-        this.poses.get(p.id)!.setPosition(...position)
-      }
-    }
     if (!sameDrive(entry.value, value)) {
       entry.articulate(value)
       entry.value = value
@@ -598,35 +574,26 @@ export class BoardPhysics {
     return changed
   }
 
-  private syncTray(board: Board) {
-    let ceiling = 144,
-      wallX = board.cols * 6,
-      wallZ = board.rows * 6
-    for (const p of board.parts) {
-      ceiling = Math.max(ceiling, p.y + 96)
-      if (!p.loose) continue
-      // A detached part wider than the entire plate would wedge between
-      // the invisible travel limits. Leave it room to land on the actual slab.
-      const box = visualBounds(p)
-      wallX = Math.max(wallX, (box[3] - box[0]) / 2 + 0.1)
-      wallZ = Math.max(wallZ, (box[5] - box[2]) / 2 + 0.1)
-    }
-    const resize =
-      board.cols !== this.previous?.cols ||
-      board.rows !== this.previous?.rows ||
-      ceiling !== this.ceiling ||
-      wallX !== this.wallX ||
-      wallZ !== this.wallZ
-    if (!resize) return false
+  private resizeSlab({ cols, rows }: Board) {
+    if (this.slab) this.world.remove(this.slab)
+    // The plate extends half a pitch past each outer post, from the ground to y=0.
+    this.slab = this.world.addBox(
+      new T.Vector3(cols * 6, -groundY / 2, rows * 6),
+      new T.Matrix4().makeTranslation((cols - 1) * 6, groundY / 2, (rows - 1) * 6),
+    )
+    this.slab.rigid.setRestitution(1)
+  }
 
-    this.ceiling = ceiling
-    this.wallX = wallX
-    this.wallZ = wallZ
-    if (this.floor) this.world.remove(this.floor)
-    this.floor = this.world.tray(board.cols, board.rows, ceiling, wallX, wallZ)
-    // Bullet multiplies the two restitution coefficients on contact.
-    this.floor.rigid.setRestitution(1)
-    return true
+  private clearSlab() {
+    if (!this.slab) return
+    for (const [id, entry] of this.loose) {
+      const lift = this.world.slabLift(entry.body, this.slab)
+      if (!lift) continue
+      const [x, y, z] = entry.state.position
+      entry.state = { ...entry.state, position: [x, y + lift, z] }
+      const pose = this.poses.get(id)!.setPosition(...entry.state.position)
+      this.world.move(entry.body, pose.clone().multiply(entry.toModel.clone().invert()))
+    }
   }
 
   private sync(board: Board) {
@@ -635,13 +602,16 @@ export class BoardPhysics {
     // predecessor. Only driven parts and loose bodies need synchronizing.
     const edited = board.parts !== this.previous?.parts
     const resized = board.cols !== this.previous?.cols || board.rows !== this.previous?.rows
-    let changed = (edited || resized) && this.syncTray(board)
+    const recable = resized || board.gravity !== this.previous?.gravity
+    let changed = resized
+    if (resized) this.resizeSlab(board)
     if (edited && this.prune(board)) changed = true
     for (const p of board.parts) {
       if (carriedMount(board, p)) continue
       const rotor = board.runtime?.rotors[p.id]
       if (
         !edited &&
+        !(recable && flexible(p)) &&
         !p.mount &&
         board.runtime?.cords?.[p.id] === this.previous?.runtime?.cords?.[p.id] &&
         !p.loose &&
@@ -657,8 +627,9 @@ export class BoardPhysics {
       if ((p.loose || p.ejected) && this.syncLoose(board, p, value, p.ejected ? undefined : bearing))
         changed = true
     }
-    // A sleeping body may have lost its support.
+    // Wake sleeping parts before testing contacts with the new slab.
     if (changed) for (const { body } of this.loose.values()) body.rigid.activate(true)
+    if (!this.previous || board.cols > this.previous.cols || board.rows > this.previous.rows) this.clearSlab()
     this.previous = board
   }
 
@@ -734,14 +705,10 @@ export class BoardPhysics {
       },
       collect,
     )
-    // A very wide accessory can push a shared wall past the edge of the
-    // slab. Keep smaller pieces over the floor on just those widened axes.
-    const travel = { x: this.wallX > board.cols * 6, z: this.wallZ > board.rows * 6 }
     const result: Record<string, BodyState> = Object.create(null)
     for (const [id, entry] of this.loose) {
       if (ticks) {
         const { body, toModel, bearing } = entry
-        if (travel.x || travel.z) this.world.contain(body, board, travel)
         const worldPose = this.world.pose(body, this.poses.get(id)!).multiply(toModel)
         const pose = bearing === origin ? worldPose : worldPose.clone().multiply(bearing.clone().transpose())
         entry.state = {

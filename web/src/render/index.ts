@@ -1,3 +1,4 @@
+import { presets } from '../scenery'
 import { LinkMotion } from './linkMotion'
 import { LightMotion } from './lightMotion'
 import { SnapshotMotion } from './snapshotMotion'
@@ -11,7 +12,7 @@ import { Finish } from './finish'
 import { Volume } from './volume'
 import * as T from 'three'
 import type { Board, Part, Readings } from '../types'
-import { defaults, defaultSun, pixelRatio, RenderScale, type Graphics } from '../viewSettings'
+import { defaults, defaultSun, displaySun, pixelRatio, RenderScale, type Graphics } from '../viewSettings'
 import { Fibres } from './fibre'
 import { Instances } from './instances'
 import { Optics } from './optics'
@@ -86,11 +87,12 @@ export async function createRenderer(
     fit?: (camera: T.PerspectiveCamera, bounds: T.Box3) => void
   },
 ): Promise<Renderer> {
-  const [{ models, atlas }, clouds] = await Promise.all([
+  const [{ models, atlas }, clouds, bay] = await Promise.all([
     loadAssets(),
     new T.TextureLoader().loadAsync(
       import.meta.env.BASE_URL + (import.meta.env.VITE_KIT_ROOT ?? '') + 'cloud.png',
     ),
+    import('./bay').then(({ createBay }) => createBay()),
   ])
   clouds.flipY = false
   clouds.wrapS = clouds.wrapT = T.MirroredRepeatWrapping
@@ -124,6 +126,7 @@ export async function createRenderer(
     octant,
     sun: { value: sun },
 
+    weather: { value: new T.Vector2(-1, 0) },
     ambientLight: { value: 1 },
     shadows: { value: true },
     shadowDepth: { value: null as T.DepthTexture | null },
@@ -159,6 +162,7 @@ export async function createRenderer(
   const contour = new Contour(finish.depth)
   const volume = new Volume(finish.depth)
   const instances = new Instances(models, solid, glass, plate, clear)
+  instances.scene.add(bay.mesh)
   const fibres = new Fibres(instances.scene, models, glass)
   const edits = new EditMotion()
   const motion = new SnapshotMotion()
@@ -266,7 +270,11 @@ export async function createRenderer(
         optics.apply(board, current.beams)
       }
       uniforms.ambientLight.value = board.ambient ?? 1
-      direction.fromArray(board.sun ?? defaultSun)
+      // Preset lighting is visual. An explicit world sun always wins, including
+      // on reload, and scenery changes never rewrite saved solver inputs.
+      const sky = graphics.scenery === 'plain' ? undefined : presets[graphics.scenery]
+      uniforms.weather.value.set(sky?.mood ?? -1, graphics.cover ?? sky?.clouds ?? 0)
+      direction.fromArray(displaySun(board.sun, graphics.scenery))
       if (!direction.lengthSq()) direction.fromArray(defaultSun)
       direction.normalize()
       if (!direction.equals(sun)) {
@@ -296,7 +304,7 @@ export async function createRenderer(
       // Moving the eye and interacting with a preview never invalidate a
       // directional shadow. Only the light and real scene can change it.
       if (uniforms.shadows.value && shadowDirty) {
-        uniforms.sunProjection.value = fitShadow(shadowCam, instances.bounds, sun)
+        uniforms.sunProjection.value = fitShadow(shadowCam, instances.shadowBounds, sun)
         instances.scene.overrideMaterial = depth
         gl.setRenderTarget(target)
         gl.clear()
@@ -307,6 +315,16 @@ export async function createRenderer(
         shadowDirty = false
         stats.shadowPasses++
       }
+      bay.update(
+        camera,
+        sheetSize,
+        graphics,
+        sun,
+        uniforms.sunProjection.value,
+        uniforms.shadows.value ? uniforms.shadowDepth.value : null,
+        dt,
+        !!size || !!reduced?.matches,
+      )
       finish.draw(
         instances.scene,
         camera,
@@ -344,6 +362,7 @@ export async function createRenderer(
       contour.dispose()
       volume.dispose()
 
+      bay.dispose()
       finish.dispose()
       instances.dispose()
       previews.dispose()

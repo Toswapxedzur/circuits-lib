@@ -69,6 +69,7 @@ uniform sampler2D atlas;
 uniform float opacity;
 uniform vec3 tint;
 uniform float ambientLight;
+uniform vec2 weather;
 uniform bool shadows;
 uniform vec3 sun;
 uniform mat4 sunProjection;
@@ -78,7 +79,7 @@ float shadowFactor(vec3 n) {
   vec4 clip = sunProjection * vec4(worldPosition,1.);
   vec3 p = clip.xyz / clip.w * .5 + .5;
   if (any(lessThan(p,vec3(0.))) || any(greaterThan(p,vec3(1.)))) return 1.;
-  float bias = .0016 * (2. - max(dot(n,sun),0.));
+  float bias = .0016 * max(2. - max(dot(n,sun),0.), .65/max(abs(dot(n,sun)),.05));
   float light = 0.;
   vec2 texel = 1./vec2(textureSize(shadowDepth,0));
   for (int x=-1;x<=1;x++) for (int y=-1;y<=1;y++) {
@@ -107,7 +108,22 @@ void main() {
     // Keep the raised posts distinct without clipping their lightest texels.
     light += (worldPosition.y > 0. ? .22*max(0.,n.y) : .085) * ambientLight;
   #endif
-  if (shadows) light *= shadowFactor(n);
+  float visibility=shadows?shadowFactor(n):1.;
+  if(weather.x>=0.){
+    // Design's Open Bay light and bounce affect ambient paint only.
+    float dusk=float(weather.x==1.);
+    float mist=weather.x==4.?.87:weather.x==5.?.62:float(weather.x==2.);
+    float soft=mix(abs(n.y)<.5?.74:.46,.94,max(mist,.41*weather.y));
+    light*=mix(visibility,1.,soft);
+    light*=mix(mix(vec3(1.),vec3(1.09,.93,.91),dusk),vec3(.94,.98,1.01),mist);
+    float facing=max(0.,dot(n,sun))*visibility*ambientLight;
+    vec3 bounce=mix(vec3(.47,.81,1.),vec3(.76,.61,.96),dusk);
+    light+=bounce*(.045+.045*mist)*ambientLight;
+    light+=vec3(1.,.75,.42)*facing*(1.-mist)*(.07+.11*dusk)*(1.-weather.y*.65);
+    if(weather.x==3.)light=light*vec3(.56,.68,.91)+vec3(.052,.117,.194)*facing;
+    if(weather.x==4.)light*=vec3(.815,.914,.95);
+    if(weather.x==5.)light=mix(light,vec3(.91,.92,1.)*ambientLight,.068);
+  }else light*=visibility;
   if(detector.w>.999) light=vec3(.08)+detector.rgb*${exposure};
   vec3 surface=texel.rgb*tint*light;
   applyOptics(surface,n,light,texel.a);

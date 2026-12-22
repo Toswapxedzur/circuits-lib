@@ -63,14 +63,14 @@ test('removing a tube insert removes its contacts and inertia without relaunchin
     assert.ok(massProp(tube.model, true).inertia[0] < massProp(tube.model).inertia[0])
     assert.ok(!colliders(tube.model, true).some((c) => c.binding?.channel === 'standInsert'))
     scene.advance(board(tube), tick)
-    assert.equal(scene.bodyCount, 4)
+    assert.equal(scene.bodyCount, 5)
     scene.advance(board({ ...tube, empty: true }), tick)
-    assert.equal(scene.bodyCount, 3)
+    assert.equal(scene.bodyCount, 4)
     const released: Part = { ...tube, loose: true, impulse: [6, 2, 1] }
     const state = scene.advance(board(released), 4 * tick).device
     for (const empty of [true, false, true]) {
       assert.deepEqual(scene.advance(board({ ...released, empty }), 0).device, state)
-      assert.equal(scene.bodyCount, 2)
+      assert.equal(scene.bodyCount, 3)
     }
   } finally {
     scene.dispose()

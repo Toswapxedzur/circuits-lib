@@ -142,3 +142,30 @@ test('host edits carry only attached clips and clear the offsets after release',
   motion.sample(board, 1, false, poses)
   assert.equal(motion.pieces(board, wire), solved)
 })
+
+test('changing the slab footprint invalidates settled cable poses even at an unchanged clock', () => {
+  const p: Part = {
+    id: 'p',
+    model: 'jumper',
+    x: 24,
+    y: 0,
+    z: 36,
+    turn: 0,
+    lead: { ends: [-12, 0, 24, 12].map((x) => ({ at: [x, 2, 0], stud: true })) },
+  }
+  const board: Board = { title: 'Glass', mode: '3d', rows: 4, cols: 8, parts: [p] }
+  const links = new LinkMotion()
+  const minimum = (rows: number) => {
+    const b = { ...board, rows }
+    links.sample(b, 1, true)
+    return Math.min(
+      ...links
+        .pieces(b, p)
+        .filter((piece) => piece.channel.startsWith('bend:'))
+        .map((piece) => piece.pose.elements[13]),
+    )
+  }
+  assert.ok(minimum(4) < -1)
+  assert.ok(minimum(10) > 0.5)
+  assert.ok(minimum(4) < -1)
+})

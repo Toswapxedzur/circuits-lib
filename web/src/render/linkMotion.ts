@@ -66,7 +66,12 @@ export class LinkMotion {
     const old = this.board
     this.board = board
     this.dirty.clear()
-    if (old?.parts !== board.parts || old.gravity !== board.gravity) {
+    if (
+      old?.parts !== board.parts ||
+      old.gravity !== board.gravity ||
+      old.cols !== board.cols ||
+      old.rows !== board.rows
+    ) {
       this.cables.clear()
       this.moving.clear()
       this.attached.clear()

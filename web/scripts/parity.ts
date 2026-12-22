@@ -93,6 +93,18 @@ impact.parts.push(
     mount: { host: 'hand', port: 'rod', u: 4.375, twist: 1.25 },
   },
 )
+// Compare off-board contact on the same uninterrupted clock as rotor impacts.
+impact.parts.push({
+  model: 'battery_cell',
+  id: 'outside',
+  free: true,
+  loose: true,
+  turn: 0,
+  x: -24,
+  y: 1.25,
+  z: 48,
+  impulse: [-12, -4, 0],
+})
 const cases: [Board, number][] = [
   [protectedSensor, 3],
   [turned, 3],
@@ -234,6 +246,10 @@ try {
               Math.abs(frame.runtime.instruments[id][key] - v) < 1e-5,
               board.title + ' ' + tick + ' ' + id + ' ' + key,
             )
+        if (board === impact && tick === count) {
+          const [x, y] = runtime.bodies.outside.position
+          assert.ok(x < -26 && y > 0.9 && y < 2)
+        }
         for (const [id, body] of Object.entries(runtime.bodies)) {
           for (const k of ['position', 'rotation', 'velocity', 'angular'] as const)
             assert.ok(

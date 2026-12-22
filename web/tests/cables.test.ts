@@ -106,3 +106,21 @@ test('a lamp in the middle of the bend cannot stretch either conductor', () => {
     }
   }
 })
+
+test('a sagging cable rests two pixels lower outside the board footprint', () => {
+  const low = (x: number) => {
+    const path = new Rope(
+      new Vector3(x, 3, 24),
+      new Vector3(x + 24, 3, 24),
+      39,
+      1,
+      false,
+      new Vector3(0, 0, 1),
+      [],
+      false,
+      { cols: 10, rows: 10 },
+    ).at(72)
+    return Math.min(...path.map((p) => p.y))
+  }
+  assert.ok(Math.abs(low(24) - low(-72) - 2) < 0.15)
+})

@@ -1,4 +1,5 @@
 import { Quaternion, Vector3 } from 'three'
+import { supportHeight, type Slab } from './scenery'
 import type { Rig } from './interfaces'
 import { inertia, inertiaScale, servo } from './mechanics'
 import type { BodyState, Part, RotorState } from './types'
@@ -77,6 +78,7 @@ export function constrainBodies(
   spins: Spins,
   gravity: number,
   dt: number,
+  slab?: Slab,
 ) {
   for (const { part, port } of rig.wheels) {
     const body = bodies[part.id],
@@ -85,7 +87,11 @@ export function constrainBodies(
     const orientation = new Quaternion(...body.rotation)
     const center = new Vector3(...port.at).applyQuaternion(orientation).add(new Vector3(...body.position))
     const dir = new Vector3(...port.axis).applyQuaternion(orientation).cross(up)
-    if (center.y > port.radius * dir.length() + 0.05 || dir.lengthSq() < 1e-8) continue
+    if (
+      center.y - supportHeight(slab, center.x, center.z) > port.radius * dir.length() + 0.05 ||
+      dir.lengthSq() < 1e-8
+    )
+      continue
     dir.normalize()
     const mass = massOf(part),
       hub = drive(rig, part, spins)

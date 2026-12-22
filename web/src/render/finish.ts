@@ -1,3 +1,4 @@
+import { groundY } from '../scenery'
 import * as T from 'three'
 import { defaults, type Graphics } from '../viewSettings'
 
@@ -90,6 +91,10 @@ void main() {
   vec2 pixel = 1. / vec2(textureSize(depthMap, 0));
   vec2 uv = gl_FragCoord.xy * pixel;
   vec3 p = pointAt(uv, depth);
+  // The glass already includes its reflection and cast shadows. Avoid
+  // running screen-space steel reflections across the entire ocean.
+  float worldY = cameraPosition.y + dot(vec3(viewMatrix[1]),p);
+  if(abs(worldY - float(${groundY})) < .005 + p.z*p.z*0.0000006) return;
   float footprint = -2. * p.z * pixel.y / projectionMatrix[1].y;
   float detail = 1. - smoothstep(.65, 1.75, footprint);
   // At very long range a single depth step can exceed a pixel's width.

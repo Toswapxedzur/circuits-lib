@@ -68,7 +68,7 @@ test('paused falling bodies preserve the last measured coil current, including w
   live.configure(b, runtime, {})
   assert.equal((await live.physics()).runtime.reeds.reed, false)
 })
-test('maximum velocity launches stay inside the plate and can settle', async () => {
+test('a maximum velocity launch leaves the plate and settles on the ground', async () => {
   const b: Board = {
     ...sweep(),
     cols: 12,
@@ -78,9 +78,12 @@ test('maximum velocity launches stay inside the plate and can settle', async () 
   live.configure(b)
   for (let i = 0; i < 600; i++) {
     const { runtime, moving } = await live.physics()
-    const [x, y, z] = runtime.bodies.cover.position
-    assert.ok(y >= -2 && x >= -6 && x < 138 && z >= -6 && z < 90)
-    if (!moving) return
+    if (!moving) {
+      const [x, y] = runtime.bodies.cover.position
+      assert.ok(x > 138)
+      assert.ok(Math.abs(y + 3) < 0.01, 'cover base rests one unit above its model origin')
+      return
+    }
   }
   assert.fail('Motion never settled')
 })

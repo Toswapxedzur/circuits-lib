@@ -25,6 +25,7 @@ import {
 } from 'lucide-react'
 import { invalidPlacementIndex, rotateSnap, terminals } from './board'
 
+import { displaySun } from './viewSettings'
 import { createRenderer, type Renderer } from './render'
 import { viewport, type SceneProps, type View } from './viewport'
 import { Button, label, Panel } from './ui'
@@ -896,7 +897,7 @@ export function Editor({
               <button
                 className="entry"
                 onClick={() => {
-                  const [x, y, z] = b.sun ?? [0.5, 0.7071, 0.5]
+                  const [x, y, z] = displaySun(b.sun, controls.current?.graphics.scenery)
                   session.change({ ...b, sun: [z, y, -x] })
                 }}
               >

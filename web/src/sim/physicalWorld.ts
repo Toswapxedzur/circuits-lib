@@ -68,7 +68,7 @@ export class PhysicalWorld {
       const impulses = mobile && rotary && !paused ? new Map<Part, number>() : undefined
       const bodies = this.physics?.advance(driven, dt, forces, impulses) ?? runtime.bodies
       if (impulses?.size) reactToContacts(rig, rotors, impulses)
-      if (mobile) constrainBodies(rig, bodies, rotors, board.gravity ?? 1, paused ? 0 : dt)
+      if (mobile) constrainBodies(rig, bodies, rotors, board.gravity ?? 1, paused ? 0 : dt, board)
       runtime = { ...driven.runtime, bodies }
     }
     if (switches) runtime = { ...runtime, reeds: fields({ ...board, runtime }, readings).reeds }

@@ -3,8 +3,10 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import test from 'node:test'
 import * as T from 'three'
-import type { Board, Part, Wrench } from '../src/types'
+import type { Board, Part, V3, Wrench } from '../src/types'
 import { BoardPhysics, createEntityWorld, loadBullet } from '../src/render/physics'
+import { PhysicalWorld } from '../src/sim/physicalWorld'
+import { reconcile } from '../src/worldModel'
 
 const binary = readFileSync(createRequire(import.meta.url).resolve('ammojs3/dist/ammo.wasm.wasm'))
 const bullet = await loadBullet(binary)
@@ -49,17 +51,17 @@ test('ejected cells follow their own full pose across edits and release all bodi
   const on = board(holder)
   const off = board({ ...holder, ejected: false })
   scene.update(off, tick)
-  assert.equal(scene.bodyCount, 2)
+  assert.equal(scene.bodyCount, 3)
   assert.equal(scene.poses.size, 0)
   scene.update(on, 0)
   const pose = scene.poses.get(holder.id)!
-  assert.equal(scene.bodyCount, 3)
+  assert.equal(scene.bodyCount, 4)
   assert.equal(pose.elements[13], 14)
   scene.update(on, tick)
   assert.ok(pose.elements[13] > 14 && pose.elements[12] > 30)
   const edited = board({ ...holder }, { ...holder, model: 'resistor', id: 'load', x: 96, ejected: false })
   for (let i = 0; i < 300; i++) scene.update(edited, tick)
-  assert.equal(scene.bodyCount, 4)
+  assert.equal(scene.bodyCount, 5)
   assert.equal(scene.poses.get(holder.id), pose)
   assert.ok(Math.abs(pose.elements[1]) > 0.25, 'tilted across holder edge and plate')
   assert.ok(pose.elements[13] < 10)
@@ -69,14 +71,14 @@ test('ejected cells follow their own full pose across edits and release all bodi
   assert.ok(pose.elements[12] < 70, 'moving a holder left its loose cell behind')
   for (let i = 0; i < 200; i++) {
     scene.update(off, tick)
-    assert.equal(scene.bodyCount, 2)
+    assert.equal(scene.bodyCount, 3)
     assert.equal(scene.poses.size, 0)
     scene.update(on, 0)
-    assert.equal(scene.bodyCount, 3)
+    assert.equal(scene.bodyCount, 4)
     assert.equal(scene.poses.get(holder.id)!.elements[13], 14)
   }
   scene.update(board(), tick)
-  assert.equal(scene.bodyCount, 1)
+  assert.equal(scene.bodyCount, 2)
   assert.equal(scene.poses.size, 0)
   scene.dispose()
   assert.equal(scene.bodyCount, 0)
@@ -95,7 +97,7 @@ test('rotated holders launch along their local axis and each loose cell is indep
   assert.ok(pose.elements[14] < before.elements[14])
   scene.update(board(holder), tick)
   assert.equal(scene.poses.size, 1)
-  assert.equal(scene.bodyCount, 3)
+  assert.equal(scene.bodyCount, 4)
   scene.dispose()
 })
 
@@ -109,7 +111,7 @@ test('the 3 V holder ejects one cell, keeps it across edits and accepts reinsert
   assert.equal(scene.poses.get(p.id), pose)
   scene.update(board({ ...p, ejected: false }), tick)
   assert.equal(scene.poses.size, 0)
-  assert.equal(scene.bodyCount, 2)
+  assert.equal(scene.bodyCount, 3)
   scene.dispose()
 })
 
@@ -130,7 +132,7 @@ test('changing gravity in flight preserves the loose body and immediately change
 
 const loose: Part = { id: 'free', model: 'wire_1', turn: 1, x: 48, y: 0, z: 36, loose: true }
 
-test('an oversized magnet lands on a one-post plate without wedging between travel limits', () => {
+test('an oversized magnet can balance on a one-post plate', () => {
   const scene = new BoardPhysics(bullet)
   const tiny = { ...board({ ...loose, x: 0, z: 0, model: 'magnet' }), cols: 1, rows: 1 }
   for (let i = 0; i < 300; i++) scene.update(tiny, tick)
@@ -139,7 +141,7 @@ test('an oversized magnet lands on a one-post plate without wedging between trav
   scene.dispose()
 })
 
-test('shrinking a plate or loading a wider checkpoint keeps loose bodies in reach without relaunching', () => {
+test('shrinking the plate and loading a checkpoint preserve off-board poses, speeds and spin', () => {
   const scene = new BoardPhysics(bullet)
   const design = board({ ...loose, model: 'cover' }, holder)
   const bodies = { ...scene.advance(design, 0) }
@@ -149,15 +151,13 @@ test('shrinking a plate or loading a wider checkpoint keeps loose bodies in reac
   const small = { ...large, cols: 6, rows: 5 }
   const previous = structuredClone(runtime)
   scene.advance(large, 0)
-  const shifted = scene.advance(small, 0)
-  const x = shifted.free.position[0]
-  assert.ok(x > 55 && x < 66)
-  assert.deepEqual(shifted.free, { ...bodies.free, position: [x, 24, 28] })
-  assert.deepEqual(shifted.source, bodies.source)
+  const resized = scene.advance(small, 0)
+  assert.deepEqual(resized.free, bodies.free)
+  assert.deepEqual(resized.source, bodies.source)
   assert.deepEqual(runtime, previous)
   const restored = new BoardPhysics(bullet)
-  assert.deepEqual(restored.advance(small, 0), shifted)
-  assert.ok(scene.advance({ ...small, runtime: { ...runtime, bodies: shifted } }, tick).free.position[1] > 24)
+  assert.deepEqual(restored.advance(small, 0), resized)
+  assert.ok(scene.advance(small, tick).free.position[1] > 24)
   scene.dispose()
   restored.dispose()
 })
@@ -168,7 +168,7 @@ test('launch velocity is applied once and a wrench acts throughout the fixed tic
   const start = scene.advance(b, 0).free
   assert.deepEqual(start.position, [48, 12, 36])
   assert.deepEqual(start.velocity, [2, 0, -1])
-  assert.equal(scene.bodyCount, 2, 'released part leaves no fixed copy')
+  assert.equal(scene.bodyCount, 3, 'released part leaves no fixed copy')
   const moved = scene.advance(b, 3 * tick, { free: { force: [12, 0, 0], torque: [0, 0, 80] } }).free
   assert.ok(Math.abs(moved.velocity[0] - 2.3) < 1e-5)
   assert.ok(moved.angular[2] > 0 && moved.rotation[2] > 0)
@@ -176,7 +176,7 @@ test('launch velocity is applied once and a wrench acts throughout the fixed tic
   assert.equal(coast.velocity[0], moved.velocity[0])
   assert.deepEqual(start.position, [48, 12, 36], 'older snapshots remain immutable')
   assert.deepEqual(Object.keys(scene.advance(board({ ...loose, loose: false }), tick)), [])
-  assert.equal(scene.bodyCount, 2)
+  assert.equal(scene.bodyCount, 3)
   scene.dispose()
 })
 
@@ -267,28 +267,161 @@ test('a driven loose assembly exports only its free rotation and carries its mov
     assert.ok(posed.angleTo(expected) < 1e-4)
   }
   assert.ok(Math.abs(bodies.fan.position[0] - 98) < 0.001)
-  assert.equal(scene.bodyCount, 3, 'fan moves with its blades in one compound')
+  assert.equal(scene.bodyCount, 4, 'fan moves with its blades in one compound')
   scene.dispose()
 })
 
-test('a wide loose guide does not let smaller parts fall off a one-column board', () => {
+test('zero gravity lets launches coast beyond all four edges and above the plate', () => {
+  const launches: V3[] = [
+    [120, 0, 0],
+    [-120, 0, 0],
+    [0, 0, 120],
+    [0, 0, -120],
+    [0, 120, 0],
+  ]
+  for (const impulse of launches) {
+    const scene = new BoardPhysics(bullet)
+    const b = { ...board({ ...loose, impulse }), gravity: 0 }
+    try {
+      const start = scene.advance(b, 0).free
+      for (let i = 0; i < 120; i++) scene.advance(b, tick)
+      const end = scene.advance(b, 0).free
+      assert.deepEqual(end.velocity, impulse)
+      assert.ok(end.position.every((x, i) => Math.abs(x - start.position[i] - 2 * impulse[i]) < 0.001))
+    } finally {
+      scene.dispose()
+    }
+  }
+})
+
+test('a part crossing a narrow plate lands on the ground even beside a wider accessory', () => {
   const scene = new BoardPhysics(bullet)
   const b: Board = {
     ...board(
       { id: 'guide', model: 'guide', loose: true, x: 0, y: 0, z: 0, turn: 0 },
-      { id: 'wire', model: 'wire_1', loose: true, x: 0, y: 0, z: 36, turn: 0, impulse: [14, 0, 0] },
+      { ...loose, x: 0, model: 'battery_cell', impulse: [14, 0, 0], restitution: 0 },
     ),
     cols: 1,
     rows: 5,
   }
   try {
-    for (let i = 0; i < 240; i++) {
-      const { wire } = scene.advance(b, tick)
-      assert.ok(
-        wire.position[1] >= -1 && Math.abs(wire.position[0]) < 6,
-        'wire left slab at ' + wire.position,
-      )
-    }
+    for (let i = 0; i < 360; i++) scene.advance(b, tick)
+    const [x, y] = scene.advance(b, 0).free.position
+    assert.ok(x > 9)
+    assert.ok(Math.abs(y - 1) < 0.01, 'cell rests three units above the ground')
+  } finally {
+    scene.dispose()
+  }
+})
+
+test('resizing wakes a sleeping cell to fall the slab thickness, leaving a distant cell undisturbed', () => {
+  const scene = new BoardPhysics(bullet)
+  const cell = { ...loose, model: 'battery_cell', restitution: 0 }
+  const b = board(cell, { ...cell, id: 'far', x: -5000, z: 7000, impulse: [0, -120, 0] })
+  try {
+    assert.deepEqual(scene.advance(b, 0).far.position, [-5000, 12, 7000])
+    for (let i = 0; i < 300; i++) scene.advance(b, tick)
+    const before = scene.advance(b, 0)
+    assert.ok(Math.abs(before.free.position[1] - 3) < 0.01)
+    assert.ok(Math.abs(before.far.position[1] - 1) < 0.01)
+    const small = { ...b, cols: 2 }
+    for (let i = 0; i < 240; i++) scene.advance(small, tick)
+    const after = scene.advance(small, 0)
+    assert.ok(Math.abs(after.free.position[1] - 1) < 0.01)
+    assert.ok(Math.abs(after.far.position[1] - 1) < 0.01)
+    assert.equal(scene.bodyCount, 4)
+  } finally {
+    scene.dispose()
+  }
+})
+
+function launch(model: string, x: number): Board {
+  return {
+    ...board({ ...loose, model, x, turn: 0, impulse: [40, 0, 0], area: 0, restitution: 0 }),
+    cols: 4,
+    rows: 7,
+    gravity: 1,
+  }
+}
+
+test('growing a plate underneath a sleeping resistor raises it onto the new surface', () => {
+  const scene = new BoardPhysics(bullet)
+  const small = launch('resistor', 24)
+  const large = { ...small, cols: 16 }
+  let runtime = reconcile(small)
+  function advance(b: Board, dt: number) {
+    runtime = { ...runtime, bodies: scene.advance({ ...b, runtime }, dt) }
+    return runtime.bodies.free
+  }
+  try {
+    for (let i = 0; i < 400; i++) advance(small, tick)
+    const before = runtime.bodies.free
+    assert.ok(before.position[0] > 60 && Math.abs(before.position[1] + 1) < 0.01)
+    const after = advance(large, 0)
+    assert.ok(Math.abs(after.position[1] - 1) < 0.01)
+    assert.deepEqual(after, { ...before, position: [before.position[0], after.position[1], before.position[2]] })
+    for (let i = 0; i < 600; i++) advance(large, tick)
+    assert.ok(Math.abs(runtime.bodies.free.position[1] - 1) < 0.01)
+  } finally {
+    scene.dispose()
+  }
+})
+
+test('slab clearance uses the overlapping pieces and preserves motion at the edge', () => {
+  const scene = new BoardPhysics(bullet)
+  const b = { ...launch('wire_2', 18), rows: 4 }
+  b.parts.push({ ...loose, id: 'corner', model: 'battery_cell' })
+  const runtime = reconcile(b)
+  // The left end overhangs the plate by half a unit. Both lower studs miss it.
+  const wire = runtime.bodies.free
+  wire.position = [52, -1, 18]
+  wire.angular = [1, 2, 3]
+  // The diagonal cell's bounding box overlaps the corner, but its solid does not.
+  const cell = runtime.bodies.corner
+  cell.position = [48, 1, 48]
+  cell.rotation = [0, Math.sin(Math.PI / 8), 0, Math.cos(Math.PI / 8)]
+  const original = structuredClone(runtime)
+  try {
+    const after = scene.advance({ ...b, runtime }, 0)
+    assert.deepEqual(after.corner, cell)
+    const y = after.free.position[1]
+    assert.ok(Math.abs(y) < 0.001, 'only the base of the wire needs to clear the surface')
+    assert.deepEqual(after.free, { ...wire, position: [52, y, 18] })
+    assert.deepEqual(runtime, original)
+  } finally {
+    scene.dispose()
+  }
+})
+
+test('a fresh physics world restores a grounded wire on top of an expanded plate', async () => {
+  const small = launch('wire_2', 18)
+  const large = { ...small, cols: 16 }
+  let world = new PhysicalWorld(async () => bullet)
+  let state = reconcile(small)
+  try {
+    for (let i = 0; i < 135; i++) state = await world.advance(small, state, {})
+    assert.ok(Math.abs(state.bodies.free.position[1] + 1) < 0.01)
+    world.dispose()
+    world = new PhysicalWorld(async () => bullet)
+    state = reconcile(large, state, small)
+    for (let i = 0; i < 200; i++) state = await world.advance(large, state, {})
+    assert.ok(Math.abs(state.bodies.free.position[1] - 1) < 0.01)
+    assert.ok(Math.hypot(...state.bodies.free.velocity) < 0.001)
+  } finally {
+    world.dispose()
+  }
+})
+
+test('a cell sliding on the ground transfers momentum to another cell outside the plate', () => {
+  const scene = new BoardPhysics(bullet)
+  const cell = { ...loose, model: 'battery_cell', free: true, y: 1, friction: 0, restitution: 0 }
+  const b = board({ ...cell, x: 180, impulse: [30, 0, 0] }, { ...cell, id: 'target', x: 204 })
+  try {
+    for (let i = 0; i < 60; i++) scene.advance(b, tick)
+    const { free, target } = scene.advance(b, 0)
+    assert.ok(free.velocity[0] < 25 && target.velocity[0] > 5)
+    assert.ok(Math.abs(free.velocity[0] + target.velocity[0] - 30) < 0.01)
+    assert.ok(target.position[0] > 204)
   } finally {
     scene.dispose()
   }

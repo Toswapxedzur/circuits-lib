@@ -1,3 +1,4 @@
+import { presets } from './scenery'
 import { t } from './i18n'
 import { useState } from 'react'
 import { Camera, Cog, Magnet, RotateCcw, Trash2, Waves, Wind } from 'lucide-react'
@@ -10,6 +11,7 @@ import { resetPlate, SurfaceControls } from './SurfaceControls'
 import {
   camerasKey,
   defaults,
+  displaySun,
   saveGraphics,
   loadBookmarks,
   sunAngles,
@@ -61,9 +63,17 @@ function Slider({
   )
 }
 
-function Conditions({ session, notice }: { session: Session; notice: Notice }) {
+function Conditions({
+  session,
+  notice,
+  controls,
+}: {
+  session: Session
+  notice: Notice
+  controls?: Controls
+}) {
   const { board, connection } = session.get()
-  const { azimuth, altitude } = sunAngles(board.sun)
+  const { azimuth, altitude } = sunAngles(displaySun(board.sun, controls?.graphics.scenery))
   const snap = board.mode === '3d'
   const airNames = {
     clear: t('Clear', '清澈'),
@@ -99,6 +109,12 @@ function Conditions({ session, notice }: { session: Session; notice: Notice }) {
             unit="°"
             change={(v) => change({ sun: sunDirection(azimuth, v) }, 'altitude')}
           />
+          {board.sun && (
+            <button onClick={() => change({ sun: undefined }, 'sun')}>
+              <RotateCcw />
+              {t('Reset sunlight', '重置日照方向')}
+            </button>
+          )}
           <label className="env-option">
             {t('Air', '空气')}
             <select
@@ -205,20 +221,22 @@ function Conditions({ session, notice }: { session: Session; notice: Notice }) {
           )}
         </>
       )}
-      {snap && board.parts.some((p) => p.loose || p.ejected) && (
+      {snap && board.parts.some((p) => (p.loose && !p.free) || p.ejected) && (
         <button
           onClick={() =>
             change(
               {
                 parts: board.parts.map((p) =>
-                  p.loose || p.ejected ? { ...p, loose: undefined, ejected: undefined } : p,
+                  (p.loose && !p.free) || p.ejected
+                    ? { ...p, loose: undefined, ejected: undefined, grab: undefined }
+                    : p,
                 ),
               },
               'return',
             )
           }
         >
-          {t('Return all loose parts', '将所有散落元件归位')}
+          {t('Return detached parts', '将脱落元件归位')}
         </button>
       )}
       <button
@@ -250,7 +268,15 @@ function Conditions({ session, notice }: { session: Session; notice: Notice }) {
   )
 }
 
-function Display({ controls, notice }: { controls: Controls; notice: Notice }) {
+function Display({
+  controls,
+  notice,
+  customSun,
+}: {
+  controls: Controls
+  notice: Notice
+  customSun: boolean
+}) {
   const [options, setOptions] = useState(controls.graphics)
   function update(patch: Partial<Graphics>) {
     const next = { ...options, ...patch }
@@ -269,6 +295,73 @@ function Display({ controls, notice }: { controls: Controls; notice: Notice }) {
   }
   return (
     <>
+      <div className="bay-heading">
+        <h3>{t('Open Bay', '海湾')}</h3>
+        <button onClick={() => controls.view('horizon')}>
+          <Camera />
+          {t('Horizon', '地平线')}
+        </button>
+      </div>
+      {customSun && (
+        <p>{t('World sunlight overrides the preset direction.', '当前使用场景中自定的日照方向。')}</p>
+      )}
+      <div className="bay-skies">
+        {(
+          [
+            ['morning', t('Morning', '清晨')],
+            ['sunset', t('Sunset', '日落')],
+            ['night', t('Night', '夜晚')],
+            ['mist', t('Mist', '薄雾')],
+            ['rain', t('Rain', '雨天')],
+            ['snow', t('Snow', '雪天')],
+          ] as const
+        ).map(([name, label]) => (
+          <button
+            key={name}
+            aria-pressed={options.scenery === name}
+            onClick={() => update({ scenery: name, cover: undefined })}
+          >
+            <i className={name} aria-hidden />
+            {label}
+          </button>
+        ))}
+      </div>
+      <label className="env-option">
+        {t('Plain backdrop', '纯色背景')}
+        <input
+          type="checkbox"
+          checked={options.scenery === 'plain'}
+          onChange={(e) => update({ scenery: e.target.checked ? 'plain' : 'morning', cover: undefined })}
+        />
+      </label>
+      {options.scenery !== 'plain' && (
+        <>
+          <Slider
+            label={t('Cloud cover', '云量')}
+            max={100}
+            unit="%"
+            value={Math.round((options.cover ?? presets[options.scenery].clouds) * 100)}
+            change={(v) => update({ cover: v / 100 })}
+          />
+          <Slider
+            label={t('Sea glass', '海玻璃纹理')}
+            max={175}
+            unit="%"
+            value={Math.round(options.groundOpacity * 100)}
+            change={(v) => update({ groundOpacity: v / 100 })}
+          />
+          {(options.scenery === 'rain' || options.scenery === 'snow') && (
+            <label className="env-option">
+              {t('Pause weather', '暂停天气动画')}
+              <input
+                type="checkbox"
+                checked={options.weatherPaused}
+                onChange={(e) => update({ weatherPaused: e.target.checked })}
+              />
+            </label>
+          )}
+        </>
+      )}
       <h3>{t('Render quality', '渲染质量')}</h3>
       <div className="row">
         {(
@@ -314,11 +407,21 @@ function Display({ controls, notice }: { controls: Controls; notice: Notice }) {
         ).map(([key, label]) => (
           <label key={key} className="env-option">
             {label}
-            <input type="color" value={options[key]} onChange={(e) => update({ [key]: e.target.value })} />
+            <input
+              type="color"
+              value={options[key]}
+              onChange={(e) =>
+                update(
+                  key === 'background'
+                    ? { background: e.target.value, scenery: 'plain' }
+                    : { plate: e.target.value },
+                )
+              }
+            />
           </label>
         ))}
       </div>
-      <button onClick={() => update(defaults)}>
+      <button onClick={() => update({ ...defaults, cover: undefined })}>
         <RotateCcw />
         {t('Reset graphics', '重置画面设置')}
       </button>
@@ -436,8 +539,8 @@ export function Environment({
             ))}
           </div>
         )}
-        {(!three || tab === 'World') && <Conditions session={session} notice={notice} />}
-        {three && tab === 'Graphics' && <Display controls={three} notice={notice} />}
+        {(!three || tab === 'World') && <Conditions controls={controls} session={session} notice={notice} />}
+        {three && tab === 'Graphics' && <Display customSun={!!board.sun} controls={three} notice={notice} />}
         {three && tab === 'Cameras' && (
           <Cameras key={id} worldId={id} controls={three} notice={notice} close={close} />
         )}

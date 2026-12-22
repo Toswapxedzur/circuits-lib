@@ -99,3 +99,43 @@
   width: 16px;
   height: 16px;
 }
+.environment .bay-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 12px 0 8px;
+}
+.environment .bay-heading h3 {
+  margin: 0 6px;
+}
+.environment .bay-skies {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+.environment .bay-skies button {
+  padding: 5px 3px;
+  font-size: 13px;
+  gap: 5px;
+}
+.bay-skies i {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: linear-gradient(#76c5ee, #dbf8fb 52%, #429fca 55%);
+}
+.bay-skies .sunset {
+  background: linear-gradient(#988ed7, #ffb38a 52%, #847aba 55%);
+}
+.bay-skies .night {
+  background: linear-gradient(#151748, #547ca9 52%, #143361 55%);
+}
+.bay-skies .mist {
+  background: linear-gradient(#a5c4d0, #dfedf4 52%, #8cbbcc 55%);
+}
+.bay-skies .rain {
+  background: linear-gradient(#354c6a, #98bec5 52%, #30717d 55%);
+}
+.bay-skies .snow {
+  background: linear-gradient(#889ed0, #fefafa 52%, #adcce6 55%);
+}

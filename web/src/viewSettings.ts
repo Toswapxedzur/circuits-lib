@@ -1,7 +1,12 @@
+import { baySun, presets, type Scenery } from './scenery'
 import type { Board } from './types'
 
 export type Graphics = {
   quality: 'Fast' | 'Balanced' | 'Fine'
+  scenery: Scenery
+  cover?: number
+  groundOpacity: number
+  weatherPaused: boolean
   background: string
   plate: string
   contact: boolean
@@ -11,6 +16,9 @@ export type Graphics = {
 export const defaults: Graphics = {
   quality: 'Fine',
   background: '#404a5d',
+  scenery: 'morning',
+  groundOpacity: 1,
+  weatherPaused: false,
   plate: '#ffffff',
   contact: true,
   reflections: true,
@@ -57,6 +65,12 @@ export function loadGraphics(): Graphics {
     // A deliberate selection of that same shade in the new editor must stick.
     const { version, ...settings } = raw
     if (version === undefined && settings.background === '#1c202a') settings.background = defaults.background
+    if (!Object.hasOwn(presets, settings.scenery) && settings.scenery !== 'plain')
+      settings.scenery = settings.background === defaults.background ? defaults.scenery : 'plain'
+    const ratio = (v: unknown, max: number) => typeof v === 'number' && v >= 0 && v <= max
+    if (!ratio(settings.cover, 1)) delete settings.cover
+    if (!ratio(settings.groundOpacity, 1.75)) settings.groundOpacity = defaults.groundOpacity
+    settings.weatherPaused = settings.weatherPaused === true
     return settings
   }
   return defaults
@@ -86,6 +100,9 @@ export function loadBookmarks(world: string): Bookmark[] {
 }
 
 export const defaultSun: NonNullable<Board['sun']> = [0.5, 0.7071, 0.5]
+export function displaySun(sun: Board['sun'], scenery: Scenery = defaults.scenery) {
+  return sun ?? (scenery === 'plain' ? defaultSun : baySun(presets[scenery]))
+}
 const rad = Math.PI / 180
 export function sunAngles([x, y, z] = defaultSun) {
   return {

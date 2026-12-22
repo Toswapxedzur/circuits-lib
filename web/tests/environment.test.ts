@@ -9,6 +9,7 @@ import { viewport, type SceneProps } from '../src/viewport'
 import {
   camerasKey,
   defaults,
+  displaySun,
   graphicsKey,
   loadBookmarks,
   loadGraphics,
@@ -99,6 +100,17 @@ test('old default backdrops brighten while explicit colors survive reloads', (t)
   const custom = { ...options, background: '#24293a' }
   data.set(graphicsKey, JSON.stringify(custom))
   assert.deepEqual(loadGraphics(), custom)
+  const visual = { ...options, scenery: 'snow' as const, cover: 0, groundOpacity: 1.75, weatherPaused: true }
+  saveGraphics(visual)
+  assert.deepEqual(loadGraphics(), visual)
+  data.set(
+    graphicsKey,
+    JSON.stringify({ ...options, scenery: 'constructor', cover: -2, groundOpacity: 2, weatherPaused: 'no' }),
+  )
+  assert.deepEqual(loadGraphics(), options)
+  const legacy = { ...custom, scenery: undefined }
+  data.set(graphicsKey, JSON.stringify(legacy))
+  assert.equal(loadGraphics().scenery, 'plain')
   saveGraphics(previous)
   assert.deepEqual(loadGraphics(), previous)
 })
@@ -182,6 +194,23 @@ test('local graphics and named camera recall preserve fit offset and project in 
   current = { ...board, cols: 1, rows: 1, parts: [{ model: 'cover', id: 'p', x: 0, y: 0, z: 0, turn: 0 }] }
   frame!(performance.now())
   for (const x of [-10.5, 10.5]) for (const z of [-8.5, 8.5]) assert.ok(viewport3D.projectPoint(x, 7, z))
+  current = {
+    ...board,
+    parts: [{ id: 'p', model: 'battery_cell', turn: 0, x: 24, y: 1, z: 24, free: true, loose: true }],
+    runtime: {
+      bodies: {
+        p: { position: [-330, 4, 121], rotation: [0, 0, 0, 1], velocity: [0, 0, 0], angular: [0, 0, 0] },
+      },
+      rotors: {},
+      reeds: {},
+    },
+  }
+  for (const view of ['fit', 'top', 'horizon'] as const) {
+    viewport3D.view(view)
+    assert.ok(viewport3D.projectPoint(-330, 4, 121))
+    assert.ok(viewport3D.projectPoint(108, 0, 84))
+  }
+  assert.ok(Math.abs(viewport3D.capture()!.elevation - (8.6 * Math.PI) / 180) < 1e-6)
   entries.set(graphicsKey, '{')
   assert.deepEqual(loadGraphics(), defaults)
   viewport3D.dispose()
@@ -341,4 +370,19 @@ test('adding the temporary cursor preserves customized shortcut letters', async 
   const { cursor, ...other } = readKeys()
   assert.deepEqual(other, prior)
   assert.equal(cursor, 'v')
+})
+
+import { glassOrigin, presets, supportHeight, groundY } from '../src/scenery'
+
+test('Open Bay direction, slab edges and glass phase are stable in world coordinates', () => {
+  for (const name of Object.keys(presets) as (keyof typeof presets)[]) {
+    const direction = displaySun(undefined, name)
+    assert.ok(direction[1] > 0)
+    assert.deepEqual(displaySun([1, 1, 1], name), [1, 1, 1])
+  }
+  assert.notDeepEqual(displaySun(undefined, 'morning'), displaySun(undefined, 'sunset'))
+  assert.equal(supportHeight(board, -6, 0), 0)
+  assert.equal(supportHeight(board, -6.01, 0), groundY)
+  assert.equal(supportHeight(board, 0, board.rows * 12 - 5), groundY)
+  for (const n of [-1, 1]) assert.equal(glassOrigin(n * (672 * 1e6 + 12.25)), n * 12.25)
 })

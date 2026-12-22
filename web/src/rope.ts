@@ -1,3 +1,4 @@
+import { supportHeight, type Slab } from './scenery'
 import { Vector3 as V } from 'three'
 
 export const interval = 8
@@ -17,14 +18,15 @@ function segments(length: number, distance: number) {
   return links
 }
 
-function collide(v: V, boxes: number[][]) {
-  v.y = Math.max(0.65, v.y)
+function collide(v: V, boxes: number[][], slab?: Slab) {
+  const floor = supportHeight(slab, v.x, v.z)
+  v.y = Math.max(floor + 0.65, v.y)
   for (const box of boxes) {
     const { x, y, z } = v
     if (x <= box[0] || y <= box[1] || z <= box[2] || x >= box[3] || y >= box[4] || z >= box[5]) continue
     const distances = [
       x - box[0],
-      box[1] < 0.55 ? Infinity : y - box[1],
+      box[1] < floor + 0.55 ? Infinity : y - box[1],
       z - box[2],
       box[3] - x,
       box[4] - y,
@@ -55,6 +57,7 @@ export class Rope {
     side: V,
     private obstacles: number[][],
     private preview = false,
+    private slab?: Slab,
   ) {
     const dist = a.distanceTo(b)
     this.taut = dist >= length - 1e-7
@@ -82,7 +85,7 @@ export class Rope {
         for (let t = 0.25; t <= 1; t += 0.25) {
           const v = this.sample.lerpVectors(path[j - 1], path[j], t)
           this.delta.copy(v)
-          collide(v, obstacles)
+          collide(v, obstacles, slab)
           score += v.distanceToSquared(this.delta)
         }
       }
@@ -166,7 +169,7 @@ export class Rope {
           for (let t = 0.25; t < 1; t += 0.25) {
             v.lerpVectors(a, b, t)
             delta.copy(v)
-            collide(v, this.obstacles)
+            collide(v, this.obstacles, this.slab)
             if (v.equals(delta)) continue
             const left = i ? 1 - t : 0,
               right = i + 1 < n ? t : 0
@@ -177,7 +180,7 @@ export class Rope {
           }
         }
       }
-      for (let j = 1; j < n; j++) collide(path[j], this.obstacles)
+      for (let j = 1; j < n; j++) collide(path[j], this.obstacles, this.slab)
     }
     this.constrain()
   }

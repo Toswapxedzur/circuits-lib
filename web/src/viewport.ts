@@ -11,6 +11,7 @@ import {
   lengths,
   validLeads,
 } from './cables'
+import { bayYaw, groundY, supportHeight } from './scenery'
 import { CameraMotion } from './cameraMotion'
 import { blockedEdit } from './clearance'
 import { placeAlongRay, clipAlongRay } from './placementRay'
@@ -36,7 +37,7 @@ import { drop, groupPlacement, placement, wireRun, type Carry, type Placement } 
 import { potentials, powerInfo, terminalAt, terminalInfo } from './probes'
 import { t } from './i18n'
 import { message } from './messages'
-import { poseOf, reconcile } from './worldModel'
+import { cellPose, poseOf, reconcile } from './worldModel'
 import { Box3, MathUtils, Plane, Raycaster, Vector2, Vector3 } from 'three'
 import type { Renderer } from './render'
 import { isExpansion, anchorPoints, momentary, toggled, visualBounds } from './board'
@@ -44,7 +45,7 @@ import { isOptic, opticYaw } from './opticalParts'
 import type { Board, EditorProps, Part } from './types'
 import { loadGraphics, type CameraPosition, type Graphics } from './viewSettings'
 
-export type View = 'focus' | 'fit' | 'top' | 'closer' | 'farther'
+export type View = 'horizon' | 'focus' | 'fit' | 'top' | 'closer' | 'farther'
 export interface SceneProps extends EditorProps {
   tick?: number
   speed?: number
@@ -339,7 +340,30 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     camera.updateMatrixWorld()
     dirty = true
   }
-  function fit(top = false) {
+  // Camera fitting follows bodies after they leave the board. The ejected
+  // cell and its empty holder share an id but have independent poses.
+  function includeParts(box: Box3, parts: Part[], focus = false) {
+    const s = props()
+    const live = { ...s.board, runtime: s.runtime ?? s.board.runtime }
+    const local = new Box3()
+    for (const p of parts) {
+      const cell = cellPose(live, p)
+      if (cell) {
+        const b = visualBounds({ ...p, model: 'battery_cell', x: 0, y: 0, z: 0, turn: 0 })
+        box.union(local.set(local.min.fromArray(b), local.max.fromArray(b, 3)).applyMatrix4(cell))
+        if (focus) continue
+      }
+      if (p.loose || p.mount || live.runtime?.rotors[p.id]) {
+        const b = visualBounds({ ...p, x: 0, y: 0, z: 0, turn: 0 })
+        box.union(local.set(local.min.fromArray(b), local.max.fromArray(b, 3)).applyMatrix4(poseOf(live, p)))
+      } else {
+        const b = visualBounds(p)
+        box.expandByPoint(local.min.fromArray(b))
+        box.expandByPoint(local.max.fromArray(b, 3))
+      }
+    }
+  }
+  function fit(top = false, horizon = false) {
     travel.reset()
     const { board } = props()
     width = canvas.clientWidth
@@ -347,6 +371,10 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     const aspect = width / Math.max(1, height)
     yaw = top ? 0 : aspect < 0.85 && board.cols > board.rows ? -1.47 : -0.27
     elevation = top ? Math.PI / 2 - 0.0001 : aspect < 0.85 ? 1.08 : 0.89
+    if (horizon) {
+      yaw = bayYaw
+      elevation = (8.6 * Math.PI) / 180
+    }
     camera.clearViewOffset()
     camera.fov = 50
     camera.near = 0.25
@@ -357,11 +385,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     // half-pitch edge, especially on a single row or column.
     const bounds = new Box3(new Vector3(-6, -2, -6), new Vector3(board.cols * 12 - 6, 1, board.rows * 12 - 6))
     const point = new Vector3()
-    for (const part of board.parts) {
-      const box = visualBounds(part)
-      bounds.expandByPoint(point.fromArray(box))
-      bounds.expandByPoint(point.fromArray(box, 3))
-    }
+    includeParts(bounds, board.parts)
     bounds.getCenter(target)
     target.y = Math.max(2, target.y)
     distance = 1
@@ -380,35 +404,34 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
           const p = point.copy(corner).sub(target).applyQuaternion(inverse)
           distance = Math.max(distance, p.z + Math.max(Math.abs(p.x) / w, Math.abs(p.y) / h))
         }
+    if (horizon) distance *= 1.18
     position()
     // Perspective makes the front edge larger. Center the projected footprint.
     for (const corner of corners) corner.project(camera)
     const { x: centerX, y: centerY } = bounds.setFromPoints(corners).getCenter(point)
-    camera.setViewOffset(width, height, (width * centerX) / 2, (-height * centerY) / 2, width, height)
+    // Keep the full sky above low builds while leaving the hotbar clear.
+    const offsetY = horizon ? clamp(0, bounds.max.y - h / k, bounds.min.y + h / k) : centerY
+    camera.setViewOffset(width, height, (width * centerX) / 2, (-height * offsetY) / 2, width, height)
   }
   let zoomTarget: number | undefined
   function zoom(ratio: number) {
     zoomTarget = clamp((zoomTarget ?? distance) * ratio, 22, 190000)
   }
   function view(v: View) {
-    if (v === 'focus' || v === 'top' || v === 'fit') zoomTarget = undefined
+    if (v === 'focus' || v === 'top' || v === 'fit' || v === 'horizon') zoomTarget = undefined
     if (v === 'focus') {
       travel.reset()
       const { board, selected, selection } = props()
       const parts = board.parts.filter((q) => q.id === selected || selection?.includes(q.id))
       if (!parts.length) return fit()
       const box = new Box3()
-      for (const p of parts) {
-        const bounds = visualBounds(p)
-        box.expandByPoint(new Vector3().fromArray(bounds))
-        box.expandByPoint(new Vector3().fromArray(bounds, 3))
-      }
+      includeParts(box, parts, true)
       box.getCenter(target)
       distance = Math.max(40, (box.getSize(new Vector3()).length() * 1.65) / Math.min(1, camera.aspect))
       camera.clearViewOffset()
       camera.updateProjectionMatrix()
       position()
-    } else if (v === 'fit' || v === 'top') fit(v === 'top')
+    } else if (v === 'fit' || v === 'top' || v === 'horizon') fit(v === 'top', v === 'horizon')
     else zoom(v === 'closer' ? 0.81 : 1 / 0.81)
   }
   function capture(): CameraPosition | undefined {
@@ -497,14 +520,21 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
           return { part: floating, valid: false, reason: guidance.label }
         }
         const hit = layer === undefined ? r.pickRay(ray, p.id, depthIndex) : null
-        const at = hit?.point ?? plane(layer ?? 0)
+        const slab = plane(0)
+        const onBoard = slab && supportHeight(board, slab.x, slab.z) === 0
+        const at = hit?.point ?? (layer !== undefined ? plane(layer) : onBoard ? slab : plane(groundY))
         guidance.label = t('Release to drop · drag to pick up', '松开放下 · 拖动拾起')
-        if (!at || at.x < -6 || at.z < -6 || at.x > board.cols * 12 - 6 || at.z > board.rows * 12 - 6) return
+        if (
+          !at ||
+          at.distanceTo(camera.position) >= camera.far ||
+          Math.max(Math.abs(at.x), Math.abs(at.z)) > 1e6
+        )
+          return
         part = {
           ...p,
           x: at.x,
           z: at.z,
-          y: Math.max(0, at.y) + (p.model === 'battery_cell' ? 3.25 : 1),
+          y: Math.max(groundY, at.y) + (p.model === 'battery_cell' ? 3.25 : 1),
           turn: angle,
           material: p.material ?? (p.model === 'hooks' ? 'steel' : undefined),
           loose: true,
