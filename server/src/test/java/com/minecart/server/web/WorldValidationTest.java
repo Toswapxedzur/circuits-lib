@@ -285,7 +285,7 @@ class WorldValidationTest {
         assertThrows(IllegalArgumentException.class, this::peer);
         var readings = worker().step(Map.of(), null);
         assertEquals(.12, readings.get("m").current(), 1e-6);
-        assertEquals(.6, readings.get("photo").light());
+        assertEquals(.6, readings.get("photo").light(), 1e-8);
         assertFalse(readings.containsKey("ball"));
         device(2).add("params", JsonParser.parseString("[-2,25]"));
         assertEquals(.28, worker().step(Map.of(), null).get("m").current(), 1e-6);
@@ -317,7 +317,7 @@ class WorldValidationTest {
         assertThrows(IllegalArgumentException.class, this::worker);
         device(2).add("xz", JsonParser.parseString("[0,0,24,0]"));
         device(5).getAsJsonObject("optical").getAsJsonArray("links").get(0).getAsJsonObject()
-                .addProperty("weight", 1.1);
+                .addProperty("weight", 321);
         assertThrows(IllegalArgumentException.class, this::worker);
     }
 

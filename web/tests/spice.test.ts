@@ -76,7 +76,7 @@ test('light input is bounded and corrections stop once illumination stabilizes',
   for (const invalid of [[link, link], [{ id: 'missing', weight: 1 }], [{ id: 'lamp', weight: -1 }]])
     assert.throws(() => build(invalid))
   const plan = build([link])
-  const lit = { lamp: { current: -0.001, voltage: 0 } }
+  const lit = { lamp: { current: -0.001, voltage: -0.05 } }
   assert.equal(plan.illuminate(lit), true)
   assert.equal(plan.illuminate(lit), false)
   assert.equal(plan.illuminate({ lamp: { current: 1e-4, voltage: 0 } }), true)
@@ -100,14 +100,15 @@ test('a two-stage optical circuit uses only committed levels, including after a 
   const solver = await createSolver()
   solver.configure(devices)
   const ignored = await solver.solve({})
-  near(ignored.first.light!, 1)
+  near(ignored.first.light!, Math.abs(ignored.lamp.voltage * ignored.lamp.current) / 0.5)
   near(ignored.second.light!, 0)
   const first = await solver.solve({})
   near(first.second.light!, 0)
   const committed = { first: first.first.light!, second: first.second.light! }
   const next = await solver.solve({}, committed)
-  near(next.second.light!, 1)
-  near(next.second.current, next.second.voltage / 100)
+  assert.ok(next.second.light! > 0)
+  near(next.second.light!, Math.abs(first.relay.voltage * first.relay.current) / 0.5)
+  near(next.second.current, next.second.voltage / (100 + 99900 * (1 - next.second.light!)))
   const restarted = await createSolver()
   restarted.configure(devices)
   const resumed = await restarted.solve({}, committed)
@@ -116,7 +117,7 @@ test('a two-stage optical circuit uses only committed levels, including after a 
   await assert.rejects(restarted.solve({}, { first: 2 }), /stored light/)
 })
 
-test('a discharging lamp stops illuminating a separate circuit without a board edit', async () => {
+test('a discharging lamp gradually dims a separate circuit without a board edit', async () => {
   const solver = await createSolver()
   const pins = [0, 24, 12, 24]
   solver.configure([
@@ -135,9 +136,9 @@ test('a discharging lamp stops illuminating a separate circuit without a board e
     cap = frame.cap.charge!
     lights.sensor = frame.sensor.light!
     near(cap, 0.005 * Math.exp((-0.05 * tick) / 0.051), 1e-6)
-    const on = tick <= 7
-    near(frame.sensor.light!, on ? 1 : 0)
-    near(frame.sensor.current, 5 / (on ? 100.01 : 100000.01))
+    const light = Math.abs(frame.lamp.current * frame.lamp.voltage) / 0.5
+    near(frame.sensor.light!, light)
+    near(frame.sensor.current, 5 / (100.01 + 99900 * (1 - light)))
   }
 })
 

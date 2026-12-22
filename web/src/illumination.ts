@@ -15,4 +15,3 @@ export const beamWidth = (p: Part) =>
 export const sourceSize = (p: Part) =>
   p.sourceSize ??
   (p.model.startsWith('lamp') ? 3.6 : p.model === 'spotlight' ? 3 : p.model === 'laser' ? 0.5 : 1.65)
-export const attenuation = { distance: 28, ledFloor: 0.76 } as const

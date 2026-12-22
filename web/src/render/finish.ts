@@ -9,7 +9,7 @@ uniform sampler2D airMap;
 uniform bool hasAir;
 vec3 sceneColor(vec2 uv) {
   vec3 base=texture2D(colorMap,uv).rgb;
-  if(hasAir) base+=(1.-base)*texture2D(airMap,uv).rgb;
+  if(hasAir) base+=(1.-base)*(1.-exp(-texture2D(airMap,uv).rgb));
   return base;
 }
 uniform highp sampler2D depthMap;
@@ -149,6 +149,17 @@ export class Finish {
   )
 
   constructor(private gl: T.WebGLRenderer) {
+    // Each packet can contribute less than one display code value. Sum
+    // in linear half floats before applying the display response once.
+    if (gl.extensions.has('EXT_color_buffer_float') || gl.extensions.has('EXT_color_buffer_half_float')) {
+      this.air.texture.type = T.HalfFloatType
+      // Finite laser apertures also sum many very dim ray quads into the
+      // main depth-tested target. Use only sample counts supported for it.
+      this.frame.texture.type = T.HalfFloatType
+      const ctx = gl.getContext() as WebGL2RenderingContext
+      const counts: Int32Array = ctx.getInternalformatParameter(ctx.RENDERBUFFER, ctx.RGBA16F, ctx.SAMPLES)
+      this.frame.samples = Math.max(0, ...Array.from(counts).filter((n) => n <= 4))
+    }
     this.configure(defaults)
     this.screen.frustumCulled = false
   }

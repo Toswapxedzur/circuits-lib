@@ -313,7 +313,10 @@ export function devices(board: Board, client = false): Device[] {
     if (isExpansion(p.model)) {
       if (!client) {
         const branches = expanded(board, p, xz)
-        if (branches) return branches
+        if (branches) {
+          if (p.model === 'signal') for (const branch of branches) branch.emitter = 'signal'
+          return branches
+        }
       }
       return { id: p.id, xz, kind: 'NONE', params: [] }
     }
@@ -336,13 +339,14 @@ export function devices(board: Board, client = false): Device[] {
     if (p.model.startsWith('varres_')) params[0] = 10 + 990 * control
     if (p.model === 'generator' || p.model === 'mic') params[0] *= control
     const device: Device = { id: p.id, xz, kind, params }
+    if (!client && (spec.electrical === 'LED' || spec.electrical === 'LAMP')) device.emitter = p.model
     if (kind === 'SOLAR' || p.model === 'photo') {
       const light = board.mode === '3d' ? paths(board) : undefined
-      const base = light?.background(p) ?? p.control ?? 1
+      const base = light?.background(p, client) ?? p.control ?? 1
       if (p.model === 'photo') params[0] = 100 + 99900 * (1 - base)
       else if (p.model === 'photodiode') params[0] = base * 0.01
       else if (light) params[0] = base
-      const sensor = simplify ? undefined : light?.receiver(p, base)
+      const sensor = simplify ? undefined : light?.receiver(p, base, !client)
       if (sensor) device.optical = sensor
       else if (
         !simplify &&

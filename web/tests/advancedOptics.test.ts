@@ -1,3 +1,4 @@
+import { drive } from '../src/emitterPower'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
@@ -30,7 +31,8 @@ test('a movable mirror aims both ways, while a hit on its rim is absorbed', () =
   assert.equal(weight({ ...right, x: 12 }, { ...mirror, control: 0.75 }), 0.92)
   const grazes = { ...laser, control: (25 + (Math.atan2(6, 24) * 180) / Math.PI) / 65 }
   const hits = paths(board(grazes, mirror)).segments(grazes)
-  assert.equal(hits.length, 1)
+  assert.equal(hits.filter((h) => h.pencil).length, 1)
+  assert.ok(hits.some((h) => h.diffuse))
   assert.equal(hits[0].part, mirror)
   assert.equal(hits[0].aperture, undefined)
 })
@@ -56,13 +58,13 @@ test('branch powers reach separate solver inputs and only the blocked path goes 
   solver.configure(devices(b))
   const lit = await solver.solve({})
   assert.ok(Math.abs(lit.laser.current) > 0.001)
-  near(lit.right.light!, 0.18)
-  near(lit.ahead.light!, 0.72)
+  near(lit.right.light!, 0.18 * drive('laser', lit.laser))
+  near(lit.ahead.light!, 0.72 * drive('laser', lit.laser))
   const blocked = board(...b.parts, part('speaker', 48, 72))
   assert.equal(invalidPlacementIndex(blocked), -1)
   solver.configure(devices(blocked))
   const dark = await solver.solve({})
-  near(dark.right.light!, 0.18)
+  near(dark.right.light!, 0.18 * drive('laser', dark.laser))
   near(dark.ahead.light ?? 0, 0)
   assert.equal(weight(ahead, { ...splitter, splitRatio: 1 }), 0)
   assert.equal(weight(right, { ...splitter, splitRatio: 0 }), 0)
@@ -83,7 +85,7 @@ test('recombined branches use a single sensor link and never reset travel range'
     beamRange,
   )
   const feedback = paths(board(laser, splitter, { ...b, control: 1 }, { ...a, control: 0.5 }))
-  const loop = feedback.segments(laser)
+  const loop = feedback.segments(laser).filter((h) => h.pencil)
   assert.ok(loop.length > 5 && loop.length <= 64)
   assert.ok(loop.every((s) => s.distance > 0 && s.power > 0 && s.power <= 1))
 })
@@ -93,7 +95,7 @@ test('light quads share the electrical path positions, lengths and attenuation',
   const quad = new T.BufferGeometry()
   const optics = new Optics(scene, quad)
   const b = board(laser, splitter, right, ahead)
-  optics.update(b, { laser: { current: 0.01, voltage: 3 } })
+  optics.update(b, { laser: { current: 0.02, voltage: 4.4 } })
   const beams = scene.children.find((mesh) => mesh instanceof T.InstancedMesh && mesh.count === 3)
   assert.ok(beams instanceof T.InstancedMesh)
   for (const [i, hit] of paths(b).segments(laser).entries()) {

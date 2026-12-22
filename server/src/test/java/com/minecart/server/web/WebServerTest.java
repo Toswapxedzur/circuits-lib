@@ -140,7 +140,10 @@ class WebServerTest {
             double light = first.getAsJsonObject("d").get("light").getAsDouble();
             assertTrue(light > 0 && light <= 1);
             assertEquals(.001 * light / 1.011, first.getAsJsonObject("r").get("current").getAsDouble(), 1e-6);
-            assertEquals(.1 * (6. / 9) / 1.011, first.getAsJsonObject("load").get("current").getAsDouble(), 1e-6);
+            // The panel also receives light from the powered lamp.
+            double panel = first.getAsJsonObject("s").get("light").getAsDouble();
+            assertTrue(panel > 6. / 9 && panel < .7);
+            assertEquals(.1 * panel / 1.011, first.getAsJsonObject("load").get("current").getAsDouble(), 1e-6);
             assertEquals(5 * (1 - Math.exp(-.05)), first.getAsJsonObject("c").get("charge").getAsDouble(), 1e-4);
         }
         try (Peer peer = new Peer()) {
@@ -273,8 +276,9 @@ class WebServerTest {
             peer.send(input);
             assertEquals(.25, peer.expect("state").getAsJsonObject("lights").get("pd").getAsDouble());
             peer.send("{\"type\":\"step\",\"revision\":0}");
-            assertEquals(.9, peer.expect("state").getAsJsonObject("lights").get("pd").getAsDouble(), 1e-6);
-            assertEquals(.0009 / 1.101, peer.expect("frame").getAsJsonObject("readings")
+            // At 5 V the laser exceeds rated current and saturates even after 10% fibre loss.
+            assertEquals(1, peer.expect("state").getAsJsonObject("lights").get("pd").getAsDouble(), 1e-6);
+            assertEquals(.001 / 1.101, peer.expect("frame").getAsJsonObject("readings")
                     .getAsJsonObject("r").get("current").getAsDouble(), 1e-6);
         }
     }

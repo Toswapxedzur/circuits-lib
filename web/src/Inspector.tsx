@@ -17,7 +17,9 @@ import { motorResistance } from './mechanics'
 import './physicsInputs.css'
 import './inspector.css'
 import './deviceInspector.css'
-import { paths, powered } from './lightPaths'
+import { brightness, emission, lightSourceId, paths } from './lightPaths'
+import { beamWidthRange } from './dynamics'
+import { drive } from './emitterPower'
 
 const fields: Record<string, [string, string][]> = {
   RESISTOR: [['Resistance (Ω)', '电阻 (Ω)']],
@@ -155,7 +157,12 @@ export function Inspector({
   const sensor = panel || p.model === 'photo' || p.model === 'photodiode'
   const scene = useMemo(() => (runtime ? { ...board, runtime } : board), [board, runtime])
   const links = useMemo(() => (p.loose ? [] : neighbors(board, p).filter((q) => !q.loose)), [board, p])
-  const beam = p.model === 'laser' && powered(reading) ? paths(scene).beam(p) : undefined
+  const emitter = board.mode === '3d' && beamWidthRange(p.model)
+  const output =
+    emitter && !p.loose && !tripped && emission(p, scene)
+      ? brightness(p) * drive(p.model, readings[lightSourceId(scene, p)])
+      : 0
+  const beam = p.model === 'laser' && output > 0 ? paths(scene).beam(p) : undefined
   const on = (p.control ?? 0) > 0.5
   function update(properties: Partial<Part>, group?: string) {
     return edit({ ...p, ...properties }, group)
@@ -297,6 +304,12 @@ export function Inspector({
         <p>
           {t('Received light ·', '接收光强 ·')}{' '}
           {Math.round(100 * (reading?.light ?? paths(scene).background(p)))}%
+        </p>
+      )}
+      {emitter && (
+        <p>
+          {t('Light output ·', '发光强度 ·')} {Math.round(100 * output)}
+          {t('% of rated', '% 额定值')}
         </p>
       )}
       {beam && (

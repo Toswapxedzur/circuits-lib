@@ -135,12 +135,13 @@ function boxNormal(box: T.Box3, point: T.Vector3, direction: T.Vector3) {
 }
 
 // A board snapshot owns the exact transformed boxes, planes and double-sided
-// quads used by every component ray, virtual light and solar sample.
+// quads used by every component ray, optical interaction and solar sample.
 export class LightGeometry {
   private bodies = new Grid<Body>()
   private volumes = new Map<Part, Body[]>()
   readonly plate: ReturnType<typeof plateSurface>
   private slab: T.Box3
+  readonly panes: Aperture[] = []
   readonly apertures = new Grid<Aperture>()
   readonly bounds: T.Box3
   constructor(board: Board) {
@@ -206,6 +207,7 @@ export class LightGeometry {
           .multiplyScalar(span.y / 2),
       }
       this.apertures.insert(body.aperture, center)
+      this.panes.push(body.aperture)
     }
     this.bodies.insert(body, bounds.min, bounds.max)
     if (!body.cell && solidSurface(part).opacity < 1) {

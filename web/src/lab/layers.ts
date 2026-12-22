@@ -3,7 +3,8 @@ import type { Vector3 } from 'three'
 import { catalog, devices, terminals } from '../board'
 import { expanded } from '../expansion'
 import { wireCurrents } from '../flat/circuit'
-import { paths, powered } from '../lightPaths'
+import { drive } from '../emitterPower'
+import { paths } from '../lightPaths'
 import type { Board, Part, Reading, Readings } from '../types'
 
 export const layers = {
@@ -63,21 +64,28 @@ function rays(board: Board, readings: Readings) {
     marks.push(ray)
   }
   for (const p of board.parts) {
-    if (p.loose || p.model !== 'laser' || !powered(readings[p.id])) continue
-    for (const { origin, point, power, color } of guide.segments(p)) {
-      mark(origin, point, power, color)
+    const gain = drive(p.model, readings[p.id])
+    if (p.loose || p.model !== 'laser' || !gain) continue
+    for (const { origin, point, power, color, pencil } of guide.segments(p)) {
+      if (!pencil) continue
+      mark(origin, point, power * gain, color)
     }
   }
   const parts = new Map(board.parts.map((p) => [p.id, p]))
   for (const { id: receiver, optical: sensor } of devices(board)) {
     if (!sensor) continue
     const p = parts.get(receiver)!
+    // The first point on a daylight path is the numerical offset at
+    // the pane. Begin the overlay at the first actual optical interface.
+    for (const { points, color, weight } of guide.skyRoutes(p))
+      for (let j = 2; j < points.length; j++) mark(points[j - 1], points[j], weight, color)
     // Draw each actual leg through apertures and off reflecting surfaces.
     for (const { id } of sensor.links) {
-      if (!powered(readings[id])) continue
+      const gain = drive(guide.model(id), readings[id])
+      if (!gain) continue
       for (const { points, color, weight } of guide.routes(p, id)) {
         for (let j = 1; j < points.length; j++) {
-          mark(points[j - 1], points[j], weight, color)
+          mark(points[j - 1], points[j], weight * gain, color)
         }
       }
     }

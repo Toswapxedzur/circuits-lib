@@ -11,6 +11,7 @@ export type Kind =
   | 'SOLAR'
   | 'TRANSISTOR'
 export interface Device {
+  emitter?: string
   id: string
   xz: number[]
   kind: Kind

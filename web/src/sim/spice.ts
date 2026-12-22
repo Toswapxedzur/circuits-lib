@@ -1,3 +1,4 @@
+import { drive } from '../emitterPower'
 import { Simulation } from 'eecircuit-engine'
 import type { Charges, Device, Readings } from '../types'
 import type { LightLevels } from '../worlds'
@@ -50,7 +51,7 @@ function validateSensors(devices: Device[]) {
         source.optical ||
         !['DIODE', 'RESISTOR'].includes(source.kind) ||
         seen.has(id) ||
-        !fraction(weight)
+        !(source.emitter ? Number.isFinite(weight) && weight >= 0 && weight <= 320.001 : fraction(weight))
       )
         throw Error('Invalid light source')
       seen.add(id)
@@ -83,6 +84,7 @@ export function compile(input: Device[], temperature = 27) {
   if (!Number.isFinite(temperature) || temperature < -40 || temperature > 125)
     throw Error('Invalid circuit temperature')
   validateSensors(input)
+  const emitters = new Map(input.map((d) => [d.id, d.emitter ?? (d.kind === 'DIODE' ? 'led' : 'lamp')]))
   // The three-post potentiometer has one 1,010 Ω track and a centre wiper.
   // Meter the left leg. The other leg completes the divider even if shorted at one end.
   const devices = input.flatMap((d) =>
@@ -168,11 +170,7 @@ export function compile(input: Device[], temperature = 27) {
       case 'SOLAR':
         lines.push(`r${i} ${a} ${m} 1`)
         parameter(`i${i} ${k} ${m} dc `, 0.1 * value)
-        lines.push(
-          `d${i} ${m} ${k} dmod${i}`,
-          `.model dmod${i} d(is=1e-9 n=6)`,
-          `rsh${i} ${m} ${k} 1000`,
-        )
+        lines.push(`d${i} ${m} ${k} dmod${i}`, `.model dmod${i} d(is=1e-9 n=6)`, `rsh${i} ${m} ${k} 1000`)
         end = k
         break
       case 'TRANSISTOR':
@@ -212,8 +210,7 @@ export function compile(input: Device[], temperature = 27) {
       for (const sensor of sensors) {
         const { input } = sensor
         let light = input.base
-        for (const { id, weight } of input.links)
-          if (Math.abs(readings[id]?.current ?? 0) > 1e-4) light += weight
+        for (const { id, weight } of input.links) light += drive(emitters.get(id), readings[id]) * weight
         if (applyLight(sensor, Math.min(light, 1))) changed = true
       }
       return changed

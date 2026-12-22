@@ -7,7 +7,7 @@ import { createRequire } from 'node:module'
 import * as T from 'three'
 import { fitShadow } from '../src/render'
 import { Instances } from '../src/render/instances'
-import { Lights, local } from '../src/render/lights'
+import { activeSources } from '../src/render/lights'
 import { animate, bind, decodeModels } from '../src/render/models'
 import type { Board, Part, Readings } from '../src/types'
 
@@ -217,26 +217,21 @@ test('10,000 repeated wires and their posts need one instance buffer each', () =
   scene.dispose()
 })
 
-test('point light threshold, falloff and spatial bins keep far apart emitters past the 16th slot', () => {
-  const lights = new Lights()
-  lights.update(board(part('led'), part('wire_2'), part('resistor')), {
-    led: { current: -0.01, voltage: 2 },
+test('reverse LEDs stay dark and a crowded scene keeps every emitter', () => {
+  const single = board(part('led'), part('wire_2'), part('resistor'))
+  const readings: Readings = {
+    led: { current: -0.01, voltage: -2 },
     wire_2: { current: 1, voltage: 0 },
-    resistor: { current: 0.0001, voltage: 1 },
-  })
-  assert.equal(lights.count.value, 1)
-  assert.equal(lights.posRange.value[3], 68)
-  assert.ok(Math.abs(lights.color.value[0] - 0.7) < 1e-6)
+    resistor: { current: 0.01, voltage: 1 },
+  }
+  assert.equal(activeSources(single, readings).length, 0)
+  const [lit] = activeSources(single, { ...readings, led: { current: 0.01, voltage: 2 } })
+  assert.equal(lit.range, 68)
+  assert.equal(lit.gain, 0.5)
   const lamps = Array.from({ length: 40 }, (_, i) => ({ ...part('lamp', i * 18), id: String(i) }))
-  const readings: Readings = Object.fromEntries(lamps.map((p) => [p.id, { current: 0.01, voltage: 1 }]))
-  lights.update(board(...lamps), readings)
-  assert.equal(lights.count.value, 40)
-  const data = lights.grid.value.image.data as Float32Array
-  const last = Math.floor(lamps[39].x / lights.cellSize.value) * local * 8
-  assert.ok(data.slice(last, last + local * 8).includes(lamps[39].x))
-  lights.update(board(...lamps.slice(0, 20)), readings)
-  assert.equal(data[last + 3], 0)
-  lights.grid.value.dispose()
+  const power = Object.fromEntries(lamps.map((p) => [p.id, { current: 0.01, voltage: 1 }]))
+  assert.equal(activeSources(board(...lamps), power).length, 40)
+  assert.equal(activeSources(board(...lamps.slice(0, 20)), power).length, 20)
 })
 
 test('the lever and its two gears stay in phase, and both new motor assemblies stop when paused', () => {
@@ -289,7 +284,7 @@ test('actual current selects lit skins, meter artwork and the scale hit area wit
   scene.update(circuit, {}, null, 0)
   for (const id of ['strip0_A', 'strip0_V', 'led_green', 'lamp_6v', 'digit_3']) assert.ok(visible(id))
   const on = { current: -0.05, voltage: 9 }
-  const readings = { ammeter: on, voltmeter: on, led_green: on, lamp_6v: on }
+  const readings = { ammeter: on, voltmeter: on, led_green: { ...on, current: 0.05 }, lamp_6v: on }
   assert.ok(scene.update(circuit, readings, null, 0))
   for (const id of ['strip4_A', 'strip8_V', 'lit_led_green', 'lit_lamp_6v']) assert.ok(visible(id))
   assert.equal(scene.update(circuit, { ...readings }, null, 0), false)
@@ -309,7 +304,7 @@ test('swiveling heads and their light sources share the same aperture at every s
   const { Optics } = await import('../src/render/optics')
   const scene = new T.Scene()
   const optics = new Optics(scene, models.get('$light')!.solid!)
-  const lights = new Lights()
+
   for (const [name, h, z] of [
     ['laser', 11.5, 3.5],
     ['spotlight', 15.5, 6.5],
@@ -317,12 +312,12 @@ test('swiveling heads and their light sources share the same aperture at every s
     for (const control of [0, 25 / 65, 1]) {
       const p = { ...part(name, 12), control, turn: 1, y: 5 }
       const readings = { [p.id]: { current: 0.01, voltage: 4 } }
-      lights.update(board(p), readings)
+      const [lit] = activeSources(board(p), readings)
       const root = new T.Matrix4().makeRotationY(Math.PI / 2).setPosition(12, 5, 0)
       const binding = models.get(name)!.movables[0]
       const pose = bind(new T.Matrix4(), root, binding, animate(0, p, readings[p.id], 0.1))
       const aperture = new T.Vector3(0, h, z).applyMatrix4(pose)
-      const source = new T.Vector3().fromArray(lights.posRange.value)
+      const source = new T.Vector3().setFromMatrixPosition(lit.pose)
       assert.ok(aperture.distanceTo(source) < 1e-5)
       optics.update(board(p), readings)
       const active = scene.children.filter((mesh) => mesh.visible)
@@ -338,7 +333,6 @@ test('swiveling heads and their light sources share the same aperture at every s
   optics.update(board(), {})
   assert.ok(scene.children.every((m) => !m.visible))
   optics.dispose()
-  lights.grid.value.dispose()
 })
 
 test('the yaw handle and electrical aperture use the same packed optical head', async () => {
@@ -355,7 +349,9 @@ test('the yaw handle and electrical aperture use the same packed optical head', 
     const circuit = board(source, optic)
     stage.update(circuit, {}, null, 0)
     const { center, normal } = paths(circuit).beam(source)!.aperture!
-    const hit = stage.pick(new T.Raycaster(center.clone().addScaledVector(normal, 20), normal.clone().negate()))
+    const hit = stage.pick(
+      new T.Raycaster(center.clone().addScaledVector(normal, 20), normal.clone().negate()),
+    )
     assert.equal(hit?.id, model)
     assert.equal(hit?.channel, 'yaw')
     assert.ok(Math.abs(hit!.point.distanceTo(center) - (model === 'lens' ? 2.5 : 0.5)) < 1e-5)

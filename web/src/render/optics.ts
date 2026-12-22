@@ -1,9 +1,10 @@
+import { drive } from '../emitterPower'
 import { airOf, sourceSize } from '../illumination'
 import * as T from 'three'
 import type { Board, Part, Reading, Readings } from '../types'
-import { brightness, onDetector, powered, paths, type Light } from '../lightPaths'
-import { activeSources, ambientResponse, exposure } from './lights'
-export { emission, powered, sourcePose } from '../lightPaths'
+import { brightness, onDetector, paths } from '../lightPaths'
+import { activeSources, ambientResponse, exposure, type RadiantSource } from './lights'
+export { emission, sourcePose } from '../lightPaths'
 
 // Artwork frames use the measured magnitude, just like the strip in the
 // handoff. Exact signed readings remain available on the instrument.
@@ -14,7 +15,7 @@ const frames = new Map<string, (p: Part, r?: Reading) => string>([
   ['digit', (p) => 'digit_' + Math.round((p.control ?? 8 / 9) * 9)],
 ])
 for (const name of ['led', 'led_green', 'lamp', 'lamp_3v', 'lamp_6v'])
-  frames.set(name, (p, r) => (powered(r) && brightness(p) > 0 ? 'lit_' + p.model : p.model))
+  frames.set(name, (p, r) => (drive(p.model, r) * brightness(p) > 0.01 ? 'lit_' + p.model : p.model))
 
 export function appearance(p: Part, r?: Reading) {
   return frames.get(p.model)?.(p, r)
@@ -34,24 +35,29 @@ export function detectorMask(geometry: T.BufferGeometry, model: string) {
 }
 
 // The active face receives the same selected paths as the electrical model,
-// including its wavelength filter, solar incidence and per-source saturation.
-// This remains exact when a large scene overflows a tile or shadow budget.
+// including its wavelength filter, solar incidence and combined saturation.
 export function detectorColor(board: Board, part: Part, readings: Readings) {
   const guide = paths(board)
-  const base = guide.background(part)
-  const links = guide.receiver(part, base)?.links ?? []
+  const base = guide.background(part, true)
+  const links = guide.receiver(part, guide.background(part), true)?.links ?? []
   const light = new T.Color(0, 0, 0)
   const tint = new T.Color()
   let total = 0
+  if (part.model !== 'solar_panel' && base < 1)
+    for (const ray of guide.skyRoutes(part)) {
+      light.add(tint.fromArray(ray.color).multiplyScalar(ray.weight))
+      total += ray.weight
+    }
   for (const { id, weight } of links) {
-    if (!powered(readings[id])) continue
+    const gain = drive(guide.model(id), readings[id])
+    if (!gain) continue
     const rays = guide.routes(part, id)
     const flux = rays.reduce((sum, ray) => sum + ray.weight, 0)
     if (!flux) continue
     for (const ray of rays) {
-      light.add(tint.fromArray(ray.color).multiplyScalar((ray.weight * weight) / flux))
+      light.add(tint.fromArray(ray.color).multiplyScalar((ray.weight * weight * gain) / flux))
     }
-    total += weight
+    total += weight * gain
   }
   if (total > 1 - base) light.multiplyScalar((1 - base) / total)
   return light.addScalar(ambientResponse * base)
@@ -124,7 +130,7 @@ function material(beam: boolean) {
 }
 
 export class Optics {
-  private previous?: Light[][]
+  private previous?: RadiantSource[]
   private halo?: T.InstancedMesh
   private beam?: T.InstancedMesh
   private glow = material(false)
@@ -167,26 +173,27 @@ export class Optics {
       uniforms.scattering.value = air.scattering
       uniforms.extinction.value = air.extinction
     }
-    const lit = active.map((lights) => lights[0])
-    const lasers = lit.filter((s) => s.kind === 'laser')
-    const guide = this.trace && lasers.length ? paths(board) : undefined
-    const count = guide ? lasers.reduce((n, s) => n + guide.segments(s.part).length, 0) : lasers.length
+    const lit = active
+    const beams = active.map((s) => s.segments.filter((h) => h.pencil))
+    const count = this.trace
+      ? beams.reduce((n, b) => n + b.length, 0)
+      : active.filter((s) => s.kind === 'laser').length
     this.halo = this.batch(this.halo, lit.length + count, this.glow)
     this.beam = this.batch(this.beam, count, this.ray)
-    for (const source of lit) {
+    for (const [i, source] of lit.entries()) {
       const size = sourceSize(source.part)
       this.pose.copy(source.pose).scale(this.span.set(1, size, 1))
-      this.color.fromArray(source.color).multiplyScalar(source.power)
+      this.color.fromArray(source.color).multiplyScalar(source.power * source.gain)
       this.halo!.setColorAt(this.halo!.count, this.color)
       this.halo!.setMatrixAt(this.halo!.count++, this.pose)
-      if (source.kind !== 'laser') continue
-      if (!guide) {
+      if (!this.trace) {
+        if (source.kind !== 'laser') continue
         this.pose.scale(this.span.set(1, 1, 14))
         this.beam!.setColorAt(this.beam!.count, this.color)
         this.beam!.setMatrixAt(this.beam!.count++, this.pose)
         continue
       }
-      for (const hit of guide.segments(source.part)) {
+      for (const hit of beams[i]) {
         // The billboard shader consumes column 0 as the surface marker,
         // column 2 as displacement and column 3 as the segment origin.
         this.span.subVectors(hit.point, hit.origin)
@@ -194,11 +201,11 @@ export class Optics {
         this.pose.elements[0] = hit.surface ? 2 : 1
         this.pose.elements[5] = size
         this.span.toArray(this.pose.elements, 8)
-        this.color.fromArray(hit.color).multiplyScalar(hit.startPower)
+        this.color.fromArray(hit.color).multiplyScalar(hit.startPower * source.gain)
         this.beam!.setColorAt(this.beam!.count, this.color)
         this.beam!.setMatrixAt(this.beam!.count++, this.pose)
         if (hit.surface) {
-          this.color.fromArray(hit.color).multiplyScalar(hit.power)
+          this.color.fromArray(hit.color).multiplyScalar(hit.power * source.gain)
           this.halo!.setColorAt(this.halo!.count, this.color)
           this.halo!.setMatrixAt(this.halo!.count++, this.pose.setPosition(hit.point))
         }

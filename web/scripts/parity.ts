@@ -7,7 +7,7 @@ import { showcase } from '../src/showcase'
 import { demo, clientDevices } from '../src/board'
 import { flatDemo } from '../src/flat/circuit'
 import { bench, transitions } from '../tests/expansionFixture'
-import { illuminationFixture } from '../tests/illuminationFixture'
+import { illuminationFixture, sunFixture } from '../tests/illuminationFixture'
 import { sweep } from '../tests/motionFixture'
 import { Live } from '../src/sim/live'
 import { createSolver } from '../src/sim/spice'
@@ -63,6 +63,9 @@ const cases: [Board, number][] = [
   [opticsLab(), 3],
   [warm, 3],
   [fog, 3],
+  [sunFixture(), 2],
+  [sunFixture('photo'), 2],
+  [illuminationFixture('normal', 2.5), 2],
   [illuminationFixture('normal'), 2],
   [illuminationFixture('haze'), 2],
   [illuminationFixture('fog'), 2],

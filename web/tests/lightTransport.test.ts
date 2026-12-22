@@ -53,7 +53,7 @@ test('normalized channel responses partition incident power and follow the sourc
   near(weight(board({ ...ahead, filter: 'blue' }, red)), 0)
   near(weight(board({ ...ahead, filter: 'red' }, red)), 0.6)
   const off = { ...laser, brightness: 0 }
-  assert.equal(paths(board(off)).lights(off).length, 0)
+  assert.equal(paths(board(off)).segments(off).length, 0)
   assert.equal(weight(board(ahead, off)), 0)
   assert.equal(
     weight({
@@ -65,21 +65,31 @@ test('normalized channel responses partition incident power and follow the sourc
   assert.deepEqual(paths(board(red)).segments(red)[0].color, [1, 0, 0])
 })
 
-test('lamps, LEDs and spotlights generate real secondary projectors through an aperture', () => {
+test('lamps, LEDs and spotlights retain each reflected ray through an aperture', () => {
   for (const model of ['lamp', 'led', 'spotlight']) {
     const source = part(model, 48, 24)
     const b = board(right, source, mirror)
     const optical = paths(b)
-    const redirected = optical.lights(source).find((l) => l.kind === 'spot' && l.depth === 1)!
-    const route = optical.routes(right, source.id).find((r) => r.points.length === 3)!
-    assert.ok(redirected && route, model)
-    const origin = new Vector3().setFromMatrixPosition(redirected.pose)
-    assert.ok(origin.distanceTo(route.points[1]) < 0.25)
-    assert.deepEqual(route.color, redirected.color)
-    assert.ok(route.weight > 0 && route.weight <= redirected.power)
-    assert.ok(redirected.range < optical.lights(source)[0].range)
+    const rays = optical.segments(source)
+    const routes = optical.routes(right, source.id).filter((r) => r.points.length === 3)
+    assert.ok(routes.length > 1, model)
+    for (const route of routes) {
+      const exit = rays.find((ray) => ray.points === route.points)!
+      assert.equal(exit.part, right)
+      assert.equal(exit.origin, route.points[1])
+      assert.deepEqual(route.color, exit.color)
+      near(exit.power, route.weight)
+      assert.ok(exit.travelled + exit.distance <= optical.source(source)!.range + 1e-6)
+    }
     const blocked = paths(board(right, source, mirror, part('speaker', 72, 48)))
-    assert.ok(!blocked.routes(right, source.id).some((r) => r.points.some((p) => p.equals(route.points[1]))))
+    assert.ok(
+      !blocked
+        .routes(right, source.id)
+        .some(
+          (r) =>
+            r.points.length === 3 && Math.abs(r.points[1].z - 48) < 5 && Math.abs(r.points[1].x - 48) < 5,
+        ),
+    )
   }
 })
 
@@ -88,13 +98,14 @@ test('a spotlight follows two mirrors and the route changes when a mirror turns'
   const second = { ...part('mirror', 72, 48), id: 'two' }
   const receiver = part('photodiode', 72, 72)
   const b = board(receiver, spot, mirror, second)
-  const route = paths(b)
-    .routes(receiver, spot.id)
-    .find((r) => r.points.length === 4 && r.weight > 0.1)!
-  assert.ok(route)
-  near(route.points[1].x, 48)
-  near(route.points[2].x, 72)
-  near(route.points[2].z, 48)
+  const routes = paths(b)
+    .segments(spot)
+    .filter((r) => r.part === receiver && r.points.length === 4 && !r.diffuse)
+  assert.ok(routes.reduce((sum, r) => sum + r.power, 0) > 0.1)
+  for (const { points } of routes) {
+    near(points[1].x - 48, points[1].z - 48)
+    near(points[2].x - 72, points[2].z - 48)
+  }
   assert.ok(weight(b) > 0.1)
   const turned = { ...b, runtime: spinning(second.id, Math.PI / 2) }
   assert.ok(weight(turned) < 0.01)
@@ -105,14 +116,15 @@ test('an ordinary opaque impact scatters light to a nearby off-axis receiver', (
   const receiver = part('photo', 60, 72)
   const b = board(receiver, down)
   const scene = paths(b)
-  const patch = scene.lights(down).find((l) => l.kind === 'bounce')!
   const ray = scene.beam(down)!
   assert.ok(ray.surface && !ray.part)
-  assert.ok(patch && patch.power > 0 && patch.power < ray.power)
+  const patch = scene.segments(down).filter((r) => r.depth === 1 && r.diffuse)
+  assert.ok(patch.length > 1 && patch.every((r) => r.origin === ray.point))
   const route = scene.routes(receiver, down.id)[0]
-  near(route.points[1].distanceTo(ray.point), 0)
+  assert.equal(route.points[1], ray.point)
+  assert.ok(patch.some((r) => r.points === route.points))
   near(weight(b), route.weight)
-  assert.ok(route.weight > 0 && route.weight < patch.power)
+  assert.ok(route.weight > 0 && route.weight < ray.power)
 })
 
 test('glass at oblique incidence follows Snell’s law, steel reflects, plastic absorbs the beam', () => {
@@ -131,7 +143,12 @@ test('glass at oblique incidence follows Snell’s law, steel reflects, plastic 
   const steel = paths({ ...b, parts: [laser, { ...plate, material: 'steel' }] }).segments(laser)
   near(steel[1].point.z, entry.point.z)
   assert.ok(steel[1].point.x > entry.point.x)
-  assert.equal(paths({ ...b, parts: [laser, { ...plate, material: 'plastic' }] }).segments(laser).length, 1)
+  assert.equal(
+    paths({ ...b, parts: [laser, { ...plate, material: 'plastic' }] })
+      .segments(laser)
+      .filter((r) => r.pencil).length,
+    1,
+  )
 })
 
 test('lens index changes focal power for narrow beams and projected bundles', () => {
@@ -142,11 +159,16 @@ test('lens index changes focal power for narrow beams and projected bundles', ()
   const lastY = (n: number) => transport(laser, n).segments(laser)[1].point.y
   near(lastY(1), 11.5)
   assert.ok(lastY(2) < lastY(1.5) && lastY(1.5) < lastY(1))
-  const spread = (n: number) =>
+  const slopes = (n: number) =>
     transport(spot, n)
-      .lights(spot)
-      .find((l) => l.kind === 'spot')!.outer
-  assert.ok(spread(2) > spread(1.5) && spread(1.5) > spread(1))
+      .segments(spot)
+      .filter((h) => h.depth === 1 && !h.diffuse && Math.abs(h.origin.z - 48) < 0.001 && h.origin.y > 12)
+      .map((h) => (h.point.y - h.origin.y) / (h.point.z - h.origin.z))
+  const flat = slopes(1),
+    bent = slopes(1.5),
+    strong = slopes(2)
+  assert.ok(flat.length > 2)
+  flat.forEach((v, i) => assert.ok(v > bent[i] && bent[i] > strong[i]))
 })
 
 test('moving bodies, the ejected cell, rotating emitters and solar samples use world poses', () => {
@@ -201,16 +223,27 @@ test('a spinning fan blocks a beam only while a blade crosses its path', () => {
   near(weight(turned), 1)
 })
 
-test('a broad beam through solid glass creates a projected light outside the exit face', () => {
+test('a broad beam through solid glass keeps individual entry and exit intersections', () => {
   const spot = part('spotlight', 48, 24)
   const strip = part('wire_2', 48, 48, 13)
   const transmitted = board(ahead, spot, { ...strip, material: 'glass' })
   const guide = paths(transmitted)
-  const [route] = guide.routes(ahead, spot.id)
-  assert.equal(route.points.length, 4)
-  near(route.points[1].z, 43.5)
-  near(route.points[2].z, 52.5)
-  assert.ok(guide.lights(spot).some((l) => l.kind === 'spot' && l.depth === 1 && l.pose.elements[14] > 52.5))
-  near(weight(transmitted), route.weight)
-  near(weight(board(ahead, spot, strip)), 0)
+  const through = guide
+    .routes(ahead, spot.id)
+    .filter(
+      (r) =>
+        r.points.length === 4 &&
+        Math.abs(r.points[1].z - 43.5) < 0.001 &&
+        Math.abs(r.points[2].z - 52.5) < 0.001,
+    )
+  assert.ok(through.length > 2)
+  for (const r of through)
+    assert.ok(guide.segments(spot).some((s) => s.points === r.points && s.power === r.weight))
+  // The finite source can also illuminate the detector over the top edge.
+  assert.ok(weight(transmitted) > weight(board(ahead, spot, strip)))
+  assert.ok(
+    !paths(board(ahead, spot, strip))
+      .routes(ahead, spot.id)
+      .some((r) => r.points.length === 4 && r.points[1].z === 43.5 && r.points[2].z === 52.5),
+  )
 })

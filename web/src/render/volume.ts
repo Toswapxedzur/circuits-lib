@@ -1,186 +1,181 @@
 import * as T from 'three'
-import { localShadow } from './occlusion'
-import { falloff } from './shader'
-import { airOf, sourceSize } from '../illumination'
-import type { Graphics } from '../viewSettings'
-import { exposure, nearPlane, profile, type Lights } from './lights'
+import type { airOf } from '../illumination'
+import { exposure, type RadiantSource } from './lights'
 
-// Integrate between the eye and the first opaque surface. Each projector
-// carries its own remaining range, color and power after a lens or reflection.
+// Reconstruct the measured flux, never a new beam. One additive strip per
+// free flight and one surface kernel per impact. Width is the sampling
+// footprint of an individual ray. Kernels integrate to unit area (surface)
+// or unit width (air), so increasing the number of samples adds no energy.
+const vertex = `
+attribute vec3 fromPoint;
+attribute vec3 toPoint;
+attribute vec3 energy;
+attribute vec3 packet;
+attribute vec3 hitNormal;
+uniform bool impact;
+uniform float scattering;
+uniform float extinction;
+varying vec3 rgb;
+varying vec3 endPoint;
+varying vec3 normalAtHit;
+varying vec4 sampleAt;
+void main(){
+  vec3 a=(viewMatrix*vec4(fromPoint,1.)).xyz;
+  vec3 b=(viewMatrix*vec4(toPoint,1.)).xyz;
+  float len=length(b-a);
+  float r=packet.x;
+  rgb=energy;
+  endPoint=toPoint;
+  normalAtHit=hitNormal;
+  if(impact){
+    if(dot(hitNormal,hitNormal)<.5){
+      gl_Position=vec4(2.,2.,2.,1.);return;
+    }
+    float radius=clamp((packet.y+len)*r*2.8,4.,12.);
+    sampleAt=vec4(position.xy,radius,0.);
+    rgb*=exp(-extinction*len);
+    gl_Position=projectionMatrix*vec4(b+vec3(position.xy*radius,0.),1.);
+  }else{
+    float t=position.y*.5+.5;
+    vec3 p=mix(a,b,t);
+    vec3 line=b-a;
+    vec3 side=cross(line,a);
+    float width=clamp((packet.y+len*t)*r*1.6,2.25,12.);
+    float slant=length(side)/max(.00001,len*length(p));
+    p+=side/max(length(side),.00001)*(position.x*width);
+    sampleAt=vec4(position.x,width,len*t,-p.z);
+    rgb*=scattering/max(slant,width/max(len,.001));
+    gl_Position=projectionMatrix*vec4(p,1.);
+  }
+}`
+const fragment = `
+uniform highp sampler2D sceneDepth;
+uniform vec2 viewport;
+uniform mat4 unproject;
+uniform bool impact;
+uniform float extinction;
+varying vec3 rgb;
+varying vec3 endPoint;
+varying vec3 normalAtHit;
+varying vec4 sampleAt;
+void main(){
+  vec2 uv=gl_FragCoord.xy/viewport;
+  float z=texture2D(sceneDepth,uv).r;
+  vec4 q=unproject*vec4(uv*2.-1.,z*2.-1.,1.);
+  vec3 world=q.xyz/q.w;
+  if(impact){
+    vec3 delta=world-endPoint;
+    float rr=sampleAt.z*sampleAt.z;
+    float d2=dot(delta,delta)/rr;
+    // Restrict the footprint to the receiving plane. Screen depth keeps
+    // the back of a blocker and unrelated geometry out of the deposit.
+    if(z>=1.||d2>=1.||abs(dot(delta,normalAtHit))>.65) discard;
+    float kernel=3.*(1.-d2)*(1.-d2)/(3.141593*rr);
+    gl_FragColor=vec4(rgb*kernel*7.,1.);
+  }else{
+    if(sampleAt.w>-(viewMatrix*vec4(world,1.)).z)discard;
+    float kernel=.75*(1.-sampleAt.x*sampleAt.x)/sampleAt.y;
+    gl_FragColor=vec4(rgb*exp(-extinction*sampleAt.z)*kernel*18.,1.);
+  }
+}`
+
 export class Volume {
   private material: T.ShaderMaterial
-  private box = new T.BoxGeometry(2, 2, 1).translate(0, 0, 0.5)
-  private mesh: T.InstancedMesh
-  private pose = new T.Matrix4()
-  private color = new T.Color()
-
-  constructor(depth: T.DepthTexture, localDepth: T.IUniform) {
+  private geometry = new T.InstancedBufferGeometry()
+  private mesh: T.Mesh
+  private previous?: Pick<RadiantSource, 'gain' | 'segments'>[]
+  private data = new Float32Array(0)
+  private buffer?: T.InstancedInterleavedBuffer
+  constructor(depth: T.DepthTexture) {
     this.material = new T.ShaderMaterial({
       uniforms: {
+        sceneDepth: { value: depth },
+        viewport: { value: new T.Vector2() },
+        unproject: { value: new T.Matrix4() },
         extinction: { value: 0 },
         scattering: { value: 0 },
-        steps: { value: 24 },
-        viewport: { value: new T.Vector2() },
-        sceneDepth: { value: depth },
-        localDepth,
-        unproject: { value: new T.Matrix4() },
+        impact: { value: false },
       },
+      vertexShader: vertex,
+      fragmentShader: fragment,
+      side: T.DoubleSide,
       transparent: true,
-      depthWrite: false,
+      forceSinglePass: true,
       depthTest: false,
-      side: T.BackSide,
+      depthWrite: false,
       blending: T.CustomBlending,
-      blendSrc: T.OneMinusDstColorFactor,
+      blendSrc: T.OneFactor,
       blendDst: T.OneFactor,
-      vertexShader: `
-        varying vec3 info;
-        varying vec3 start;
-        varying vec3 axis;
-        varying vec4 cone;
-        varying vec3 energy;
-        attribute vec3 medium;
-        void main(){
-          info=medium;
-          start=instanceMatrix[3].xyz;
-          axis=info.x<=1. ? instanceMatrix[1].xyz : instanceMatrix[2].xyz;
-          cone=vec4(instanceMatrix[0].w,instanceMatrix[1].w,instanceMatrix[2].w,instanceMatrix[3].w);
-          energy=instanceColor;
-          float radius=cone.w*sqrt(max(0.,1.-cone.z*cone.z));
-          vec3 extent=vec3(radius,radius,cone.w);
-          vec3 p=info.x==${profile.spot}. ? start+mat3(instanceMatrix)*(position*extent)
-            : start+(position*vec3(1.,1.,2.)-vec3(0.,0.,1.))*cone.w;
-          gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
-        }`,
-      fragmentShader: `
-        ${localShadow}
-        ${falloff}
-        uniform highp sampler2D sceneDepth;
-        uniform mat4 unproject;
-        uniform float scattering;
-        uniform vec2 viewport;
-        uniform int steps;
-        varying vec3 info;
-        varying vec3 start;
-        varying vec3 axis;
-        varying vec4 cone;
-        varying vec3 energy;
-        void main(){
-          vec2 uv=gl_FragCoord.xy/viewport;
-          float depth=texture2D(sceneDepth,uv).r;
-          vec4 hit=unproject*vec4(uv*2.-1.,2.*depth-1.,1.);
-          vec3 ray=hit.xyz/hit.w-cameraPosition;
-          float end=length(ray);
-          ray/=max(.001,end);
-          vec3 origin=cameraPosition-start;
-          float r=cone.w;
-          // Intersect the view ray with the range sphere. For a narrow
-          // projector also clip to its cone so thin reflected beams get
-          // the same sample budget even when seen from the side.
-          float mid=-dot(origin,ray);
-          vec3 closest=origin+mid*ray;
-          float span=sqrt(max(0.,r*r-dot(closest,closest)));
-          float lo=max(0.,mid-span), hi=min(end,mid+span);
-          int kind=int(info.x);
-          if(kind==${profile.spot}) {
-            float axial=dot(axis,ray);
-            float z=dot(axis,origin);
-            // Solve dot(p,axis)^2 = cos(halfAngle)^2 * dot(p,p)
-            // about the closest point to avoid subtracting large distances.
-            float k=cone.z*cone.z;
-            float h=dot(closest,axis);
-            float a=k-axial*axial;
-            float b=h*axial;
-            float c=k*dot(closest,closest)-h*h;
-            if(a>.00001) {
-              float width=sqrt(max(0.,b*b-a*c));
-              lo=max(lo,mid+(b-width)/a);
-              hi=min(hi,mid+(b+width)/a);
-            }
-            if(axial>.0001) lo=max(lo,-z/axial);
-            else if(axial<-.0001) hi=min(hi,-z/axial);
-          }
-          if (hi<=lo) discard;
-          float stride=(hi-lo)/float(steps);
-          float density=0.;
-          // Fixed screen-space jitter breaks up shadow-step banding without
-          // temporal flicker as a paused design is repainted.
-          float offset=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005838))));
-          for(int i=0;i<32;i++) {
-            if(i>=steps) break;
-            vec3 p=origin+ray*(lo+(float(i)+offset)*stride);
-            float d2=dot(p,p);
-            float angle=dot(p,axis)*inversesqrt(max(.0001,d2));
-            float weight=intensity(d2,r,angle,kind,cone.y,cone.z);
-            if (weight<=0.) continue;
-            // Finite luminous area softens the near-source peak.
-            if (kind!=${profile.spot}) weight*=.52+1.1/(1.+d2/(36.+info.z*info.z));
-            density+=weight*transmission(p,cone.x,info.y);
-          }
-          gl_FragColor=vec4(1.-exp(-energy*(density*stride*scattering*${exposure})),1.);
-        }`,
     })
-    this.mesh = this.batch(1)
+    this.geometry.setAttribute(
+      'position',
+      new T.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3),
+    )
+    this.geometry.setIndex([0, 1, 2, 1, 3, 2])
+    this.mesh = new T.Mesh(this.geometry, this.material)
+    this.mesh.frustumCulled = false
   }
 
-  private batch(count: number) {
-    this.box.setAttribute('medium', new T.InstancedBufferAttribute(new Float32Array(count * 3), 3))
-    const mesh = new T.InstancedMesh(this.box, this.material, count)
-    mesh.frustumCulled = false
-    return mesh
+  private pack(sources: Pick<RadiantSource, 'gain' | 'segments'>[]) {
+    if (sources === this.previous) return
+    this.previous = sources
+    const stride = 15
+    let count = 0
+    for (const s of sources) for (const ray of s.segments) if (!ray.pencil) count++
+    this.geometry.instanceCount = count
+    if (!count) return
+    if (count * stride > this.data.length) {
+      if (this.buffer) this.geometry.dispose()
+      this.data = new Float32Array(T.MathUtils.ceilPowerOfTwo(count) * stride)
+      this.buffer = new T.InstancedInterleavedBuffer(this.data, stride)
+      for (const [i, name] of ['fromPoint', 'toPoint', 'energy', 'packet', 'hitNormal'].entries())
+        this.geometry.setAttribute(name, new T.InterleavedBufferAttribute(this.buffer, 3, 3 * i))
+    }
+    let offset = 0
+    const a = this.data
+    for (const source of sources) {
+      for (const s of source.segments) {
+        if (s.pencil) continue
+        s.origin.toArray(a, offset)
+        s.point.toArray(a, offset + 3)
+        const power = s.startPower * source.gain * exposure
+        for (let c = 0; c < 3; c++) a[offset + 6 + c] = power * s.color[c]
+        a[offset + 9] = 2 * Math.sqrt(s.solidAngle)
+        a[offset + 10] = s.travelled
+        a[offset + 11] = 0
+        if (s.normal && !(s.part && ['photodiode', 'photo', 'solar_panel'].includes(s.part.model)))
+          s.normal.toArray(a, offset + 12)
+        else a.fill(0, offset + 12, offset + 15)
+        offset += stride
+      }
+    }
+    this.buffer!.needsUpdate = true
   }
 
   draw(
     gl: T.WebGLRenderer,
     camera: T.PerspectiveCamera,
-    spots: Lights['volumes'],
-    air = airOf({}),
-    quality: Graphics['quality'] = 'Fine',
+    sources: Pick<RadiantSource, 'gain' | 'segments'>[],
+    air: ReturnType<typeof airOf>,
+    scatter: boolean,
   ) {
-    // Bound fragment work and never render a cone through its occluder when
-    // the corresponding depth map is outside the renderer's shadow budget.
-    const count = spots.findIndex((s) => !s.slot)
-    const visible = count < 0 ? spots.length : count
-    if (!visible) return
-    if (visible > this.mesh.instanceMatrix.count) {
-      this.mesh.dispose()
-      this.mesh = this.batch(T.MathUtils.ceilPowerOfTwo(visible))
-    }
-    const { uniforms } = this.material
-    uniforms.scattering.value = air.scattering
-    uniforms.extinction.value = air.extinction
-    uniforms.steps.value = quality === 'Fast' ? 10 : quality === 'Balanced' ? 18 : 32
-    const target = gl.getRenderTarget?.()
-    uniforms.viewport.value.set(target?.width ?? 1, target?.height ?? 1)
-    const medium = this.box.getAttribute('medium')
-    this.mesh.count = visible
-    for (let i = 0; i < visible; i++) {
-      const { pose, slot, inner, outer, range, power, color } = spots[i]
-      const { kind, clipNear, depth, part } = spots[i]
-      const near = clipNear ?? (depth || kind === 'spot' ? nearPlane.surface : nearPlane.package)
-      medium.setXYZ(i, profile[kind], near, sourceSize(part))
-      // The vertex shader applies the affine transform explicitly, leaving
-      // its fourth row free for the cone and shadow parameters.
-      const m = this.pose.copy(pose).elements
-      m[3] = slot
-      m[7] = inner
-      m[11] = outer
-      m[15] = range
-      this.mesh.setMatrixAt(i, this.pose)
-      this.mesh.setColorAt(i, this.color.fromArray(color).multiplyScalar(power))
-    }
-    medium.needsUpdate = true
-    this.mesh.instanceMatrix.needsUpdate = true
-    this.mesh.instanceColor!.needsUpdate = true
-    this.material.uniforms.unproject.value.multiplyMatrices(
-      camera.matrixWorld,
-      camera.projectionMatrixInverse,
-    )
+    this.pack(sources)
+    if (!this.geometry.instanceCount) return
+    const u = this.material.uniforms
+    const target = gl.getRenderTarget()!
+    u.viewport.value.set(target.width, target.height)
+    u.unproject.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse)
+    u.extinction.value = air.extinction
+    u.scattering.value = air.scattering
+    u.impact.value = true
     gl.render(this.mesh, camera)
+    if (scatter) {
+      u.impact.value = false
+      gl.render(this.mesh, camera)
+    }
   }
-
   dispose() {
-    this.mesh.dispose()
+    this.geometry.dispose()
     this.material.dispose()
-    this.box.dispose()
   }
 }

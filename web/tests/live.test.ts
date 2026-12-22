@@ -1,3 +1,4 @@
+import { drive } from '../src/emitterPower'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -27,7 +28,10 @@ test('the meter follows the same reflected beam on the same frame as the visible
     const scene = { ...board, runtime }
     const trace = paths(scene).segments(laser)
     const link = devices(scene).find((d) => d.id === 'photodiode')!.optical!
-    assert.equal(readings.photodiode.light, link.links[0]?.weight ?? 0)
+    assert.equal(
+      readings.photodiode.light,
+      Math.min(1, (link.links[0]?.weight ?? 0) * drive(laser.model, readings.laser)),
+    )
     assert.equal(readings.photodiode.voltage > 0, i === 0)
     assert.equal(trace.at(-1)!.point.x < 150, i === 0)
     assert.ok(runtime!.rotors.mirror.angle < 0)

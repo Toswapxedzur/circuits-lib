@@ -4,13 +4,15 @@ import * as T from 'three'
 import { invalidPlacementIndex, devices } from '../src/board'
 import { airOf } from '../src/illumination'
 import { paths, beamWidth } from '../src/lightPaths'
-import { Lights } from '../src/render/lights'
+import { activeSources } from '../src/render/lights'
 import { Volume } from '../src/render/volume'
 import { detectorColor } from '../src/render/optics'
 import { createSolver } from '../src/sim/spice'
 import { validate } from '../src/worlds'
 import type { Board, Part } from '../src/types'
-import { illuminationFixture } from './illuminationFixture'
+import { overlay } from '../src/lab/layers'
+import { drive } from '../src/emitterPower'
+import { illuminationFixture, mirrorFixture, sunFixture } from './illuminationFixture'
 
 const lamp: Part = { model: 'lamp', id: 'lamp', x: 48, y: 0, z: 24, turn: 0 }
 const receiver: Part = { model: 'photodiode', id: 'diode', x: 48, y: 0, z: 72, turn: 0, control: 0 }
@@ -24,13 +26,8 @@ test('each powered emitter has a visible path and the detector is invariant acro
   const solver = await createSolver()
   solver.configure(devices(b))
   const readings = await solver.solve({})
-  const lights = new Lights()
-  lights.update(b, readings)
-  assert.equal(lights.count.value, 4)
-  const primary = lights.volumes.filter((l) => !l.depth)
-  assert.deepEqual(primary.map((l) => l.kind).sort(), ['bulb', 'led', 'spot'])
-  assert.ok(lights.volumes.some((l) => l.depth && l.kind === 'spot' && l.slot > 0))
-  assert.ok(lights.volumes.every((l) => l.slot > 0 && lights.casters[l.slot - 1]))
+  const sources = activeSources(b, readings)
+  assert.equal(sources.length, 4)
   const laser = b.parts.find((p) => p.model === 'laser')!
   const diode = b.parts.find((p) => p.model === 'photodiode')!
   const transport = paths(b)
@@ -38,30 +35,28 @@ test('each powered emitter has a visible path and the detector is invariant acro
   assert.ok(before[0] > 0.3)
   assert.equal(transport.segments(laser).length, 3)
   const depth = new T.DepthTexture(1, 1)
-  const volume = new Volume(depth, { value: null })
-  const steps: number[] = []
-  for (const quality of ['Fast', 'Balanced', 'Fine'] as const) {
+  const volume = new Volume(depth)
+  const packets = sources.flatMap((s) => s.segments.filter((ray) => !ray.pencil))
+  let calls = 0
+  for (const width of [816, 1088, 1360]) {
     const gl = {
-      render(mesh: T.InstancedMesh<T.BoxGeometry, T.ShaderMaterial>) {
-        assert.equal(mesh.count, lights.volumes.length)
+      getRenderTarget: () => ({ width, height: 500 }),
+      render(mesh: T.Mesh<T.InstancedBufferGeometry, T.ShaderMaterial>) {
+        calls++
+        assert.equal(mesh.geometry.instanceCount, packets.length)
         assert.equal(mesh.material.uniforms.extinction.value, airOf(b).extinction)
-        steps.push(mesh.material.uniforms.steps.value)
+        const i = packets.findIndex((ray) => ray.depth === 1 && !ray.diffuse && ray.origin.z > 50)
+        assert.ok(i > 0)
+        near(mesh.geometry.getAttribute('fromPoint').getY(i), packets[i].origin.y)
+        near(mesh.geometry.getAttribute('toPoint').getX(i), Math.fround(packets[i].point.x))
       },
     }
-    volume.draw(
-      gl as unknown as T.WebGLRenderer,
-      new T.PerspectiveCamera(),
-      lights.volumes,
-      airOf(b),
-      quality,
-    )
+    volume.draw(gl as unknown as T.WebGLRenderer, new T.PerspectiveCamera(), sources, airOf(b), true)
     assert.deepEqual(detectorColor(b, diode, readings).toArray(), before)
   }
-  assert.deepEqual(steps, [10, 18, 32])
+  assert.equal(calls, 6)
   volume.dispose()
   depth.dispose()
-  lights.grid.value.dispose()
-  lights.directions.value.dispose()
 })
 
 test('air extinction accumulates on both legs of a reflected laser and matches the electrical input', () => {
@@ -92,14 +87,29 @@ test('beam angle, source radius and divergence affect actual sensor exposure', (
   const direct = (source: Part, ...parts: Part[]) =>
     paths(board(source, receiver, ...parts))
       .routes(receiver, source.id)
-      .find((r) => r.points.length === 2)?.weight ?? 0
+      .filter((r) => r.points.length === 2)
+      .reduce((sum, r) => sum + r.weight, 0)
   assert.equal(direct({ ...lamp, beamWidth: 30 }), 0)
-  assert.equal(direct({ ...lamp, sourceSize: 0.1 }, speaker), 0)
+  assert.ok(direct({ ...lamp, sourceSize: 0.1 }, speaker) < direct({ ...lamp, sourceSize: 0.1 }))
   const partial = direct({ ...lamp, sourceSize: 6 }, speaker)
-  assert.ok(partial > 0 && partial < direct(lamp))
+  assert.ok(partial > 0 && partial < direct({ ...lamp, sourceSize: 6 }))
   const laser = { ...lamp, model: 'laser' }
   const divergent = { ...laser, beamWidth: 10 }
   near(direct(laser), 1)
+  const explicit = { ...laser, sourceSize: 0.5 }
+  assert.deepEqual(
+    paths(board(explicit, receiver)).segments(explicit),
+    paths(board(laser, receiver)).segments(laser),
+  )
+  const disk = { ...laser, sourceSize: 2 }
+  const launched = paths(board(disk, receiver))
+    .segments(disk)
+    .filter((s) => !s.depth)
+  assert.ok(launched.length > 1)
+  near(
+    launched.reduce((sum, r) => sum + r.startPower, 0),
+    1,
+  )
   const wide = paths(board(divergent, receiver))
   const weight = wide.receiver(receiver, 0)!.links[0].weight
   assert.ok(weight > 0 && weight < 1)
@@ -113,10 +123,94 @@ test('beam angle, source radius and divergence affect actual sensor exposure', (
 })
 
 test('a clear board returns diffuse light above the plate and also transmits below it', () => {
-  const lights = paths(board(lamp)).lights(lamp)
-  const returns = lights.filter((l) => l.kind === 'bounce')
-  assert.ok(returns.some((l) => l.pose.elements[13] > 0 && l.pose.elements[9] > 0.9))
-  assert.ok(returns.some((l) => l.pose.elements[13] < -2 && l.pose.elements[9] < -0.9))
-  const opaque = paths({ ...board(lamp), plateOpacity: 1 }).lights(lamp)
-  assert.ok(!opaque.some((l) => l.pose.elements[13] < -2))
+  const rays = paths(board(lamp)).segments(lamp)
+  assert.ok(rays.some((r) => r.diffuse && r.origin.y >= 0 && r.point.y > r.origin.y))
+  assert.ok(rays.some((r) => !r.diffuse && r.origin.y === -2 && r.point.y < -2))
+  const opaque = paths({ ...board(lamp), plateOpacity: 1 }).segments(lamp)
+  assert.ok(!opaque.some((r) => r.origin.y === -2 && r.point.y < -2))
+})
+
+test('only rays that intersect the finite mirror reflect, including a grazing beam', () => {
+  for (const b of [mirrorFixture(), mirrorFixture(5, 0, 16)]) {
+    const guide = paths(b),
+      source = b.parts[7]
+    const rays = guide.segments(source)
+    const primary = rays.filter((r) => !r.depth)
+    near(
+      primary.reduce((sum, r) => sum + r.startPower, 0),
+      guide.source(source)!.flux,
+    )
+    const reflected = new Map(rays.filter((r) => r.depth === 1 && !r.diffuse).map((r) => [r.origin, r]))
+    const hits = primary.filter((r) => r.aperture?.part === b.parts[8])
+    assert.ok(hits.length > 20 && hits.length < primary.length)
+    assert.ok(primary.some((r) => !r.surface && !reflected.has(r.point)))
+    for (const hit of hits) {
+      const outgoing = reflected.get(hit.point)!
+      near(outgoing.startPower, hit.power * 0.92)
+      const expected = hit.point.clone().sub(hit.origin).normalize().reflect(hit.normal!)
+      near(expected.dot(outgoing.point.clone().sub(outgoing.origin).normalize()), 1)
+    }
+  }
+})
+
+test('voltage changes actual ray energy, sensor reading and display by component', async () => {
+  const solver = await createSolver()
+  async function measure(v: number) {
+    const b = illuminationFixture('normal', v)
+    solver.configure(devices(b))
+    const readings = await solver.solve({})
+    const levels = Object.fromEntries(activeSources(b, readings).map((s) => [s.part.model, s.gain]))
+    const sensor = b.parts.find((p) => p.id === 'receiver')!
+    const light = readings.receiver.light!
+    near(detectorColor(b, sensor, readings).r, light)
+    near(light, paths(b).background(sensor) + 0.45 * levels.laser)
+    return levels
+  }
+  const low = await measure(2.5),
+    full = await measure(5)
+  for (const model of ['lamp', 'spotlight']) near(low[model] / full[model], 0.25)
+  near(low.led_green / full.led_green, 0.5)
+  assert.ok(low.laser / full.laser < 0.4 && low.laser > 0)
+  near(drive('lamp_3v', { voltage: 1.5, current: 0.05 }), 0.25)
+  near(drive('lamp_6v', { voltage: -3, current: -0.05 }), 0.25)
+  near(drive('rgb', { voltage: -3, current: -0.01 }), 0)
+  near(drive('laser', { voltage: 0.88, current: 0.004 }), 0)
+})
+
+test('a shaded solar panel receives redirected daylight only when sunlight reaches the mirror', () => {
+  const b = mirrorFixture()
+  const mirror = b.parts[8]
+  const panel = { ...receiver, model: 'solar_panel', x: 60, z: 60, control: 1 }
+  const shade = { ...panel, id: 'shade', z: 24, y: 10 }
+  const scene = (...parts: Part[]) => paths({ ...b, sun: [0, 0.3, -1], parts: [panel, shade, ...parts] })
+  near(scene().solar(panel), 0)
+  const g = scene(mirror)
+  assert.ok(g.daylight().some((s) => s.part === panel && s.depth === 1))
+  assert.ok(g.solar(panel) > 0.03)
+  near(scene(mirror, { ...shade, id: 'shutter', x: 24, y: 20 }).solar(panel), 0)
+})
+
+test('reflected sunlight drives the detector surface and both electrical sensor types', async () => {
+  const solver = await createSolver()
+  for (const model of ['photo', 'photodiode']) {
+    const b = sunFixture(model)
+    validate(b)
+    const t = b.parts[1]
+    const guide = paths(b)
+    const light = guide.background(t)
+    assert.ok(light > 0.3 && light < 0.4)
+    near(detectorColor(b, t, {}).r, light)
+    assert.ok(overlay(b, {}, 'light').some((mark) => mark.kind === 'ray'))
+    solver.configure(devices(b))
+    near((await solver.solve({})).target.light!, light)
+    near(paths({ ...b, ambient: 0 }).background(t), 0)
+    near(paths({ ...b, parts: [t] }).background(t), 0)
+  }
+})
+
+test('parallel rays from a wide laser divide one diffuse sampling budget', () => {
+  const laser = { ...lamp, model: 'laser', sourceSize: 2, control: 0 }
+  const packets = paths(board(laser)).segments(laser)
+  const diffuse = packets.filter((r) => r.depth === 1 && r.diffuse)
+  assert.ok(diffuse.length > 0 && diffuse.length <= 128)
 })

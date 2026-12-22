@@ -122,3 +122,22 @@ npm run dev
 ```
 
 In the Chinese web editor at 1360 × 850 and device scale 1, keep Fine quality and the default camera. Import each file, step 50 ms once, and capture the editor. For the last image start with Fog, expand Environment → World → Board surface, set the tint to `#c8ecff`, reflectivity to 78% and roughness to 12%. Reset the simulation and step once. The reference PNGs are converted from Browser MCP JPEG captures.
+
+### Ray tracing and rated output
+
+The [5 V spotlight](lighting/rays-center.png) hits the mirror and turns right. [Adding a speaker](lighting/rays-blocked.png) cuts off the reflected leg. With the same aim and brightness setting, [2.5 V](lighting/rays-low.png) delivers [25% of rated power](lighting/rays-inspector.png). The [four-source view](lighting/rays-haze.png) also shows the lamp, green LED and split laser in haze.
+
+From `web/`, generate temporary test files with the following command. Use a 1360 × 850 viewport at 1× scale, Chinese UI, Fine quality and the default camera. Import each file and step once for 50 ms. Select the spotlight in the low-voltage case to inspect the reading.
+
+```sh
+node --import tsx --input-type=module <<'JS'
+import { writeFileSync } from 'node:fs'
+import { illuminationFixture, mirrorFixture } from './tests/illuminationFixture.ts'
+const blocked = mirrorFixture()
+blocked.parts.push({ model: 'speaker', id: 'blocker', x: 48, y: 0, z: 60, turn: 0 })
+const boards = { center: mirrorFixture(), low: mirrorFixture(2.5), blocked, haze: illuminationFixture('haze') }
+for (const [name, board] of Object.entries(boards)) {
+  writeFileSync('build/ray-' + name + '.json', JSON.stringify({format:'circuitslib-1', board, charges:{}, tick:0, running:false}))
+}
+JS
+```

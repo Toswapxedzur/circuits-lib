@@ -6,9 +6,10 @@ import { devices } from '../src/board'
 import { fitShadow } from '../src/render'
 import { loadAssets } from '../src/render/models'
 import { Instances } from '../src/render/instances'
-import { emission, powered, Optics, sourcePose } from '../src/render/optics'
+import { emission, Optics, sourcePose } from '../src/render/optics'
 import { vertex, surface } from '../src/render/shader'
-import { direct } from '../src/render/lights'
+import { drive } from '../src/emitterPower'
+const direct = 16
 
 const query = new URLSearchParams(location.search)
 const spreadStudy = query.has('spread')
@@ -71,6 +72,9 @@ function solve(worker, board, version) {
 // Keep the editor's shadow filter, atlas sampling and baked directional shading.
 // Split the default shadow floor and remaining sunlight into independent gains.
 const shader = surface + `
+uniform int lightCount;
+uniform vec4 posRange[${direct}];
+uniform vec3 lightColor[${direct}];
 uniform vec3 gains;
 uniform float spread;
 uniform vec3 axis[${direct}];
@@ -170,7 +174,7 @@ async function run() {
     if (column) for (const p of board.parts)
       if (p.model === 'switch' || p.model === 'generator') p.control = 0
     const readings = await solve(worker, board, column)
-    const sources = board.parts.filter(p => emission(p) && powered(readings[p.id]))
+    const sources = board.parts.filter(p => emission(p) && drive(p.model, readings[p.id]) > 0)
     if (sources.length !== (column ? 0 : 6)) throw Error('Unexpected light count ' + sources.length)
     uniforms.lightCount.value = sources.length
     sources.forEach((p,i) => {

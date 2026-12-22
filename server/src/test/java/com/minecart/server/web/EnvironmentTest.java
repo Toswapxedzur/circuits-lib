@@ -33,15 +33,26 @@ class EnvironmentTest {
                 """).getAsJsonObject();
     }
 
+    @Test void ratedPowerForwardCurrentAndLaserThreshold() {
+        assertEquals(.25, WebCircuit.drive("lamp_3v", .05, 1.5), 1e-9);
+        assertEquals(.25, WebCircuit.drive("lamp_6v", -.05, -3), 1e-9);
+        assertEquals(.5, WebCircuit.drive("led_green", .01, 2.2));
+        assertEquals(0, WebCircuit.drive("rgb", -.01, -2.2));
+        assertEquals(0, WebCircuit.drive("laser", .004, .88));
+        assertEquals(.5, WebCircuit.drive("laser", .012, 2.64), 1e-9);
+    }
+
     @Test void temperatureAppliesToBothPassesAndDoesNotLeakBetweenWorlds() {
         var standard = new WebCircuit(input(), Map.of(), 10);
         for (int temp : new int[]{125, -40}) {
             var request = input();
             request.getAsJsonObject("board").addProperty("temperature", temp);
             var hot = new WebCircuit(request, Map.of(), 10);
-            double adjusted = .05 / (1 + .0001 * (temp - 27));
+            double gain = 1 / (1 + .0001 * (temp - 27));
+            double light = Math.min(1, .25 + .75 * gain);
+            double adjusted = 5 * gain / (100 + 99900 * (1 - light));
             var first = hot.step(Map.of(), null);
-            assertEquals(1.0, first.get("p").light());
+            assertEquals(light, first.get("p").light(), 1e-7);
             assertEquals(adjusted, first.get("p").current(), 1e-7);
             assertEquals(.05, standard.step(Map.of(), null).get("p").current(), 1e-7);
             assertEquals(adjusted, hot.step(Map.of(), first).get("p").current(), 1e-7);

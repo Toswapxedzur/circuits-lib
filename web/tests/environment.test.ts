@@ -66,11 +66,13 @@ test('ngspice applies temperature to series resistances, including sensor correc
   const solver = await createSolver()
   for (const temp of [125, -40, undefined]) {
     solver.configure(plan, temp)
-    const adjusted = 0.05 / (1 + 0.0001 * ((temp ?? 27) - 27))
+    const gain = 1 / (1 + 0.0001 * ((temp ?? 27) - 27))
+    const light = Math.min(1, 0.25 + 0.75 * gain)
+    const adjusted = (5 * gain) / (100 + 99900 * (1 - light))
     for (const feedback of [undefined, { p: 1 }]) {
       const readings = await solver.solve({}, feedback)
       assert.ok(Math.abs(readings.p.current - adjusted) < 1e-7)
-      assert.ok(Math.abs(readings.lamp.current - adjusted * 2) < 1e-7)
+      assert.ok(Math.abs(readings.lamp.current - gain * 0.1) < 1e-7)
     }
   }
 })
@@ -179,8 +181,7 @@ test('local graphics and named camera recall preserve fit offset and project in 
   }
   current = { ...board, cols: 1, rows: 1, parts: [{ model: 'cover', id: 'p', x: 0, y: 0, z: 0, turn: 0 }] }
   frame!(performance.now())
-  for (const x of [-10.5, 10.5])
-    for (const z of [-8.5, 8.5]) assert.ok(viewport3D.projectPoint(x, 7, z))
+  for (const x of [-10.5, 10.5]) for (const z of [-8.5, 8.5]) assert.ok(viewport3D.projectPoint(x, 7, z))
   entries.set(graphicsKey, '{')
   assert.deepEqual(loadGraphics(), defaults)
   viewport3D.dispose()

@@ -60,7 +60,7 @@ const hints: Record<Layer, () => string> = {
   field: () =>
     t('Local magnetic direction · ⊙ out of board · ⊗ into board.', '局部磁场方向 · ⊙ 垂直向外 · ⊗ 垂直向内'),
   light: () =>
-    t('Powered laser rays and direct paths to sensors.', '显示通电激光器的光束和直达传感器的光路。'),
+    t('Laser beams and light paths reaching sensors.', '显示激光束和到达传感器的光路。'),
 }
 
 const format = (value: number) => String(Number(value.toPrecision(4)))

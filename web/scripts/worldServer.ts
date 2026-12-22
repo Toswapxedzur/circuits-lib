@@ -20,6 +20,9 @@ interface Request {
   dispose?: boolean
 }
 const rooms = new Map<string, PhysicalWorld>()
+// Each request decodes a fresh board. Keep only the last compiled netlist
+// per room, never a retained ray scene. Reuse requires identical inputs.
+const plans = new WeakMap<PhysicalWorld, { key: string; devices: ReturnType<typeof devices> }>()
 let ready: ReturnType<typeof loadBullet> | undefined
 const bullet = () =>
   (ready ??= loadBullet(
@@ -41,7 +44,14 @@ async function compute(request: Request) {
   if (request.sample && readings) runtime = finishSample(board, runtime, readings)
   else if (readings || physics) runtime = await world.advance(board, runtime, readings ?? {}, physics)
   validateRuntime(board, runtime)
-  return { runtime, devices: devices({ ...board, runtime }) }
+  const scene = { ...board, runtime }
+  const key = JSON.stringify(scene)
+  let plan = plans.get(world)
+  if (plan?.key !== key) {
+    plan = { key, devices: devices(scene) }
+    plans.set(world, plan)
+  }
+  return { runtime, devices: plan.devices }
 }
 for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
   try {

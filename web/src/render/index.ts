@@ -1,14 +1,14 @@
+import { paths } from '../lightPaths'
 import { airOf } from '../illumination'
 import { updatePlate } from './baseboard'
 import { Finish } from './finish'
-import { Occlusion } from './occlusion'
 import { Volume } from './volume'
 import * as T from 'three'
 import type { Board, Part, Readings } from '../types'
 import { defaults, defaultSun, pixelRatio, type Graphics } from '../viewSettings'
 import { Fibres } from './fibre'
 import { Instances } from './instances'
-import { Lights } from './lights'
+import { activeSources, type RadiantSource } from './lights'
 import { Optics } from './optics'
 import { loadAssets } from './models'
 import { Previews } from './previews'
@@ -74,10 +74,10 @@ export async function createRenderer(
   const camera = new T.PerspectiveCamera(55, 1, 0.1, 10000)
   const ray = new T.Raycaster()
   const stats = { drawCalls: 0, triangles: 0, lights: 0, shadowPasses: 0, entities: 0 }
-  const lights = new Lights()
+  let lights: Pick<RadiantSource, 'gain' | 'segments'>[] = []
   const finish = new Finish(gl)
   let graphics = defaults
-  const occlusion = new Occlusion()
+
   const sun = new T.Vector3()
   const octant = { value: 0 }
   const shadowCam = new T.OrthographicCamera()
@@ -92,20 +92,11 @@ export async function createRenderer(
     atlas: { value: atlas },
     octant,
     sun: { value: sun },
-    extinction: { value: 0 },
+
     ambientLight: { value: 1 },
     shadows: { value: true },
     shadowDepth: { value: null as T.DepthTexture | null },
     sunProjection: { value: new T.Matrix4() },
-    lightCount: lights.lightCount,
-    posRange: lights.posRange,
-    lightColor: lights.color,
-    axes: lights.axes,
-    profiles: lights.profiles,
-    directions: lights.directions,
-    localDepth: occlusion.texture,
-    grid: lights.grid,
-    cellSize: lights.cellSize,
   }
   function material(transparent = false, opacity = 1) {
     return new T.ShaderMaterial({
@@ -134,7 +125,7 @@ export async function createRenderer(
     face: { value: [] },
   })
   plate.depthWrite = true
-  const volume = new Volume(finish.depth, occlusion.texture)
+  const volume = new Volume(finish.depth)
   const instances = new Instances(models, solid, glass, plate, clear)
   const fibres = new Fibres(instances.scene, models, glass)
   const optics = new Optics(instances.scene, models.get('$light')!.solid!)
@@ -175,7 +166,7 @@ export async function createRenderer(
       sheetSize.set(board.cols * 12, board.rows * 12)
       updatePlate(plate, board, graphics.plate)
       const air = airOf(board)
-      uniforms.extinction.value = air.extinction
+
       const edited =
         board.parts !== lastBoard?.parts ||
         board.cols !== lastBoard.cols ||
@@ -183,7 +174,10 @@ export async function createRenderer(
         (uniforms.shadows.value && shadowDirty)
       if (edited || board !== lastBoard || readings !== lastReadings) {
         fibres.update(board)
-        lights.update(board, readings)
+        const local = activeSources(board, readings)
+        const gain = board.ambient ?? 1
+        const segments = gain && board.parts.length ? paths(board).daylight() : []
+        lights = segments.length ? [...local, { gain, segments }] : local
         optics.update(board, readings)
         fields.update(board, readings)
         stats.entities = board.runtime ? Object.keys(board.runtime.bodies).length : 0
@@ -219,18 +213,15 @@ export async function createRenderer(
         shadowDirty = false
         stats.shadowPasses++
       }
-      occlusion.draw(gl, instances.scene, lights.casters, edited, moving)
       finish.draw(
         instances.scene,
         camera,
-        graphics.volumes && lights.volumes.length
-          ? () => volume.draw(gl, camera, lights.volumes, air, graphics.quality)
-          : undefined,
+        lights.length ? () => volume.draw(gl, camera, lights, air, graphics.volumes) : undefined,
       )
       previews.ghost(camera, ghost, valid, dt)
       stats.drawCalls = gl.info.render.calls
       stats.triangles = gl.info.render.triangles
-      stats.lights = lights.count.value
+      stats.lights = lights.length
     },
     pick(ndc) {
       camera.updateMatrixWorld()
@@ -243,7 +234,7 @@ export async function createRenderer(
       fibres.dispose()
       optics.dispose()
       volume.dispose()
-      occlusion.dispose()
+
       finish.dispose()
       instances.dispose()
       previews.dispose()
@@ -251,19 +242,7 @@ export async function createRenderer(
         model.solid?.dispose()
         model.glass?.dispose()
       }
-      for (const resource of [
-        solid,
-        glass,
-        clear,
-        plate,
-        clouds,
-        depth,
-        atlas,
-        target,
-        lights.grid.value,
-        lights.directions.value,
-      ])
-        resource.dispose()
+      for (const resource of [solid, glass, clear, plate, clouds, depth, atlas, target]) resource.dispose()
       gl.dispose()
     },
   }

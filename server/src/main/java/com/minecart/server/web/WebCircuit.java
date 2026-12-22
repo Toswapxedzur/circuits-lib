@@ -81,6 +81,7 @@ final class WebCircuit {
     private final ServerWorld world = level.createWorld();
     private final Map<String, CircuitEdge> edges = new LinkedHashMap<>();
     private final Map<String, Double> disconnectedCharges = new HashMap<>();
+    private final Map<String, String> emitters = new HashMap<>();
     private final Map<String, Sensor> sensors = new LinkedHashMap<>();
     final JsonObject board;
     final JsonArray devices;
@@ -339,7 +340,6 @@ final class WebCircuit {
         String mode = string(board, "mode");
         if (board.has("temperature")) world.setTemperatureCelsius(board.get("temperature").getAsDouble());
         double ambient = mode.equals("3d") && board.has("ambient") ? board.get("ambient").getAsDouble() : 1;
-        Set<String> emitters = new HashSet<>();
         Set<String> driven = new HashSet<>();
         byId.forEach((id, part) -> {
             if (part.has("motor") && bool(part, "motor")) driven.add(id);
@@ -358,7 +358,7 @@ final class WebCircuit {
             int separator = id.indexOf('~');
             String owner = separator < 0 ? id : id.substring(0, separator);
             JsonObject part = byId.get(owner);
-            require(part != null && device.size() == (device.has("optical") ? 5 : 4));
+            require(part != null && device.size() == 4 + (device.has("optical") ? 1 : 0) + (device.has("emitter") ? 1 : 0));
             Model model = CATALOG.get(string(part, "model"));
             if (separator >= 0) {
                 require(computed && model.electrical.equals("EXPANSION") && !loose(part) && !expansionCapacitor(model)
@@ -368,17 +368,24 @@ final class WebCircuit {
             Kind kind = Kind.valueOf(string(device, "kind"));
             double[] coords = numbers(device, "xz", 64, COORD_LIMIT);
             double[] params = numbers(device, "params", 2, 1e12);
-            validateDevice(model, part, mode.equals("2d"), kind, coords, params, ambient, computed, driven.contains(id));
+            // Only a geometry plan from the trusted worker can augment a
+            // sensor's manual background with redirected sunlight.
+            Double irradiance = computed && device.has("optical")
+                    ? number(device.getAsJsonObject("optical").get("base"), 0, 1) : null;
+            validateDevice(model, part, mode.equals("2d"), kind, coords, params, ambient, computed, driven.contains(id), irradiance);
             // A loose or tripped capacitor has no native edge, but retains its
             // last committed charge until it is reconnected or explicitly reset.
             if (kind == Kind.NONE && (model.electrical.equals("CAPACITOR") || expansionCapacitor(model))) {
                 disconnectedCharges.put(id, charges.getOrDefault(id, 0.0));
             }
-            if (kind != Kind.NONE && (model.electrical.equals("LED") || model.electrical.equals("LAMP"))) emitters.add(id);
-            if (computed && model.model.equals("signal") && kind == Kind.DIODE) emitters.add(id);
+            if (kind != Kind.NONE && (model.electrical.equals("LED") || model.electrical.equals("LAMP"))) emitters.put(id, model.model);
+            if (computed && model.model.equals("signal") && kind == Kind.DIODE) emitters.put(id, model.model);
+            if (device.has("emitter")) {
+                require(computed && string(device, "emitter").equals(emitters.get(id)));
+            }
             if (device.has("optical")) {
                 require(mode.equals("3d") && (kind == Kind.SOLAR || kind == Kind.RESISTOR));
-                sensors.put(id, parseSensor(device.getAsJsonObject("optical"), part, params, ambient));
+                sensors.put(id, parseSensor(device.getAsJsonObject("optical"), part, params, ambient, computed));
             }
             float[] xz = new float[coords.length];
             // Quantize as doubles like the browser before narrowing to core floats. A pin
@@ -396,7 +403,7 @@ final class WebCircuit {
         }
         require(seen.containsAll(byId.keySet()));
         // Sources may follow their sensors. A loose or tripped lamp cannot emit.
-        for (Sensor sensor : sensors.values()) require(emitters.containsAll(sensor.links.keySet()));
+        for (Sensor sensor : sensors.values()) require(emitters.keySet().containsAll(sensor.links.keySet()));
         var result = PhysicalCircuitBuilder.build(world, plan);
         result.edges().forEach((key, edge) -> {
             if (key < 0) return;
@@ -413,14 +420,14 @@ final class WebCircuit {
         }
     }
 
-    private static Sensor parseSensor(JsonObject input, JsonObject part, double[] params, double ambient) {
+    private static Sensor parseSensor(JsonObject input, JsonObject part, double[] params, double ambient, boolean computed) {
         String model = string(input, "kind");
         require(input.size() == 3 && model.equals(string(part, "model"))
                 && Set.of("photo", "photodiode", "solar_panel").contains(model));
         double base = number(input.get("base"), 0, 1);
         double initial = model.equals("solar_panel") ? params[0]
                 : ambient * (part.has("control") ? part.get("control").getAsDouble() : 1);
-        require(initial == base);
+        require(initial == base || (computed && !model.equals("solar_panel") && base > initial));
         JsonArray links = input.getAsJsonArray("links");
         require(links.size() <= 32);
         Map<String, Double> weights = new LinkedHashMap<>();
@@ -428,7 +435,7 @@ final class WebCircuit {
             JsonObject link = item.getAsJsonObject();
             String id = string(link, "id");
             require(link.size() == 2 && !weights.containsKey(id));
-            weights.put(id, number(link.get("weight"), 0, 1));
+            weights.put(id, number(link.get("weight"), 0, computed ? 320.001 : 1));
         }
         return new Sensor(model, base, weights);
     }
@@ -470,7 +477,7 @@ final class WebCircuit {
 
     /** A peer must not supply one board for rendering and another for simulation. */
     private static void validateDevice(Model spec, JsonObject part, boolean flat, Kind kind, double[] coords,
-                                       double[] params, double ambient, boolean computed, boolean driven) {
+                                       double[] params, double ambient, boolean computed, boolean driven, Double irradiance) {
         if (loose(part)) {
             require(!flat && kind == Kind.NONE && params.length == 0 && coords.length == 0);
             return;
@@ -535,7 +542,7 @@ final class WebCircuit {
         if (spec.model.startsWith("varres_")) expected[0] = 10 + 990 * control;
         // Only bounded mesh-sampled irradiance enters the native model.
         if (kind == Kind.SOLAR && !flat) expected[0] = params[0];
-        double light = ambient * (part.has("control") ? control : 1);
+        double light = irradiance != null ? irradiance : ambient * (part.has("control") ? control : 1);
         switch (spec.model) {
             case "generator", "mic" -> expected[0] *= control;
             case "photo" -> expected[0] = 100 + 99900 * (1 - light);
@@ -613,6 +620,19 @@ final class WebCircuit {
         return readings;
     }
 
+    // Same normalized terminal model as web/src/emitterPower.ts.
+    static double drive(String model, double current, double voltage) {
+        return switch (model) {
+            case "laser" -> Math.min(2, Math.max(0, (current - .004) / .016));
+            case "led", "led_green", "rgb" -> Math.min(2, Math.max(0, current / .020));
+            case "signal" -> Math.min(1, Math.max(0, current / .020));
+            default -> {
+                double rated = model.equals("lamp_3v") ? .3 : model.equals("lamp_6v") ? .6 : .5;
+                yield Math.min(2, Math.abs(current * voltage) / rated);
+            }
+        };
+    }
+
     // Sample all emitters together, then correct changed circuits at most once.
     // Replay only their electrical solve from the same charge, never a second level tick.
     private void correctLight(Map<String, Double> lights, Map<String, Double> charges) {
@@ -622,7 +642,10 @@ final class WebCircuit {
             double light = sensor.base;
             for (var link : sensor.links.entrySet()) {
                 CircuitEdge source = edges.get(link.getKey());
-                if (source != null && Math.abs(source.getCurrent().getValue()) > 1e-4) light += link.getValue();
+                if (source != null) {
+                    double v = source.getStart().getVoltage().getValue() - source.getEnd().getVoltage().getValue();
+                    light += link.getValue() * drive(emitters.get(link.getKey()), source.getCurrent().getValue(), v);
+                }
             }
             light = Math.min(1, light);
             if (light != prior) {

@@ -4,7 +4,7 @@ import { devices, snap } from '../src/board'
 import { paths } from '../src/lightPaths'
 import { LightGeometry } from '../src/lightGeometry'
 import { Vector3 } from 'three'
-import { Lights } from '../src/render/lights'
+import { activeSources } from '../src/render/lights'
 import { validate } from '../src/worlds'
 import type { Board, Part } from '../src/types'
 
@@ -73,17 +73,20 @@ test('only optical components cast local light, with a directed cone even in cro
   const lamps = Array.from({ length: 20 }, (_, i) => ({ ...part('lamp', 12 * i, 0), id: 'lamp-' + i }))
   const spot = { ...part('spotlight', 84, 84, 25 / 65), beamWidth: 64, turn: 1 }
   const b = board(...lamps, spot, part('battery', 48, 48), part('resistor', 12, 36))
-  const lights = new Lights()
-  lights.update(b, Object.fromEntries(b.parts.map((p) => [p.id, { current: 0.02, voltage: 3 }])))
-  assert.equal(lights.count.value, 21)
-  assert.equal(lights.spots.length, 1)
-  assert.equal(lights.spots[0].slot, 1)
-  const data = lights.directions.value.image.data!
-  assert.equal(data[0], 1)
-  assert.ok(Math.abs(data[6] - Math.cos((32 * Math.PI) / 180)) < 1e-6)
-  assert.equal(data[3], 1)
-  lights.grid.value.dispose()
-  lights.directions.value.dispose()
+  const active = activeSources(
+    b,
+    Object.fromEntries(b.parts.map((p) => [p.id, { current: 0.02, voltage: 3 }])),
+  )
+  assert.equal(active.length, 21)
+  const directed = active.filter((s) => s.kind === 'spot')
+  assert.equal(directed.length, 1)
+  const emitted = directed[0].segments.filter((s) => s.depth === 0)
+  assert.ok(emitted.length >= 1024)
+  assert.ok(
+    emitted.every(
+      (s) => s.point.clone().sub(s.origin).normalize().x >= Math.cos((32 * Math.PI) / 180) - 1e-6,
+    ),
+  )
 })
 
 test('double-sided artwork and raised board posts interrupt the beam', () => {

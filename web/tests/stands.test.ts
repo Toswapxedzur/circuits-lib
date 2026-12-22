@@ -76,7 +76,7 @@ test('panels reflect before opacity, keep tint on both paths, and leave an empty
   assert.equal(scene({ empty: true }).beam(laser)?.part, ahead)
 })
 
-test('solar samples and projected cones share the tint and attenuation of panel rays', () => {
+test('solar samples and individual rays share the tint and attenuation of panel rays', () => {
   const sun = part('solar_panel', 48, 48)
   const lit = (opacity: number) =>
     paths({
@@ -88,11 +88,15 @@ test('solar samples and projected cones share the tint and attenuation of panel 
   near(lit(1), 0)
   const spot = part('spotlight', 48, 24)
   const guide = paths(board(spot, { ...panel, color: '#ff0000' }, right))
-  const cones = guide.lights(spot).filter((l) => l.kind === 'spot' && l.depth === 1)
-  assert.equal(cones.length, 2)
-  near(cones[0].power, 2 * cones[1].power)
-  assert.deepEqual(cones[0].color, [1, 0, 0])
-  assert.deepEqual(guide.routes(right, spot.id)[0].color, cones[0].color)
+  const segments = guide.segments(spot)
+  const paneHit = segments.find((s) => s.aperture?.part === panel || s.aperture?.part.id === panel.id)!
+  const outputs = segments.filter((s) => s.origin === paneHit.point)
+  assert.equal(outputs.length, 2)
+  near(outputs[0].power, 2 * outputs[1].power)
+  assert.deepEqual(outputs[0].color, [1, 0, 0])
+  assert.ok(
+    guide.routes(right, spot.id).some((r) => r.points.length === 3 && r.color[1] === 0 && r.color[2] === 0),
+  )
 })
 
 test('all seven tube powers focus or diverge off-axis rays and a flat tube passes straight through', () => {
@@ -133,7 +137,7 @@ test('a fitted fibre follows a powered tube and a relay can bridge more than one
 test('the lit signal lens uses its own branch current and the measured position', () => {
   const signal = part('signal', 48, 24)
   const b = board(signal, ahead)
-  assert.equal(paths(b).lights(signal).length, 0)
+  assert.equal(paths(b).segments(signal).length, 0)
   for (const [lens, x] of [
     ['red', 42],
     ['amber', 48],
@@ -143,14 +147,14 @@ test('the lit signal lens uses its own branch current and the measured position'
     const guide = paths(scene)
     const branch = lens === 'red' ? signal.id : signal.id + '~' + lens
     assert.equal(guide.receiver(ahead, 0)?.links[0].id, branch)
-    const [light] = guide.lights(signal)
+    const light = guide.source(signal)!
     const lit = activeSources(scene, { [branch]: { voltage: 3, current: 0.01 } })
-    assert.equal(lit[0][0], light)
+    assert.equal(lit[0].segments, guide.segments(signal))
     assert.equal(activeSources(scene, {}).length, 0)
     near(light.pose.elements[12], x)
     near(light.pose.elements[13], 10.5)
     near(light.pose.elements[14], 27.5)
-    near(light.power, 0.35)
+    near(lit[0].gain, 0.5)
     assert.deepEqual(guide.routes(ahead, branch)[0].color, light.color)
   }
 })
