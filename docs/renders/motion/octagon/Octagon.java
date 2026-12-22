@@ -139,7 +139,7 @@ public final class Octagon extends ApplicationAdapter {
             String id=i==0?"road":"rail";
             int y=171+i*478;
             s.rule(y);
-            s.label(i==0?"Road    B / B / A / A":"Rail    D / H / D / D",48,y+48,32,LIGHT);
+            s.label(i==0?"Road    B / A / C / H":"Rail    A / A / C / H",48,y+48,32,LIGHT);
             s.place(pic(id+"_open",9,172,69,80),507,y+257,928,420);
             try(var stage=new Stage(id+"_fit",11,101,51,109,new Vector3(0,17,0))) {
                 s.place(PartsStudy.trim(stage.frame(0)),1432,y+257,832,422);
@@ -155,7 +155,7 @@ public final class Octagon extends ApplicationAdapter {
             for(int i=0;i<frames.length;i++) {
                 var p=new Sensors.Sheet(1280,486);
                 center(p,"Road wheel    /    B",320,57,29,LIGHT);
-                center(p,"Rail wheel    /    D",960,57,29,LIGHT);
+                center(p,"Rail wheel    /    A",960,57,29,LIGHT);
                 for(int k=0;k<2;k++) {
                     var stage=k==0?road:rail;
                     var image=stage.frame(-360f*i/frames.length).getSubimage(162,164,636,392);

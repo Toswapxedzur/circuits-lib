@@ -1,6 +1,6 @@
 # Octagonal wheels and square shafts
 
-Current design study for review. Each family has eight independent options. Letters are local to this revision. The [earlier four-option study](../README.md) records the previous geometry and physical references.
+The owner selected **road wheel B, train wheel A, shaft A, bearing C and hub H** from revision `f96eb0f` for the design set. See the [assembled choices](fit.png) and [rotation preview](turn.gif). Each family has eight independent options. Letters are local to this revision. The [earlier four-option study](../README.md) records the previous geometry and physical references.
 
 [Road wheels](road.png) · [Train wheels](rail.png) · [Square shafts](axle.png) · [Bearings](bearing.png) · [Wheel hubs](hub.png)
 
@@ -20,7 +20,7 @@ The spokes, discs, vents and counterweight use whole pixels on the same grid as 
 
 - Both tyre and rail tread measure 24 model pixels between opposite flats. The inboard rail flange measures 28. In [front view](faces.png) every outer contour has eight straight edges. An octagon extends farther at its corners. Allow approximately 13 px of radial clearance for the tyre and 15.2 for the flange.
 - The orange wheel socket takes a 6 × 6 hub shank. The 4 × 4 opening runs through the hub and fits the 48 px shaft. The stationary bearing opening is 6 × 6. The rotating shaft spans at most 5.66 px across it.
-- The [assembled examples](fit.png) use road B with shaft B, bearing A and hub A, and train D with shaft H, bearing D and hub D. In the [loop](turn.gif), the complete wheel, hub and shaft rotate together about the fixed bearing centre. The offset pin on train D follows the wheel.
+- The [assembled examples](fit.png) use road B and train A with plain shaft A, split bearing C and two-bolt hub H. In the [loop](turn.gif), the complete wheel, hub and shaft rotate together about the fixed bearing centre.
 - These are visual prototypes. For smooth travel, use a circular rolling radius of 12 px for contact and preserve the octagon in the artwork. Rail constraint, contact physics and joint retention remain design decisions for implementation.
 
 ## Editable models

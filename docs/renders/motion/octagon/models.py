@@ -113,6 +113,6 @@ def demo(models,key,v,sv,bv,hv):
 if __name__=='__main__':
     models={(k,i):make(k,i) for k in FAMILIES for i in range(8)}
     verify(models)
-    demo(models,'road',1,1,0,0)
-    demo(models,'rail',3,7,3,3)
+    demo(models,'road',1,0,2,7)
+    demo(models,'rail',0,0,2,7)
     preview.write_preview(WORK,['\t'.join([key,title,*names]) for key,(title,names) in FAMILIES.items()])
