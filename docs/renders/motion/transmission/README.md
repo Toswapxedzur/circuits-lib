@@ -1,6 +1,6 @@
 # Gear, pulley and belt studies
 
-Choose one letter independently from each sheet. The eight gear options share one tooth count, and the eight pulley options share one drum size. That keeps the size and speed ratio constant while comparing the visible designs.
+Choose each letter independently. The [size comparison](sizes.png) illustrates gear C, pulley C and belt F. All 24 options have three generated sizes. The original comparison sheets below show the smallest examples. No letter or size has been selected yet.
 
 | Part | Differences | Editable models |
 | --- | --- | --- |
@@ -9,6 +9,24 @@ Choose one letter independently from each sheet. The eight gear options share on
 | [3 · Belts](belt.png) | A is flat rubber, B is leather, C has two bands, D has transverse notches, E has longitudinal ribs, F has cleats, G is narrow woven fabric and H has raised grip pads. The textured surfaces face outwards. All run on smooth drums. | [Belt path and surfaces](belt.py) |
 
 [Front and side views](profiles.png) · [Shaft and bearing assemblies](fit.png) · [Motion comparison](drive.gif)
+
+## Scaling the same drawing
+
+[All gear sizes](gear-sizes.png) · [All pulley sizes](pulley-sizes.png) · [All belt sizes](belt-sizes.png) · [Mixed gear motion](ratios.gif)
+
+The three columns use the same camera scale within each sheet. The examples are proposed sizes for comparison. Each letter keeps its material, socket, face design and working details. The 4 × 4 shaft opening stays fixed. The [baseboard](../../baseboard/README.md) and [square optics](../../square/README.md) use the same pixel scale across sizes.
+
+| Dimension | Small | Medium | Large |
+| --- | --- | --- | --- |
+| Gear teeth | 8 | 16 | 24 |
+| Gear pitch radius | 12 px | 24 px | 36 px |
+| Pulley diameter across the drum flats | 20 px | 32 px | 44 px |
+| Belt example, shaft spacing | 3 studs | 4 studs | 5 studs |
+
+- **Gears.** The size parameter in `gear.draw` sets the number of teeth to 8, 16 or 24. Each tooth is four pixels wide. Its tip sits one pixel beyond the pitch radius. The roots extend into the eight-sided rim. Shaft spacing is the sum of the two pitch radii. All six size pairings were checked over one tooth pitch. In [the loop](ratios.gif), B turns once, C turns half a revolution the other way, and E turns one third of a revolution in B’s direction. The train then reverses. These are example letters.
+- **Pulleys.** The radius argument to `pulley.draw` changes the drum. Flange height, belt lane and socket dimensions stay fixed within a letter. The openings and spokes are redrawn on the model grid.
+- **Belts.** The `radius` and `pitch` arguments to `belt.draw` set the radius of two equal drums and the distance between their axes independently. The three examples pair the drum and spacing in the same column. Longer loops repeat ribs, pads or cleats at their original scale. The path assumes parallel shafts and equally phased octagons. Unequal drums need a separate wrap and tension study.
+- **Clearance.** The size sheets show loose parts. When a drive extends over a board the supports must raise the shaft enough to clear the full swept outline. For example, allow more than 37 pixels below the 24-tooth gear axis. The bearing assembly below demonstrates the small case.
 
 ## Fit and motion
 
@@ -26,6 +44,6 @@ The orange [mechanical socket](socket_art.py) has a 4 × 4 opening for [shaft A]
 
 ## Rebuild and checks
 
-Run `sh docs/renders/motion/transmission/render.sh` in the design checkout with JDK 21 and the display distribution installed. Append `still` to skip the GIF. Intermediate assets live under `display/build/transmission`.
+Run `sh docs/renders/motion/transmission/render.sh` in the design checkout with JDK 21 and the display distribution installed. Append `still` to skip both GIFs. Intermediate assets live under `display/build/transmission`.
 
-[models.py](models.py) checks distinct geometry, shaft fit, bearing placement, lane widths and tooth separation across one repeating pitch. [belt.py](belt.py) checks the supporting tangents and loop length at each displayed angle. [Transmission.java](Transmission.java) renders the comparison sheets and the 48-frame motion loop using the project renderer.
+[models.py](models.py) checks distinct geometry, shaft fit, bearing placement, lane widths and tooth separation across one repeating pitch. [belt.py](belt.py) checks the supporting tangents and loop length at each displayed angle. [Transmission.java](Transmission.java) renders the comparison sheets and the 48-frame and 72-frame motion loops using the project renderer.

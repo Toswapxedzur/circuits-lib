@@ -74,6 +74,62 @@ public final class Transmission extends ApplicationAdapter {
         }
     }
 
+    BufferedImage sizePic(String key,int option,int size,int scale) {
+        String id=key+"_"+option+(size==1?"":"_s"+size);
+        return switch(key) {
+            case "gear" -> pic(id,scale,28,20,100);
+            case "pulley" -> pic(id,scale,53,29,100);
+            default -> pic(id,scale,12,99,96);
+        };
+    }
+
+    void sizes() throws IOException {
+        var all=new Sensors.Sheet(2052,1542);
+        all.label("One pixel scale across three sizes",42,74,47,LIGHT);
+        center(all,"4 × 4 shaft",1840,71,32,CLASS);
+        int[] starts={100,697,1136}, choices={2,2,5}, xs={290,914,1660};
+        int row=0;
+        for(String line:Files.readAllLines(SRC.resolve("index.tsv"))){
+            String[] fields=line.split("\t");
+            String key=fields[0];
+            int option=choices[row], top=starts[row];
+            boolean gear=row==0,belt=row==2;
+            int scale=gear?7:belt?4:8;
+            int height=gear?610:belt?284:510;
+            var s=new Sensors.Sheet(2480,112+4*height);
+            String[] labels=gear?new String[]{"8 teeth","16 teeth","24 teeth"}:
+                            belt?new String[]{"3 studs","4 studs","5 studs"}:
+                            new String[]{"20 px","32 px","44 px"};
+            String measure=gear?"Tooth count":"Drum width across flats";
+            s.label(fields[1],42,69,46,LIGHT);
+            if(belt)center(s,"Drum size and shaft spacing     /     20 px at 3 studs     ·     32 px at 4 studs     ·     44 px at 5 studs",1560,66,32,MUTED);
+            else center(s,measure+"    /    "+String.join("    ·    ",labels),1825,66,32,MUTED);
+            all.rule(top);
+            all.label(fields[1]+"    "+(char)('A'+option),42,top+49,33,CLASS);
+            for(int size=1;size<=3;size++){
+                int x=xs[size-1], y=top+(gear?310:belt?192:224);
+                var art=sizePic(key,option,size,6);
+                all.place(art,x,y,726,gear?474:belt?300:338);
+                String label=belt?labels[size-1]+" apart":labels[size-1];
+                center(all,label,x,top+(gear?571:belt?375:414),32,LIGHT);
+            }
+            for(int v=0;v<8;v++){
+                int x=1240*(v%2), y=100+(v/2)*height;
+                if(v%2==0)s.rule(y);
+                s.label(""+(char)('A'+v),x+37,y+43,32,CLASS);
+                s.label(fields[v+2],x+85,y+43,30,LIGHT);
+                int[] centres=belt?new int[]{192,558,995}:new int[]{160,481,936};
+                for(int size=1;size<=3;size++) {
+                    var art=sizePic(key,v,size,scale);
+                    s.place(art,x+centres[size-1],y+(height+40)/2,580,height-55);
+                }
+            }
+            save(s,key+"-sizes");
+            row++;
+        }
+        save(all,"sizes");
+    }
+
     void profiles() throws IOException {
         var s=new Sensors.Sheet(1872,1650);
         for(int group=0;group<2;group++){
@@ -96,42 +152,21 @@ public final class Transmission extends ApplicationAdapter {
         save(s,"profiles");
     }
 
-    final class Pair implements AutoCloseable {
+    class Stage implements AutoCloseable {
         final EngineRenderer engine=new EngineRenderer();
-        final EngineRenderer.DynamicEntity[] rotors=new EngineRenderer.DynamicEntity[2];
-        final com.badlogic.gdx.graphics.OrthographicCamera camera;
-        final boolean gears;
-        final int half;
-        Pair(String key,boolean mounted,int frame) {
-            gears=key.equals("gear");
-            half=gears?12:18;
-            if(mounted)engine.add(new ComponentInstance(loader.model(key+"_stand"),new com.badlogic.gdx.math.Matrix4()));
-            if(!gears)engine.add(new ComponentInstance(loader.model("wrap_"+frame),new com.badlogic.gdx.math.Matrix4()));
-            for(int k=0;k<2;k++){
-                rotors[k]=new EngineRenderer.DynamicEntity(loader.model(key+"_drive"+k));
-                engine.addEntity(rotors[k]);
-            }
+        final com.badlogic.gdx.graphics.OrthographicCamera camera=new com.badlogic.gdx.graphics.OrthographicCamera();
+        void setup(float scale,Vector3 centre,int x,int y,int z){
             engine.build();
             engine.setLightDir(-.63f,1.1f,-.38f);
-            var centre=mounted?new Vector3(0,17,-14):new Vector3(0,20,0);
-            float scale=mounted?10:gears?12:10;
-            camera=new com.badlogic.gdx.graphics.OrthographicCamera(960f/scale,720f/scale);
-            if(mounted)camera.position.set(82,48,100);
-            else camera.position.set(gears?9:19,gears?19:39,100);
-            camera.position.add(centre);
+            camera.viewportWidth=960f/scale;
+            camera.viewportHeight=720f/scale;
+            camera.position.set(x,y,z).add(centre);
             camera.lookAt(centre);
             camera.far=300;
             camera.update();
         }
 
-        BufferedImage pose(int frame) {
-            float turn=(float)(90*(1-Math.cos(frame*Math.PI/24)));
-            for(int i=0;i<2;i++){
-                // Right gear starts in a tooth gap. Both open-belt pulleys share a phase.
-                float angle=gears && i==1?22.5f-turn:turn;
-                rotors[i].pose.idt().translate(i==0?-half:half,20,0)
-                    .rotate(Vector3.Z,angle).translate(0,-20,0);
-            }
+        BufferedImage capture(){
             engine.update(0);
             var bg=Sensors.BG;
             Gdx.gl.glClearColor(bg.getRed()/255f,bg.getGreen()/255f,bg.getBlue()/255f,1);
@@ -146,6 +181,65 @@ public final class Transmission extends ApplicationAdapter {
             return image;
         }
         public void close(){engine.dispose();}
+    }
+
+    final class Pair extends Stage {
+        final EngineRenderer.DynamicEntity[] rotors=new EngineRenderer.DynamicEntity[2];
+        final boolean gears;
+        final int half;
+        Pair(String key,boolean mounted,int frame) {
+            gears=key.equals("gear");
+            half=gears?12:18;
+            if(mounted)engine.add(new ComponentInstance(loader.model(key+"_stand"),new com.badlogic.gdx.math.Matrix4()));
+            if(!gears)engine.add(new ComponentInstance(loader.model("wrap_"+frame),new com.badlogic.gdx.math.Matrix4()));
+            for(int k=0;k<2;k++){
+                rotors[k]=new EngineRenderer.DynamicEntity(loader.model(key+"_drive"+k));
+                engine.addEntity(rotors[k]);
+            }
+            if(mounted)setup(10,new Vector3(0,17,-14),82,48,100);
+            else setup(gears?12:10,new Vector3(0,20,0),gears?9:19,gears?19:39,100);
+        }
+
+        BufferedImage pose(int frame) {
+            float turn=(float)(90*(1-Math.cos(frame*Math.PI/24)));
+            for(int i=0;i<2;i++){
+                // Right gear starts in a tooth gap. Both open-belt pulleys share a phase.
+                float angle=gears && i==1?22.5f-turn:turn;
+                rotors[i].pose.idt().translate(i==0?-half:half,20,0)
+                    .rotate(Vector3.Z,angle).translate(0,-20,0);
+            }
+            return capture();
+        }
+    }
+
+    void ratios() throws IOException {
+        var frames=new BufferedImage[72];
+        try(var stage=new Stage()){
+            String[] ids={"gear_1","gear_2_s2","gear_4_s3"};
+            int[] xs={-60,-24,36};
+            var rotors=new EngineRenderer.DynamicEntity[3];
+            for(int i=0;i<3;i++){
+                rotors[i]=new EngineRenderer.DynamicEntity(loader.model(ids[i]));
+                stage.engine.addEntity(rotors[i]);
+            }
+            stage.setup(6,new Vector3(0,20,0),5,14,100);
+            for(int f=0;f<=36;f++){
+                float input=(float)(180*(1-Math.cos(f*Math.PI/36)));
+                float[] angles={input,11.25f-input/2,input/3};
+                var s=new Sensors.Sheet(960,530);
+                for(int i=0;i<3;i++){
+                    rotors[i].pose.idt().translate(xs[i],20,0).rotate(Vector3.Z,angles[i]).translate(0,-20,0);
+                    center(s,(8+8*i)+" teeth",480+xs[i]*6,46,25,LIGHT);
+                }
+                var art=stage.capture().getSubimage(0,130,960,460);
+                PartsStudy.trim(art);
+                s.g.drawImage(art,0,60,null);
+                s.g.dispose();
+                frames[f]=s.page;
+                if(f>0&&f<36)frames[72-f]=s.page;
+            }
+        }
+        PartsStudy.writeLoop(frames,OUT.resolve("ratios.gif").toAbsolutePath().toString(),6);
     }
 
     void fit() throws IOException {
@@ -187,7 +281,7 @@ public final class Transmission extends ApplicationAdapter {
     }
 
     @Override public void create(){
-        try {compare(); profiles(); fit(); if(animate)motion();}
+        try {compare(); profiles(); fit(); sizes(); if(animate){motion(); ratios();}}
         catch(IOException ex){throw new IllegalStateException(ex);}
         Gdx.app.exit();
     }

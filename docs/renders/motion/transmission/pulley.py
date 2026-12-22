@@ -1,5 +1,5 @@
 """Flat belt pulleys. All radii measure to a flat, including the belt seat."""
-import rims
+import rims, centres
 from materials import ALLOY, CHALK, IRON, RUBBER
 from socket_art import seat
 
@@ -23,20 +23,26 @@ PROFILES = (
 )
 
 
-def draw(b, v):
+def draw(b,v,radius=10):
+    assert radius in (10,16,22)
     width, rear, front, lip, inner, depth, style, rim, web, track = PROFILES[v]
+    # Grow the working diameter and preserve guide height, lane and lip thickness.
+    delta=radius-10
+    inner+=delta
+    if rear: rear+=delta
+    if front: front+=delta
     seat(b)
-    rims.web(b, inner, depth, style, web)
+    centres.web(b, inner, depth, style, web)
 
     # The barrel runs under both guides. Only its exposed length gets a
     # contact surface, so no interior faces coincide at the guide roots.
     edge = width / 2
     start = -edge - (lip if rear else 0)
     end = edge + (lip if front else 0)
-    rims.ring(b, 10, inner, start, end, rim, skin=False)
+    rims.ring(b, radius, inner, start, end, rim, skin=False)
     for k in range(8):
-        rims.wall(b, k, 10, -edge, edge, track, 'tread')
+        rims.wall(b, k, radius, -edge, edge, track, 'tread')
     if rear:
-        rims.ring(b, rear, 10, start, -edge, rim, 'flange', lining=False)
+        rims.ring(b, rear, radius, start, -edge, rim, 'flange', lining=False)
     if front:
-        rims.ring(b, front, 10, edge, end, rim, 'flange', lining=False)
+        rims.ring(b, front, radius, edge, end, rim, 'flange', lining=False)

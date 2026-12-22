@@ -11,16 +11,15 @@ LEATHER='44221D 683325 8D482C AD6039 C57D49 DEA263 F1C78A'
 FABRIC='22272F 393C40 52534F 777663 999981 C2C3A8 E8E7CD'
 PITCH=36
 R=10
-STEP=2*R*(sqrt(2)-1)
 
 
-def hull(angle):
+def hull(angle,radius=R,pitch=PITCH):
     # A supporting straight run moves to the next vertex as the drums turn.
     points=[]
-    for x in (-PITCH/2,PITCH/2):
+    for x in (-pitch/2,pitch/2):
         for i in range(8):
             a=angle+(i+.5)*pi/4
-            points.append((x+R*cos(a)/cos(pi/8),20+R*sin(a)/cos(pi/8)))
+            points.append((x+radius*cos(a)/cos(pi/8),20+radius*sin(a)/cos(pi/8)))
     def half(order):
         seq=[]
         for x,y in order:
@@ -38,7 +37,7 @@ def hull(angle):
         length=hypot(u-x,v-y)
         edges.append((x,y,(u-x)/length,(v-y)/length,length))
     assert len(edges) in (8,10)
-    assert abs(sum(e[4] for e in edges)-(2*PITCH+8*STEP))<1e-5
+    assert abs(sum(e[4] for e in edges)-(2*pitch+16*radius*(sqrt(2)-1)))<1e-5
     for x,y,dx,dy,length in edges:
         assert all(dx*(v-y)-dy*(u-x)>-1e-5 for u,v in points)
     return edges
@@ -145,18 +144,8 @@ class Run:
         self.quad([self.point(j,r+h,t) for j,t in ((a,-z),(c,-z),(c,z),(a,z))],
                   mat,[[self.light+1]*w]*depth)
 
-    def draw(self,v,angle):
-        # Registration marks move with the two straight runs. The stroke reverses
-        # before either mark enters a wrap, so neither one jumps between flats.
-        self.mark=lambda i:False
-        if v in (0,1) and self.length>PITCH-1:
-            phase=angle/(pi/4)
-            tip=(phase-floor(phase)-.5)*pi/4
-            travel=(floor(phase)-1.5)*STEP+R*sin(tip)/cos(pi/8)
-            mid=(self.x+self.length*self.dx/2)*self.dx
-            centre=round(self.count/2+travel-mid)
-            assert 0<centre<self.count
-            self.mark=lambda i:centre-1<=i<centre+1
+    def draw(self,v,mark):
+        self.mark=mark
         if v==0: self.band(0,2,0,5,RUBBER)
         elif v==1:self.band(0,1,0,5,LEATHER,'hide')
         elif v==2:
@@ -176,7 +165,23 @@ class Run:
             for i in range(1,self.count-4,7):self.block(i,1,5,2,5,LEATHER)
 
 
-def draw(b,v,angle=0):
-    edges=hull(angle)
+def draw(b,v,angle=0,*,radius=R,pitch=PITCH):
+    assert pitch%12==0 and pitch>2*(radius+4)/cos(pi/8)
+    edges=hull(angle,radius,pitch)
+    # Arc length from the top tangent at x=0. Follow the material through
+    # the corners if a large drum carries a stripe beyond the straight run.
+    phase=angle/(pi/4)
+    tip=(phase-floor(phase)-.5)*pi/4
+    step=2*radius*(sqrt(2)-1)
+    travel=(floor(phase)-1.5)*step+radius*sin(tip)/cos(pi/8)
+    half=pitch+4*step
+    top=next(i for i,e in enumerate(edges) if e[2]<-.99999999 and e[4]>=pitch-1)
+    origin=sum(e[4] for e in edges[:top])+edges[top][0]
+    cursor=-origin
     for i,e in enumerate(edges):
-        Run(b,e,slope(edges[i-1],e),slope(e,edges[(i+1)%len(edges)])).draw(v,angle)
+        run=Run(b,e,slope(edges[i-1],e),slope(e,edges[(i+1)%len(edges)]))
+        def mark(k):
+            delta=cursor+run.start+k+.5-travel
+            return v in (0,1) and abs(delta-round(delta/half)*half)<1
+        run.draw(v,mark)
+        cursor+=e[4]
