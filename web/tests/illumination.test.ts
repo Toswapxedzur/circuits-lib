@@ -36,7 +36,7 @@ test('each powered emitter has a visible path and the detector is invariant acro
   assert.equal(transport.segments(laser).length, 3)
   const depth = new T.DepthTexture(1, 1)
   const volume = new Volume(depth)
-  const packets = sources.flatMap((s) => s.segments.filter((ray) => !ray.pencil))
+  const packets = sources.flatMap((s) => s.segments.filter((ray) => !ray.pencil || ray.normal))
   let calls = 0
   for (const width of [816, 1088, 1360]) {
     const gl = {
@@ -44,6 +44,20 @@ test('each powered emitter has a visible path and the detector is invariant acro
       render(mesh: T.Mesh<T.InstancedBufferGeometry, T.ShaderMaterial>) {
         calls++
         assert.equal(mesh.geometry.instanceCount, packets.length)
+        const laserHit = packets.findIndex((s) => s.pencil && s.aperture)
+        assert.ok(laserHit >= 0)
+        const pane = packets[laserHit].aperture!
+        for (const [name, axis] of [
+          ['paneRight', pane.right],
+          ['paneUp', pane.up],
+        ] as const) {
+          const attr = mesh.geometry.getAttribute(name)
+          near(new T.Vector3().fromBufferAttribute(attr, laserHit).distanceTo(axis), 0)
+          near(
+            attr.getW(laserHit),
+            packets[laserHit].point.clone().sub(pane.center).dot(axis) / axis.lengthSq(),
+          )
+        }
         assert.equal(mesh.material.uniforms.extinction.value, airOf(b).extinction)
         const i = packets.findIndex((ray) => ray.depth === 1 && !ray.diffuse && ray.origin.z > 50)
         assert.ok(i > 0)
@@ -78,7 +92,7 @@ test('air extinction accumulates on both legs of a reflected laser and matches t
   }
 })
 
-test('beam angle, source radius and divergence affect actual sensor exposure', () => {
+test('beam angle, source half-width and divergence affect actual sensor exposure', () => {
   assert.deepEqual(
     ['lamp', 'led', 'spotlight', 'laser'].map((model) => beamWidth({ ...lamp, model })),
     [360, 120, 42, 0],
@@ -101,9 +115,9 @@ test('beam angle, source radius and divergence affect actual sensor exposure', (
     paths(board(explicit, receiver)).segments(explicit),
     paths(board(laser, receiver)).segments(laser),
   )
-  const disk = { ...laser, sourceSize: 2 }
-  const launched = paths(board(disk, receiver))
-    .segments(disk)
+  const wideFace = { ...laser, sourceSize: 2 }
+  const launched = paths(board(wideFace, receiver))
+    .segments(wideFace)
     .filter((s) => !s.depth)
   assert.ok(launched.length > 1)
   near(

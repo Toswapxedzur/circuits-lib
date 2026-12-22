@@ -2,6 +2,7 @@ import { Choice as Dropdown, Field } from './Controls'
 import { t, language } from './i18n'
 import { useMemo } from 'react'
 import { RotateCcw } from 'lucide-react'
+import { apertureLimit } from './illumination'
 import { beamWidth, brightness, sourceSize } from './lightPaths'
 import { inertia } from './mechanics'
 import { coilTurns } from './fields'
@@ -193,7 +194,13 @@ export function PhysicsInspector({ p, editor, update, section }: Props) {
             width,
             p.model === 'laser' ? 0.1 : 1,
           )}
-          {source('sourceSize', t('Source radius', '光源半径'), sourceSize(p), limits.sourceSize, 0.05)}
+          {source(
+            'sourceSize',
+            t('Source half-width', '发光面半宽'),
+            sourceSize(p),
+            [limits.sourceSize[0], apertureLimit(p.model)],
+            0.05,
+          )}
           {[p.tint, p.brightness, p.beamWidth, p.sourceSize].some((v) => v !== undefined) && (
             <button
               className="meter-reset"

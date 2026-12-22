@@ -64,12 +64,11 @@ export function detectorColor(board: Board, part: Part, readings: Readings) {
 }
 
 // Each beam quad has the same endpoints and power as one electrical ray.
-// An extra billboard at each surface marks the impact.
+// Surfaces and the emitting artwork are shaded on their own geometry.
 // No rays, quads or light volumes enter the physical or selectable scene.
-function material(beam: boolean) {
+function material() {
   return new T.ShaderMaterial({
     uniforms: { scattering: { value: 0.007 }, extinction: { value: 0 } },
-    defines: beam ? { BEAM: 1 } : {},
     transparent: true,
     depthWrite: false,
     blending: T.CustomBlending,
@@ -86,20 +85,13 @@ function material(beam: boolean) {
         colorOut = instanceColor;
         marker = length(instanceMatrix[0].xyz);
         float radius=length(instanceMatrix[1].xyz);
-        travel=0.;
         vec4 view = viewMatrix * instanceMatrix[3];
-        #ifdef BEAM
-          vec3 dir = mat3(viewMatrix) * instanceMatrix[2].xyz;
-          vec3 across = cross(dir, view.xyz);
-          across /= max(length(across), 1.e-5);
-          coord = vec2(position.x, (position.y + 1.) * .5);
-          travel=length(dir)*coord.y;
-          view.xyz += dir * coord.y + across * ((1.+radius*2.) * coord.x);
-        #else
-          coord = position.xy * 6.;
-          view.xy += coord * (marker>1.5 ? 1. : .85+radius*.38);
-          view.z += marker > 1.5 ? .4 : max(2.,radius+1.);
-        #endif
+        vec3 dir = mat3(viewMatrix) * instanceMatrix[2].xyz;
+        vec3 across = cross(dir, view.xyz);
+        across /= max(length(across), 1.e-5);
+        coord = vec2(position.x, (position.y + 1.) * .5);
+        travel=length(dir)*coord.y;
+        view.xyz += dir * coord.y + across * ((1.+radius*2.) * coord.x);
         gl_Position = projectionMatrix * view;
       }
     `,
@@ -111,18 +103,11 @@ function material(beam: boolean) {
       uniform float scattering;
       uniform float extinction;
       void main() {
-        #ifdef BEAM
-          float core = 1. - smoothstep(.17, .29, abs(coord.x));
-          float fade = marker > 1.5 ? 1. : 1. - smoothstep(.58, 1., coord.y);
-          vec3 color = colorOut * (1. + .22 * (1. - smoothstep(0., .58, coord.y)));
-          vec3 light = (color * core + colorOut * (scattering*70.) * exp(-5. * coord.x * coord.x))
-            * fade * exp(-extinction*travel);
-        #else
-          float d = dot(coord, coord);
-          float k = (.42 * exp(-d/11.5) + .19 * exp(-d/23.)) * (1. - smoothstep(10.,32.,d));
-          vec3 light = (1.-exp(-colorOut)) * k * (.72+scattering*16.);
-          if (marker > 1.5) light = colorOut * exp(-d/7.) + colorOut * exp(-d/1.2);
-        #endif
+        float core = 1. - smoothstep(.17, .29, abs(coord.x));
+        float fade = marker > 1.5 ? 1. : 1. - smoothstep(.58, 1., coord.y);
+        vec3 color = colorOut * (1. + .22 * (1. - smoothstep(0., .58, coord.y)));
+        vec3 light = (color * core + colorOut * (scattering*70.) * exp(-5. * coord.x * coord.x))
+          * fade * exp(-extinction*travel);
         gl_FragColor = vec4(light * ${exposure}, 1.);
       }
     `,
@@ -131,10 +116,8 @@ function material(beam: boolean) {
 
 export class Optics {
   private previous?: RadiantSource[]
-  private halo?: T.InstancedMesh
   private beam?: T.InstancedMesh
-  private glow = material(false)
-  private ray = material(true)
+  private ray = material()
   private pose = new T.Matrix4()
   private color = new T.Color()
   private span = new T.Vector3()
@@ -142,7 +125,6 @@ export class Optics {
   constructor(
     private scene: T.Scene,
     private quad: T.BufferGeometry,
-    private trace = true,
   ) {}
 
   private batch(mesh: T.InstancedMesh | undefined, count: number, shader: T.ShaderMaterial) {
@@ -169,33 +151,15 @@ export class Optics {
     if (active === this.previous) return
     this.previous = active
     const air = airOf(board)
-    for (const { uniforms } of [this.glow, this.ray]) {
-      uniforms.scattering.value = air.scattering
-      uniforms.extinction.value = air.extinction
-    }
-    const lit = active
+    this.ray.uniforms.scattering.value = air.scattering
+    this.ray.uniforms.extinction.value = air.extinction
     const beams = active.map((s) => s.segments.filter((h) => h.pencil))
-    const count = this.trace
-      ? beams.reduce((n, b) => n + b.length, 0)
-      : active.filter((s) => s.kind === 'laser').length
-    this.halo = this.batch(this.halo, lit.length + count, this.glow)
+    const count = beams.reduce((n, b) => n + b.length, 0)
     this.beam = this.batch(this.beam, count, this.ray)
-    for (const [i, source] of lit.entries()) {
-      const size = sourceSize(source.part)
-      this.pose.copy(source.pose).scale(this.span.set(1, size, 1))
-      this.color.fromArray(source.color).multiplyScalar(source.power * source.gain)
-      this.halo!.setColorAt(this.halo!.count, this.color)
-      this.halo!.setMatrixAt(this.halo!.count++, this.pose)
-      if (!this.trace) {
-        if (source.kind !== 'laser') continue
-        this.pose.scale(this.span.set(1, 1, 14))
-        this.beam!.setColorAt(this.beam!.count, this.color)
-        this.beam!.setMatrixAt(this.beam!.count++, this.pose)
-        continue
-      }
+    for (const [i, source] of active.entries()) {
+      // A wide aperture already spreads the pencil positions in transport.
+      const size = Math.min(0.5, sourceSize(source.part))
       for (const hit of beams[i]) {
-        // The billboard shader consumes column 0 as the surface marker,
-        // column 2 as displacement and column 3 as the segment origin.
         this.span.subVectors(hit.point, hit.origin)
         this.pose.identity().setPosition(hit.origin)
         this.pose.elements[0] = hit.surface ? 2 : 1
@@ -204,24 +168,16 @@ export class Optics {
         this.color.fromArray(hit.color).multiplyScalar(hit.startPower * source.gain)
         this.beam!.setColorAt(this.beam!.count, this.color)
         this.beam!.setMatrixAt(this.beam!.count++, this.pose)
-        if (hit.surface) {
-          this.color.fromArray(hit.color).multiplyScalar(hit.power * source.gain)
-          this.halo!.setColorAt(this.halo!.count, this.color)
-          this.halo!.setMatrixAt(this.halo!.count++, this.pose.setPosition(hit.point))
-        }
       }
     }
-    for (const mesh of [this.halo, this.beam])
-      if (mesh?.count) {
-        mesh.instanceMatrix.needsUpdate = true
-        mesh.instanceColor!.needsUpdate = true
-      }
+    if (this.beam?.count) {
+      this.beam.instanceMatrix.needsUpdate = true
+      this.beam.instanceColor!.needsUpdate = true
+    }
   }
 
   dispose() {
-    this.halo?.dispose()
     this.beam?.dispose()
-    this.glow.dispose()
     this.ray.dispose()
   }
 }

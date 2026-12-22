@@ -2,7 +2,7 @@ import * as T from 'three'
 import type { Board, Device, Part } from './types'
 import { elevation } from './render/models'
 import { branches, interfaceRays, diffuseResponse } from './opticalMaterials'
-import { airOf, beamWidth, sourceSize } from './illumination'
+import { airOf, beamWidth, sourceSize, heads } from './illumination'
 export { beamWidth, sourceSize } from './illumination'
 import { direction, fract, launch, type Target } from './raySampler'
 import { signalColor } from './partState'
@@ -21,8 +21,8 @@ const heights = new Map<string, number>([
   ['lamp', 8],
   ['lamp_3v', 8],
   ['lamp_6v', 8],
-  ['laser', 11.5],
-  ['spotlight', 15.5],
+  ['laser', heads.laser.height],
+  ['spotlight', heads.spotlight.height],
   ['signal', 10.5],
 ])
 
@@ -42,7 +42,7 @@ export function sourcePose(p: Part, out: T.Matrix4, board?: Board) {
   out.multiply(offset.makeTranslation(0, heights.get(p.model) ?? 0, 0))
   if (p.model === 'laser' || p.model === 'spotlight') {
     out.multiply(offset.makeRotationX((-elevation(p) * Math.PI) / 180))
-    out.multiply(offset.makeTranslation(0, 0, p.model === 'laser' ? 3.5 : 6.5))
+    out.multiply(offset.makeTranslation(0, 0, heads[p.model].front))
   } else if (p.model === 'signal') {
     const lens = board && signalColor(board, p)
     out.multiply(offset.makeTranslation(lens ? signals[lens].x : 0, 0, 3.5))
@@ -396,7 +396,7 @@ class Paths {
       points: fibre ? [origin, ...fibre.points, output.origin] : [origin],
     }
     result.lights.push(primary)
-    const width = beam ? (fibre ? 0 : beamWidth(part)) : beamWidth(part)
+    const width = fibre ? 0 : beamWidth(part)
     // Keep the catalog's 0.5-unit laser core collimated. Only the area
     // beyond the core adds launch positions, including after a slider reset.
     const radius = fibre ? 0 : kind === 'laser' ? Math.max(0, sourceSize(part) - 0.5) : sourceSize(part)
@@ -428,6 +428,10 @@ class Paths {
       targets,
       beam ? Math.min(128, this.samples) : this.samples,
       primary.kind === 'led',
+      {
+        right: vec().setFromMatrixColumn(output.pose, 0),
+        head: kind === 'spot' ? heads.spotlight : kind === 'laser' ? heads.laser : undefined,
+      },
     )
     for (const [i, start] of starts.entries()) {
       const { origin: at, axis: dir, fraction, solidAngle } = start
@@ -446,7 +450,9 @@ class Paths {
           diffuse: false,
           seed: i + 1,
         },
-        fibre ? undefined : part,
+        // Flush lenses must see their own housing (notably the signal's
+        // visor). Only bulbs and encapsulated LEDs launch inside their body.
+        fibre || kind === 'spot' || kind === 'laser' || part.model === 'signal' ? undefined : part,
         result.segments,
         false,
         starts.length === 1,

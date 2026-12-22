@@ -9,7 +9,11 @@ varying vec2 faceUV;
 varying vec3 worldPosition;
 varying vec3 worldNormal;
 varying vec4 detector;
-#ifdef USE_INSTANCING_COLOR
+#ifdef EMITTER
+  varying vec3 localPoint;
+  varying vec3 radiance;
+  varying float front;
+#elif defined(USE_INSTANCING_COLOR)
   attribute float sensor;
 #endif
 uniform float octant;
@@ -19,7 +23,11 @@ void main(){
     world = world * instanceMatrix;
   #endif
   detector = vec4(0.);
-  #ifdef USE_INSTANCING_COLOR
+  #ifdef EMITTER
+    localPoint=position;
+    radiance=instanceColor;
+    front=normal.z;
+  #elif defined(USE_INSTANCING_COLOR)
     detector = vec4(instanceColor, sensor);
   #endif
   vec4 wp = world * vec4(position,1.);
@@ -45,6 +53,12 @@ varying vec3 worldPosition;
 varying vec3 worldNormal;
 varying vec4 detector;
 uniform sampler2D atlas;
+#ifdef EMITTER
+  uniform vec4 aperture;
+  varying vec3 localPoint;
+  varying vec3 radiance;
+  varying float front;
+#endif
 uniform float opacity;
 uniform vec3 tint;
 uniform float ambientLight;
@@ -90,6 +104,14 @@ void main() {
   if(detector.w>.999) light=vec3(.08)+detector.rgb*${exposure};
   vec3 surface=texel.rgb*tint*light;
   applyOptics(surface,n,light,texel.a);
+  #ifdef EMITTER
+    vec3 q=localPoint-aperture.xyz;
+    bool windowFace=aperture.z>0.;
+    vec2 edge=abs(windowFace?q.xy:q.xz);
+    bool exposed=windowFace ? (front>.99 && abs(q.z)<.001) : q.y>=0.;
+    if(exposed && max(edge.x,edge.y)<=aperture.w+.001)
+      surface+=(.36+.64*texel.rgb)*radiance*${exposure};
+  #endif
   float peak=max(surface.r,max(surface.g,surface.b));
   if (peak>.78) surface*=(.78+.2*(1.-exp(-5.*(peak-.78))))/peak;
   vec3 c=surface;

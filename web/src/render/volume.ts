@@ -12,6 +12,8 @@ attribute vec3 toPoint;
 attribute vec3 energy;
 attribute vec3 packet;
 attribute vec3 hitNormal;
+attribute vec4 paneRight;
+attribute vec4 paneUp;
 uniform bool impact;
 uniform float scattering;
 uniform float extinction;
@@ -19,6 +21,7 @@ varying vec3 rgb;
 varying vec3 endPoint;
 varying vec3 normalAtHit;
 varying vec4 sampleAt;
+varying vec3 pane;
 void main(){
   vec3 a=(viewMatrix*vec4(fromPoint,1.)).xyz;
   vec3 b=(viewMatrix*vec4(toPoint,1.)).xyz;
@@ -27,20 +30,34 @@ void main(){
   rgb=energy;
   endPoint=toPoint;
   normalAtHit=hitNormal;
+  pane=vec3(0.);
   if(impact){
     if(dot(hitNormal,hitNormal)<.5){
       gl_Position=vec4(2.,2.,2.,1.);return;
     }
-    float radius=clamp((packet.y+len)*r*2.8,4.,12.);
+    float radius=packet.z>0.?1.5:clamp((packet.y+len)*r*2.8, min(4.,1.25+.08*(packet.y+len)),12.);
     sampleAt=vec4(position.xy,radius,0.);
     rgb*=exp(-extinction*len);
-    gl_Position=projectionMatrix*vec4(b+vec3(position.xy*radius,0.),1.);
+    // A transparent window need not write scene depth. Project its actual
+    // plane and clip in its own coordinates, including after a swivel.
+    vec3 offset=vec3(position.xy*radius,0.);
+    vec2 halfSize=vec2(length(paneRight.xyz),length(paneUp.xyz));
+    if(min(halfSize.x,halfSize.y)>0.){
+      vec2 uv=offset.xy/halfSize;
+      pane=vec3(uv+vec2(paneRight.w,paneUp.w),1.);
+      offset=mat3(viewMatrix)*(paneRight.xyz*uv.x+paneUp.xyz*uv.y);
+      sampleAt.w=-(b.z+offset.z);
+    }
+    gl_Position=projectionMatrix*vec4(b+offset,1.);
   }else{
+    if(packet.z>0.){gl_Position=vec4(2.,2.,2.,1.);return;}
     float t=position.y*.5+.5;
     vec3 p=mix(a,b,t);
     vec3 line=b-a;
     vec3 side=cross(line,a);
-    float width=clamp((packet.y+len*t)*r*1.6,2.25,12.);
+    // Wide-angle sources subtend more air per packet. Reconstruct their
+    // footprint without widening the densely sampled edge of a projector.
+    float width=clamp((packet.y+len*t)*r*1.6,clamp(r*14.,.55,2.25),12.);
     float slant=length(side)/max(.00001,len*length(p));
     p+=side/max(length(side),.00001)*(position.x*width);
     sampleAt=vec4(position.x,width,len*t,-p.z);
@@ -58,6 +75,7 @@ varying vec3 rgb;
 varying vec3 endPoint;
 varying vec3 normalAtHit;
 varying vec4 sampleAt;
+varying vec3 pane;
 void main(){
   vec2 uv=gl_FragCoord.xy/viewport;
   float z=texture2D(sceneDepth,uv).r;
@@ -69,7 +87,12 @@ void main(){
     float d2=dot(delta,delta)/rr;
     // Restrict the footprint to the receiving plane. Screen depth keeps
     // the back of a blocker and unrelated geometry out of the deposit.
-    if(z>=1.||d2>=1.||abs(dot(delta,normalAtHit))>.65) discard;
+    if(pane.z>.5){
+      if(max(abs(pane.x),abs(pane.y))>1.)discard;
+      if(z<1. && sampleAt.w>-(viewMatrix*vec4(world,1.)).z && abs(dot(delta,normalAtHit))>.65)discard;
+      d2=dot(sampleAt.xy,sampleAt.xy);
+    }else if(z>=1.||abs(dot(delta,normalAtHit))>.65) discard;
+    if(d2>=1.)discard;
     float kernel=3.*(1.-d2)*(1.-d2)/(3.141593*rr);
     gl_FragColor=vec4(rgb*kernel*7.,1.);
   }else{
@@ -109,9 +132,11 @@ export class Volume {
     })
     this.geometry.setAttribute(
       'position',
-      new T.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3),
+      // Sample the width before it reaches the far-field cap. A single
+      // quad underestimates the footprint near a wide source on long paths.
+      new T.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, -1, -0.5, 0, 1, -0.5, 0, -1, 1, 0, 1, 1, 0], 3),
     )
-    this.geometry.setIndex([0, 1, 2, 1, 3, 2])
+    this.geometry.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4])
     this.mesh = new T.Mesh(this.geometry, this.material)
     this.mesh.frustumCulled = false
   }
@@ -119,9 +144,9 @@ export class Volume {
   private pack(sources: Pick<RadiantSource, 'gain' | 'segments'>[]) {
     if (sources === this.previous) return
     this.previous = sources
-    const stride = 15
+    const stride = 23
     let count = 0
-    for (const s of sources) for (const ray of s.segments) if (!ray.pencil) count++
+    for (const s of sources) for (const ray of s.segments) if (!ray.pencil || ray.normal) count++
     this.geometry.instanceCount = count
     if (!count) return
     if (count * stride > this.data.length) {
@@ -130,22 +155,33 @@ export class Volume {
       this.buffer = new T.InstancedInterleavedBuffer(this.data, stride)
       for (const [i, name] of ['fromPoint', 'toPoint', 'energy', 'packet', 'hitNormal'].entries())
         this.geometry.setAttribute(name, new T.InterleavedBufferAttribute(this.buffer, 3, 3 * i))
+      this.geometry.setAttribute('paneRight', new T.InterleavedBufferAttribute(this.buffer, 4, 15))
+      this.geometry.setAttribute('paneUp', new T.InterleavedBufferAttribute(this.buffer, 4, 19))
     }
+    const local = new T.Vector3()
     let offset = 0
     const a = this.data
     for (const source of sources) {
       for (const s of source.segments) {
-        if (s.pencil) continue
+        if (s.pencil && !s.normal) continue
         s.origin.toArray(a, offset)
         s.point.toArray(a, offset + 3)
         const power = s.startPower * source.gain * exposure
         for (let c = 0; c < 3; c++) a[offset + 6 + c] = power * s.color[c]
         a[offset + 9] = 2 * Math.sqrt(s.solidAngle)
         a[offset + 10] = s.travelled
-        a[offset + 11] = 0
+        a[offset + 11] = s.pencil ? 1 : 0
         if (s.normal && !(s.part && ['photodiode', 'photo', 'solar_panel'].includes(s.part.model)))
           s.normal.toArray(a, offset + 12)
         else a.fill(0, offset + 12, offset + 15)
+        const pane = s.aperture
+        if (pane) {
+          local.subVectors(s.point, pane.center)
+          pane.right.toArray(a, offset + 15)
+          a[offset + 18] = local.dot(pane.right) / pane.right.lengthSq()
+          pane.up.toArray(a, offset + 19)
+          a[offset + 22] = local.dot(pane.up) / pane.up.lengthSq()
+        } else a.fill(0, offset + 15, offset + 23)
         offset += stride
       }
     }

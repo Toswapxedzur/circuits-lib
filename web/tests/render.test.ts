@@ -321,7 +321,7 @@ test('swiveling heads and their light sources share the same aperture at every s
       assert.ok(aperture.distanceTo(source) < 1e-5)
       optics.update(board(p), readings)
       const active = scene.children.filter((mesh) => mesh.visible)
-      assert.equal(active.length, name === 'laser' ? 2 : 1)
+      assert.equal(active.length, name === 'laser' ? 1 : 0)
       for (const mesh of active) {
         assert.ok(mesh instanceof T.InstancedMesh)
         const m = new T.Matrix4()

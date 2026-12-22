@@ -1,3 +1,6 @@
+import { heads, sourceSize } from '../illumination'
+import { brightness, emission, lightSourceId } from '../lightPaths'
+import { drive } from '../emitterPower'
 import { selectionVolume } from './selection'
 import { flexible, cablePieces } from '../cables'
 import type { Highlight, Silhouette } from './contour'
@@ -64,6 +67,19 @@ function channelValue(
   return animate(previous, part, readings[part.id], dt)
 }
 
+// Local coordinates in the baked submesh, before its bearing transform.
+// A face is always depth-tested as part of its original mesh.
+function emittingFace(name: string, p: Part) {
+  const half = sourceSize(p)
+  if (name === '$spotlight' || name === '$laser') {
+    const head = name === '$spotlight' ? heads.spotlight : heads.laser
+    return new T.Vector4(0, head.height, head.front, half)
+  }
+  if (p.model === 'signal' && name !== p.model)
+    return new T.Vector4(name === '$red_signal' ? -6 : name === '$green_signal' ? 6 : 0, 10.5, 3.5, half)
+  if (p.model.startsWith('lamp') || ['led', 'led_green', 'rgb'].includes(p.model))
+    return new T.Vector4(0, p.model === 'rgb' ? 9 : 6, 0, half)
+}
 const sensors = new Set(['photo', 'photodiode', 'solar_panel'])
 const panes = new Set(['mirror', 'splitter', 'lens'])
 
@@ -104,8 +120,27 @@ export class Instances {
   private pieces = new Map<string, Instance[]>()
   private animated: Instance[] = []
   private detectors: Instance[] = []
+  private emitters: Instance[] = []
   private ejected: Instance[] = []
   private variants = new Map<string, T.ShaderMaterial>()
+
+  private luminous(base: T.Material, face: T.Vector4) {
+    if (!(base instanceof T.ShaderMaterial)) return base
+    const key = 'emitter:' + base.id + ':' + face.toArray().join(',')
+    let m = this.variants.get(key)
+    if (!m) {
+      m = new T.ShaderMaterial({
+        vertexShader: base.vertexShader,
+        fragmentShader: base.fragmentShader,
+        uniforms: { ...base.uniforms, aperture: { value: face } },
+        defines: { ...base.defines, EMITTER: 1 },
+        transparent: base.transparent,
+        depthWrite: base.depthWrite,
+      })
+      this.variants.set(key, m)
+    }
+    return m
+  }
 
   private material(item: Instance, name: string, translucent: boolean) {
     const p = item.part
@@ -222,7 +257,7 @@ export class Instances {
     this.parts = board.parts
     this.frames.clear()
     this.pieces.clear()
-    this.ejected.length = this.animated.length = this.detectors.length = 0
+    this.emitters.length = this.ejected.length = this.animated.length = this.detectors.length = 0
     this.mobile.clear()
     this.fixedBounds.min.set(-6, -2, -6)
     this.fixedBounds.max.set(board.cols * 12 - 6, 1, board.rows * 12 - 6)
@@ -238,10 +273,13 @@ export class Instances {
         board.runtime?.rotors[instance.part.id]
       )
         this.mobile.add(instance)
+      const face = emittingFace(name, instance.part)
+      if (face) this.emitters.push(instance)
       for (const g of [model.solid, model.glass]) {
         if (!g) continue
         if (sensors.has(instance.part.model)) detectorMask(g, instance.part.model)
-        const material = this.material(instance, name, g === model.glass)
+        const base = this.material(instance, name, g === model.glass)
+        const material = face ? this.luminous(base, face) : base
         const key = batchKey(g, material)
         if (!pending.has(key)) {
           const casts =
@@ -422,6 +460,18 @@ export class Instances {
       }
     }
     if (rebuild || readingsChanged || board !== this.lastBoard) {
+      for (const { part, slots } of this.emitters) {
+        const rgb = emission(part, board)
+        const power =
+          part.loose || board.runtime?.tripped?.[part.id]
+            ? 0
+            : drive(part.model, readings[lightSourceId(board, part)]) * brightness(part)
+        const color = rgb ? new T.Color().fromArray(rgb).multiplyScalar(power) : new T.Color(0, 0, 0)
+        for (const { mesh, index } of slots) {
+          mesh.setColorAt(index, color)
+          mesh.instanceColor!.needsUpdate = true
+        }
+      }
       for (const { part, slots } of this.detectors) {
         const color = detectorColor(board, part, readings)
         for (const { mesh, index } of slots) {

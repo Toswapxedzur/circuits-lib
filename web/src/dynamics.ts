@@ -57,7 +57,7 @@ export interface PhysicalPart {
   tint?: 'red' | 'green' | 'blue' | 'white'
   brightness?: number
   beamWidth?: number // Full emission angle in degrees.
-  sourceSize?: number // Emitting radius in board units.
+  sourceSize?: number // Emitting half-width in board units.
   refractiveIndex?: number
 }
 export const airOptions = ['clear', 'normal', 'haze', 'fog'] as const
@@ -76,7 +76,7 @@ export interface PhysicalBoard {
   showFields?: boolean
 }
 
-// Only emitters with a defined beam angle also accept a source radius.
+// Only emitters with a defined beam angle also accept a source half-width.
 export function beamWidthRange(model: string): readonly [number, number] | undefined {
   switch (model) {
     case 'lamp':

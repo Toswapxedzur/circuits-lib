@@ -53,7 +53,7 @@ export function motion(models) {
   bearing('laser', 22, 6, 11.5)
   bearing('spotlight', 22, 7, 15.5)
 
-  // One reusable billboard for the light halos and laser preview. Its shader
+  // One reusable billboard for the field overlay and laser rays. Its shader
   // uses the local corners directly and does not sample the placeholder UV.
   const corners = [
     [-1, -1, 0],

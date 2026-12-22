@@ -69,7 +69,7 @@ test('laser terminates at the nearest surface, even when the receiver is behind 
   assert.equal(paths(board(up)).beam(up)?.surface, false)
 })
 
-test('only optical components cast local light, with a directed cone even in crowded scenes', () => {
+test('only optical components cast local light, with a square beam even in crowded scenes', () => {
   const lamps = Array.from({ length: 20 }, (_, i) => ({ ...part('lamp', 12 * i, 0), id: 'lamp-' + i }))
   const spot = { ...part('spotlight', 84, 84, 25 / 65), beamWidth: 64, turn: 1 }
   const b = board(...lamps, spot, part('battery', 48, 48), part('resistor', 12, 36))
@@ -83,9 +83,10 @@ test('only optical components cast local light, with a directed cone even in cro
   const emitted = directed[0].segments.filter((s) => s.depth === 0)
   assert.ok(emitted.length >= 1024)
   assert.ok(
-    emitted.every(
-      (s) => s.point.clone().sub(s.origin).normalize().x >= Math.cos((32 * Math.PI) / 180) - 1e-6,
-    ),
+    emitted.every((s) => {
+      const d = s.point.clone().sub(s.origin)
+      return Math.max(Math.abs(d.y), Math.abs(d.z)) <= d.x * Math.tan((32 * Math.PI) / 180) + 1e-6
+    }),
   )
 })
 

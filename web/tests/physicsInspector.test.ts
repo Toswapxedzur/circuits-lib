@@ -70,7 +70,7 @@ test('light and material controls follow each part’s optical role', () => {
   }
 })
 
-test('emitter ranges, editable radius and tint follow the source type', () => {
+test('emitter ranges, editable half-width and tint follow the source type', () => {
   for (const [models, min, max] of [
     [['lamp', 'lamp_3v', 'lamp_6v'], 1, 360],
     [['led', 'led_green', 'rgb', 'signal'], 1, 180],
@@ -78,7 +78,7 @@ test('emitter ranges, editable radius and tint follow the source type', () => {
     [['spotlight'], 16, 64],
   ] as const) {
     for (const model of models) {
-      const html = inspect({ ...drive, model, sourceSize: 1.7, beamWidth: min })
+      const html = inspect({ ...drive, model, sourceSize: 1.2, beamWidth: min })
       assert.match(
         html,
         new RegExp(
@@ -87,13 +87,17 @@ test('emitter ranges, editable radius and tint follow the source type', () => {
       )
       assert.match(
         html,
-        /aria-label="Source radius"[^>]*aria-valuemin="0.1" aria-valuemax="6"[^>]*aria-valuenow="1.7"/,
+        new RegExp(
+          'aria-label="Source half-width"[^>]*aria-valuemin="0.1" aria-valuemax="' +
+            (model === 'spotlight' ? 4.5 : model.startsWith('lamp') ? 3.5 : model === 'rgb' ? 1.5 : 2.5) +
+            '"[^>]*aria-valuenow="1.2"',
+        ),
       )
       assert.match(html, /Reset light source/)
       assert.equal(html.includes('Light tint'), model !== 'signal')
     }
   }
-  assert.doesNotMatch(inspect(drive), /Beam width|Source radius|Reset light source/)
+  assert.doesNotMatch(inspect(drive), /Beam width|Source half-width|Reset light source/)
 })
 
 test('part and board surfaces use their own defaults and only reset explicit overrides', () => {
@@ -126,7 +130,7 @@ test('part and board surfaces use their own defaults and only reset explicit ove
   try {
     chooseLanguage('zh-CN')
     assert.match(surface(board), /底板表面.*表面色调.*反射率.*粗糙度.*不透明度.*吸收率.*折射率.*重置表面属性/)
-    assert.match(inspect({ ...drive, model: 'lamp' }), /光源颜色.*亮度.*光束宽度.*光源半径/)
+    assert.match(inspect({ ...drive, model: 'lamp' }), /光源颜色.*亮度.*光束宽度.*发光面半宽/)
   } finally {
     chooseLanguage('auto')
   }
