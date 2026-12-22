@@ -2,7 +2,8 @@ import { BoardFields, boardValues } from './BoardFields'
 import { message as localizeMessage } from './messages'
 import { LanguageSetting } from './LanguageSetting'
 import { t, language, localizedCopyLabel } from './i18n'
-import { useEffect, useState, useRef, type ReactNode } from 'react'
+import { hasUpdate, subscribeUpdates } from './updates'
+import { useEffect, useState, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import {
   Box,
   Check,
@@ -117,6 +118,7 @@ export function Home({
   reconnect: () => Promise<void>
   initialJoin: string
 }) {
+  const update = useSyncExternalStore(subscribeUpdates, hasUpdate, () => false)
   const [items, list] = useState<Entry[]>()
   const [area, go] = useState<Area>('My designs')
   const [folder, filter] = useState('')
@@ -279,6 +281,12 @@ export function Home({
           CircuitsLib
         </div>
         <nav>
+          {update && (
+            <button className="primary" disabled={busy || syncing} onClick={() => location.reload()}>
+              <RefreshCw />
+              {t('Reload to update', '刷新以更新')}
+            </button>
+          )}
           {(Object.keys(areas) as Area[]).map((a) => {
             const Icon = areas[a]
             return (

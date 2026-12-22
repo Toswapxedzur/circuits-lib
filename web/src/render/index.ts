@@ -62,7 +62,9 @@ export async function createRenderer(
 ): Promise<Renderer> {
   const [{ models, atlas }, clouds] = await Promise.all([
     loadAssets(),
-    new T.TextureLoader().loadAsync(import.meta.env.BASE_URL + 'cloud.png'),
+    new T.TextureLoader().loadAsync(
+      import.meta.env.BASE_URL + (import.meta.env.VITE_KIT_ROOT ?? '') + 'cloud.png',
+    ),
   ])
   clouds.flipY = false
   clouds.wrapS = clouds.wrapT = T.MirroredRepeatWrapping

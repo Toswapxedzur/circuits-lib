@@ -1,5 +1,6 @@
 import { t } from './i18n'
-import { useEffect, useState } from 'react'
+import { useSyncExternalStore, useState } from 'react'
+import { offlineReady, subscribeUpdates } from './updates'
 import { Monitor, Cloud, Users, Copy, Check } from 'lucide-react'
 import { Panel } from './ui'
 import { speeds, type Session } from './sim/session'
@@ -49,12 +50,7 @@ export function Simulation({
 }) {
   const s = session.get()
   const [code, setCode] = useState(invite)
-  const [offline, ready] = useState(!!navigator.serviceWorker?.controller)
-  useEffect(() => {
-    const cached = () => ready(true)
-    navigator.serviceWorker?.addEventListener('controllerchange', cached)
-    return () => navigator.serviceWorker?.removeEventListener('controllerchange', cached)
-  }, [])
+  const offline = useSyncExternalStore(subscribeUpdates, offlineReady, () => false)
   const [link, setLink] = useState(false)
   const url = location.origin + '/#join=' + s.room
   const readyToSwitch = session.canSwitch()

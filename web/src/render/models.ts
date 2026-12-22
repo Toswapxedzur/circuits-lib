@@ -50,7 +50,7 @@ export function decodeModels(manifest: Record<string, Model<Segment>>, bytes: Ar
 }
 
 export async function loadAssets() {
-  const base = import.meta.env.BASE_URL + 'generated/'
+  const base = import.meta.env.BASE_URL + (import.meta.env.VITE_KIT_ROOT ?? '') + 'generated/'
   async function resource(path: string) {
     const response = await fetch(base + path)
     if (!response.ok) throw Error('Unable to load ' + path + ' (' + response.status + ')')
