@@ -396,8 +396,8 @@ export function Inspector({
           </p>
           <p>
             {t(
-              'Drag a tip onto a terminal. Drag the line to bend it. Double-click to release the bend.',
-              '把线端拖到接线柱上，拖动线身弯折，双击取消弯折。',
+              'Drag a tip onto a stud or terminal. Drag the line to bend it. Double-click to release the bend.',
+              '把线端拖到底板接点或接线柱上，拖动线身弯折，双击取消弯折。',
             )}
           </p>
           {p.model === 'wire' && (
@@ -415,8 +415,8 @@ export function Inspector({
               />
             </label>
           )}
-          {p.lead?.ends.some((e) => e.target) && (
-            <button onClick={() => update({ lead: relink(p, board.parts, new Map()) })}>
+          {p.lead?.ends.some((e) => e.target || e.stud) && (
+            <button onClick={() => update({ lead: relink(p, board.parts, new Map(), true) })}>
               {t('Unplug all', '全部拔出')}
             </button>
           )}

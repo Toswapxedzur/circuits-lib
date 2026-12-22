@@ -1,5 +1,5 @@
-import { anchorPoints, invalidPlacementIndex, snap } from './board'
-import { relink } from './cables'
+import { anchorPoints, invalidPlacementIndex, validPlacement, snap } from './board'
+import { flexible, placedCable, relink, validLeads } from './cables'
 import { configured } from './inventory'
 import { uid } from './worlds'
 import type { Board, Part } from './types'
@@ -72,6 +72,13 @@ export function placement(
 ): Placement {
   const result = snap(board, model, x, z, turn, pin)
   result.part = configured(result.part, source)
+  if (flexible(result.part)) {
+    const part = placedCable(board, result.part)
+    if (!validPlacement(board, part))
+      return { part, valid: false, reason: 'Align all terminals with board posts' }
+    if (validLeads(board, [part]) >= 0) return { part, valid: false, reason: 'Beyond cable length' }
+    return { part, valid: true }
+  }
   return result
 }
 

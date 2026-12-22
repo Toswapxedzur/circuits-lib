@@ -9,3 +9,14 @@ export function cableFixture(): Board {
   }
   return { title: 'Jumper loop', mode: '3d', rows: 12, cols: 12, parts: [battery, lamp, jumper] }
 }
+
+export function studFixture() {
+  const b = cableFixture()
+  b.title = 'Stud loop'
+  b.parts[2].lead = {
+    ends: [-12, 12].flatMap((x) =>
+      [-24, 12].map((z) => ({ at: [x, 2, z] as [number, number, number], stud: true as const })),
+    ),
+  }
+  return b
+}

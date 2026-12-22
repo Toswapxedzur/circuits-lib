@@ -1,4 +1,4 @@
-import { cableFixture } from '../tests/cableFixture'
+import { studFixture, cableFixture } from '../tests/cableFixture'
 // Node 22+. Run from web/ against a local :server:runWeb instance.
 import assert from 'node:assert/strict'
 import { on, once } from 'node:events'
@@ -58,6 +58,7 @@ stopped.title = 'Overload disconnect'
 stopped.parts.find((p) => p.model === 'slowmotor')!.tripCurrent = 0.08
 const cases: [Board, number][] = [
   [cableFixture(), 3],
+  [studFixture(), 3],
   [{ ...bench(), finish: 'azure' }, 24],
   [transitions(), 24],
   [{ ...sweep(), finish: 'clear' }, 22],
@@ -163,6 +164,8 @@ try {
       await receive('state', ++revision, tick)
       const frame = await receive('frame', revision, tick)
       const remote: Readings = frame.readings
+      if (board.title === 'Stud loop')
+        assert.ok(Math.abs(remote.load.current) > 0.001 && Math.abs(local.load.current) > 0.001)
       if (runtime) {
         assert.deepEqual({ ...runtime.reeds }, frame.runtime.reeds)
         assert.deepEqual(runtime.tripped, frame.runtime.tripped)

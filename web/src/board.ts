@@ -1,4 +1,4 @@
-import { cableDevices, flexible, validLeads } from './cables'
+import { fitsStuds, cableDevices, flexible, validLeads } from './cables'
 import { standSpec } from './stands'
 import { expanded } from './expansion'
 import metadata from './geometry/metadata.json'
@@ -193,7 +193,7 @@ function obstacle(board: Board, p: Part): string | undefined {
       return 'Align all terminals with board posts'
     }
   }
-  if (flexible(p)) return
+  if (flexible(p)) return fitsStuds(board, p) ? undefined : 'Align all terminals with board posts'
   const box = bounds(p, 'collision')
   if (others.some((q) => overlap(box, bounds(q, 'collision')))) return 'This space is occupied'
   if (others.some((q) => blockedBy(p, q) || blockedBy(q, p))) return 'Leave room for the moving parts to turn'

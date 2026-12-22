@@ -2,7 +2,7 @@ import { anchorPoints, contacts, invalidPlacementIndex, released } from './board
 import { contact } from './flat/physics'
 import { physical, schematic } from './kit'
 import type { Board, Part } from './types'
-import { relink } from './cables'
+import { studPins, relink } from './cables'
 import { uid, validate } from './worlds'
 
 export type SavedItem = {
@@ -68,7 +68,7 @@ export function removeItem(id: string) {
 // The graph is mechanical contact, independent of a switch's state or the
 // solver's readings. Include intermediate studs on long snap wires.
 function pins(p: Part) {
-  const coords = contacts(p, true)
+  const coords = contacts(p, true).concat(studPins(p))
   const keys: string[] = ['part:' + p.id]
   for (const end of p.lead?.ends ?? []) if (end.target) keys.push('part:' + end.target)
   for (let i = 0; i < coords.length; i += 2) keys.push(contact([coords[i], coords[i + 1]]))
@@ -136,7 +136,7 @@ function extent(parts: Part[], pitch: number) {
     top = Infinity,
     bottom = -Infinity
   for (const p of parts) {
-    const coords = anchorPoints(p)
+    const coords = anchorPoints(p).concat(studPins(p))
     for (let i = 0; i < coords.length; i += 2) {
       const x = Math.round(coords[i] / pitch)
       const z = Math.round(coords[i + 1] / pitch)

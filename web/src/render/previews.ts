@@ -18,6 +18,7 @@ export class Previews {
   private target = new T.WebGLRenderTarget(size, size)
   private scene = new T.Scene()
   private cards = new T.Scene()
+  private lastLayout?: Part[]
   private wasGroup = false
   private last?: Part
   private tint = new T.Vector4()
@@ -73,7 +74,8 @@ export class Previews {
         .makeRotationY((part.turn * Math.PI) / 2)
         .setPosition(part.x, part.y, part.z)
         .invert()
-      for (const piece of cablePieces(board, part)) add(piece.name, inv.clone().multiply(piece.pose))
+      for (const piece of cablePieces(board, part, scene !== this.cards))
+        add(piece.name, inv.clone().multiply(piece.pose))
       return
     }
     // Retain the selected mid-scale meter art on the inventory cards.
@@ -105,7 +107,7 @@ export class Previews {
         : 1
     if (
       group ||
-      flexible(p) ||
+      (flexible(p) && (p !== last || board.parts !== this.lastLayout)) ||
       this.wasGroup ||
       p.model !== last?.model ||
       p.control !== last.control ||
@@ -119,13 +121,15 @@ export class Previews {
         .makeRotationY((p.turn * Math.PI) / 2)
         .setPosition(p.x, p.y, p.z)
         .invert()
-      const layout = group ? { ...board, parts: [...group, ...board.parts] } : board
+      const layout =
+        group && (group.length > 1 || !flexible(p)) ? { ...board, parts: [...group, ...board.parts] } : board
       for (const q of group ?? [p]) {
         const pose = new T.Matrix4().makeRotationY((q.turn * Math.PI) / 2).setPosition(q.x, q.y, q.z)
         this.populate(this.scene, q, this.material, pose.premultiply(inv), layout)
       }
       this.wasGroup = !!group
     }
+    this.lastLayout = board.parts
     this.last = p
     this.scene.position.lerp(this.position.set(p.x, p.y, p.z), k)
     this.scene.quaternion.slerp(this.rotation.setFromAxisAngle(axis, (p.turn * Math.PI) / 2), k)

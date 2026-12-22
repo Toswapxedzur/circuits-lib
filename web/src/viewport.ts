@@ -1,4 +1,15 @@
-import { audioHost, flexible, leadOf, local, lengths, validLeads } from './cables'
+import {
+  onStud,
+  connector,
+  fitsStuds,
+  studPins,
+  audioHost,
+  flexible,
+  leadOf,
+  local,
+  lengths,
+  validLeads,
+} from './cables'
 import { carryParts } from './construction'
 import { network } from './net'
 import { contacts, devices } from './board'
@@ -179,7 +190,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         line.style.setProperty('--length', Math.hypot(b[1] - a[1], b[0] - a[0]) + 'px')
       }
       for (const part of preview.group ?? [preview.part]) {
-        const pins = contacts(part, false)
+        const pins = flexible(part) ? studPins(part) : contacts(part, false)
         for (let j = 0; j < pins.length; j += 2) {
           const pt = projectPoint(pins[j], part.y + 5, pins[j + 1])
           if (pt && preview.valid) tag('', pt[0], pt[1], 'post')
@@ -375,13 +386,19 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
           !host.loose &&
           !(p.model === 'audio' && i === 1) &&
           (plug ? audioHost(host) && pin < 0 : pin >= 0)
-        lead.ends[i] = connect ? { at, target: host.id, pin: plug ? -1 : pin } : { at }
+        const ground = plane(1)
+        if (connect) lead.ends[i] = { at, target: host.id, pin: plug ? -1 : pin }
+        else if (ground && connector(p, i) && (!host || flexible(host)))
+          lead.ends[i] = onStud(p, ground.x, ground.z)
+        else lead.ends[i] = { at }
       } else {
         lead.bends ??= Array(lengths(p).length).fill(null)
         lead.bends![i] = at
       }
       const part = { ...p, lead }
-      const valid = validLeads(drop(board, [part])) < 0
+      if (!fitsStuds(board, part))
+        return { part, valid: false, reason: 'Align all terminals with board posts' }
+      const valid = validLeads(board, [part]) < 0
       return { part, valid, reason: valid ? undefined : t('Beyond cable length', '超过线长') }
     }
     if (g?.kind === 'move' && g.moved && g.part && (g.clone || !g.part.locked)) {
@@ -434,7 +451,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       const dy =
         layer !== undefined
           ? layer - lowest
-          : lowest === 0 && support
+          : lowest === 0 && support && !parts.some((p) => p.lead?.ends.some((e) => e.stud))
             ? snap(board, parts[0].model, at.x, at.z, turn, terminal).part.y
             : 0
       return groupPlacement(board, dy ? parts.map((q) => ({ ...q, y: q.y + dy })) : parts)
@@ -472,7 +489,8 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       return { part: candidate, valid: false, reason: t('Different terminals', '接线柱不匹配') }
     }
     const result = placement(board, tool, at.x, at.z, turn, terminal, source)
-    if (layer !== undefined) return groupPlacement(board, [{ ...result.part, y: layer }])
+    if (layer !== undefined && !flexible(result.part))
+      return groupPlacement(board, [{ ...result.part, y: layer }])
     return result
   }
   function control(p: Part, value: number) {

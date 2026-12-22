@@ -1,3 +1,4 @@
+import { receiveCables } from '../cables'
 import { clientDevices, devices, released } from '../board'
 import { reconcile, validateRuntime } from '../worldModel'
 import {
@@ -77,9 +78,14 @@ function editedFrame(s: State, board: Board, runtime?: PhysicalState): State['fr
   }
   return result
 }
-const hasBodies = (board: Board) =>
+const hasBodies = (board: Board, runtime?: PhysicalState) =>
   board.mode === '3d' &&
-  board.parts.some((p) => p.loose || p.ejected || ['wire', 'audio', 'jumper'].includes(p.model))
+  board.parts.some(
+    (p) =>
+      p.loose ||
+      p.ejected ||
+      (['wire', 'audio', 'jumper'].includes(p.model) && (runtime?.cords?.[p.id] ?? 0) < 48),
+  )
 function stateOf(w: World): State {
   const runtime = w.board.mode === '3d' ? w.runtime : undefined
   return {
@@ -225,7 +231,7 @@ export class Session {
     }
     this.persist()
     this.spawn()
-    this.moving = hasBodies(this.s.board)
+    this.moving = hasBodies(this.s.board, this.s.runtime)
     this.set({ connection: 'connected' })
     this.schedule()
   }
@@ -245,12 +251,13 @@ export class Session {
         this.fail(data.error)
         return
       }
+      if (data.cables?.length) receiveCables(this.s.board, data.cables)
       if (data.physics) {
         this.moving = data.moving
         this.physics(data.runtime)
       } else {
         if (!this.s.running && !this.stepping) return
-        if (this.stepping) this.moving = hasBodies(this.s.board)
+        if (this.stepping) this.moving = hasBodies(this.s.board, data.runtime)
         this.stepping = false
         const runtime = this.s.board.mode === '3d' ? data.runtime : undefined
         this.frame({ ms: data.ms, tick: this.s.tick + 1, readings: data.readings, runtime })
@@ -624,7 +631,7 @@ export class Session {
       else if (history?.[p.id] !== undefined) charges[p.id] = restore[p.id] = history[p.id]
     }
     const runtime = board.mode === '3d' ? reconcile(board, this.s.runtime, this.s.board) : undefined
-    this.moving = hasBodies(board)
+    this.moving = hasBodies(board, runtime)
     this.set({
       board,
       charges,
@@ -678,7 +685,7 @@ export class Session {
     // An in-flight solve advances worker-owned motion even if its reply is
     // discarded. On resume reconfigure it from the last accepted tick.
     if (!running && this.busy) this.version++
-    if (!running) this.moving = hasBodies(this.s.board)
+    if (!running) this.moving = hasBodies(this.s.board, this.s.runtime)
     this.stepping = false
     this.set({ running, error: '' })
     this.send({ type: 'run', running })
@@ -696,8 +703,8 @@ export class Session {
     if (this.s.connection !== 'connected') return
     this.version++
     this.stepping = false
-    this.moving = hasBodies(this.s.board)
     const runtime = this.s.board.mode === '3d' ? reconcile(this.s.board) : undefined
+    this.moving = hasBodies(this.s.board, runtime)
     this.set({ tick: 0, frame: empty(0, runtime), charges: {}, runtime, lights: undefined, error: '' })
     this.send({ type: 'edit', board: this.s.board, charges: {}, runtime, running: this.s.running })
     this.saveSoon()

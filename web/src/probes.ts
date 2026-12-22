@@ -1,3 +1,4 @@
+import { studPins } from './cables'
 import { contacts, devices } from './board'
 import type { Board, Part, Readings } from './types'
 import { t } from './i18n'
@@ -63,7 +64,7 @@ export function terminalInfo(p: Part, pin: number, board: Board, values: Map<str
       )
     )
       return true
-    const coords = contacts(q, true)
+    const coords = contacts(q, true).concat(studPins(q))
     for (let i = 0; i < coords.length; i += 2) if (key(coords, i) === name) return true
     return false
   }).length

@@ -1,9 +1,10 @@
 import { terminalInfo } from '../src/probes'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { Rope } from '../src/rope'
 import { Vector3 } from 'three'
 import { devices, invalidPlacementIndex, clientDevices } from '../src/board'
-import { validLeads, rope, cablePieces, relink, leadOf } from '../src/cables'
+import { validLeads, cablePieces, relink, leadOf } from '../src/cables'
 import { carryParts, transform } from '../src/construction'
 import { validate, world, imported, exported } from '../src/worlds'
 import { reconcile } from '../src/worldModel'
@@ -56,11 +57,11 @@ test('group rotation, clipboard and removal preserve only surviving links', () =
 test('gravity bends suspended leads, steel resists and the length stays constrained', () => {
   const a = new Vector3(0, 20, 0),
     b = new Vector3(24, 20, 0)
-  const solve = (g: number, stiff: boolean) => rope(a, b, 39, g, stiff, new Vector3(0, 0, 1), [])
+  const solve = (g: number, stiff: boolean) => new Rope(a, b, 39, g, stiff, new Vector3(0, 0, 1), []).at(72)
   const soft = solve(1, false),
     steel = solve(1, true)
-  assert.ok(soft[10].y < steel[10].y - 4)
-  assert.equal(solve(0, false)[10].y, 20)
+  assert.ok(soft[2].y < steel[2].y - 4)
+  assert.equal(solve(0, false)[2].y, 20)
   for (const path of [soft, steel]) {
     assert.deepEqual(path[0], a)
     assert.deepEqual(path.at(-1), b)

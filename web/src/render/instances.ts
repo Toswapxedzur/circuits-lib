@@ -232,6 +232,7 @@ export class Instances {
       if (
         (instance.binding && standBinding(instance.binding.channel)) ||
         instance.cell ||
+        instance.channel?.startsWith('bend:') ||
         instance.part.loose ||
         board.runtime?.rotors[instance.part.id]
       )
@@ -259,7 +260,7 @@ export class Instances {
         this.pieces.set(
           part.id,
           cablePieces(board, part).map((piece) => {
-            const instance = new Instance(part, piece.pose, undefined, 0, false, piece.channel)
+            const instance = new Instance(part, piece.pose.clone(), undefined, 0, false, piece.channel)
             register(piece.name, instance)
             return instance
           }),
@@ -351,12 +352,7 @@ export class Instances {
     if (resized) this.base(board)
     const readingsChanged = readings !== this.lastReadings
     const snapshotChanged = board.runtime !== this.lastBoard?.runtime
-    let rebuild =
-      resized ||
-      board.parts !== this.parts ||
-      board.gravity !== this.lastBoard?.gravity ||
-      (snapshotChanged &&
-        JSON.stringify(board.runtime?.cords) !== JSON.stringify(this.lastBoard?.runtime?.cords))
+    let rebuild = resized || board.parts !== this.parts || board.gravity !== this.lastBoard?.gravity
     // Readings usually change far more often than artwork. Rebatch only on
     // crossing a lit threshold or the next position of a moving meter strip.
     if (!rebuild && (readingsChanged || snapshotChanged)) {
@@ -370,6 +366,29 @@ export class Instances {
     const box = new T.Box3()
     const sphere = new T.Sphere()
     const changed = new Set<Instance>()
+    if (!rebuild && snapshotChanged) {
+      const before = this.lastBoard?.runtime?.cords,
+        after = board.runtime?.cords
+      if (before !== after) {
+        for (const id of new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])) {
+          if (before?.[id] === after?.[id]) continue
+          const items = this.pieces.get(id)
+          if (!items?.length) continue
+          const next = cablePieces(board, items[0].part)
+          if (items.length !== next.length) {
+            rebuild = true
+            changed.clear()
+            break
+          }
+          items.forEach((item, i) => {
+            if (!item.pose.equals(next[i].pose)) {
+              item.pose.copy(next[i].pose)
+              changed.add(item)
+            }
+          })
+        }
+      }
+    }
     if (!rebuild && (snapshotChanged || entities)) {
       for (const cell of this.ejected) {
         const pose = looseCell(board, cell.part, entities)

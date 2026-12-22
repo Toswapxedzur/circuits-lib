@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { finishSample } from '../src/expansion'
+import { fitsStuds } from '../src/cables'
 import { devices } from '../src/board'
 import { loadBullet } from '../src/render/physics'
 import { PhysicalWorld } from '../src/sim/physicalWorld'
@@ -37,6 +38,7 @@ async function compute(request: Request) {
     return { ok: true }
   }
   validateDynamics(board)
+  if (board.parts.some((p) => !fitsStuds(board, p))) throw Error('Invalid stud position')
   validateRuntime(previous ?? board, request.runtime)
   let runtime = reconcile(board, request.runtime, previous)
   let world = rooms.get(room)

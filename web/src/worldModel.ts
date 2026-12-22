@@ -68,16 +68,7 @@ export function reconcile(board: Board, runtime?: PhysicalState, previous?: Boar
       !old || (q && p.model === q.model && p.x === q.x && p.y === q.y && p.z === q.z && p.turn === q.turn)
     if (flexible(p)) {
       const unchanged =
-        same &&
-        (!previous ||
-          (previous.gravity === board.gravity &&
-            JSON.stringify(q?.lead) === JSON.stringify(p.lead) &&
-            !p.lead?.ends.some(
-              (e) =>
-                e.target &&
-                JSON.stringify(old?.get(e.target)) !==
-                  JSON.stringify(board.parts.find((t) => t.id === e.target)),
-            )))
+        !previous || (q && flexible(q) && cableLayoutKey(previous, q) === cableLayoutKey(board, p))
       ;(next.cords ??= {})[p.id] = unchanged ? (runtime?.cords?.[p.id] ?? 0) : 0
     }
     if (
@@ -119,7 +110,7 @@ const choices = {
   filter: ['red', 'green', 'blue'],
   tint: ['red', 'green', 'blue', 'white'],
 }
-import { validLeads, flexible } from './cables'
+import { cableLayoutKey, validLeads, flexible } from './cables'
 export function validateDynamics(board: Board) {
   check(validLeads(board) < 0, 'cable length or attachment')
   for (const p of board.parts)

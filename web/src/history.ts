@@ -244,7 +244,7 @@ const partKeys: (keyof Part)[] = [
 export type Value = Board[(typeof settings)[number]] | Part
 export type Change = { key: string; before: Value; after: Value }
 
-const comparisonKeys = [...partKeys, 'target', 'width', 'links', 'ends', 'bends', 'ohms', 'at', 'pin']
+const comparisonKeys = [...partKeys, 'target', 'width', 'links', 'ends', 'bends', 'ohms', 'at', 'pin', 'stud']
 function equal(key: string, a: Value, b: Value) {
   // Resizing a legacy board can make its translucent default explicit.
   if (key === 'finish') return (a ?? 'clear') === (b ?? 'clear')
