@@ -73,11 +73,12 @@ The first offline cache contains about 28 MB of raw files, including the embedde
 
 | Action | Mouse, touch or keyboard |
 | --- | --- |
-| Build a hand | **E** opens Parts. Select a model, then add left or right with **[** or **]**, or replace with **Enter**. Double-click to add on the right. Delete removes the held part while Parts is open. |
-| Place | Select a card or use the arrow keys. Use **R** to rotate and **[** or **]** to change the anchored terminal. Click or tap a post. **Escape** returns to the cursor. |
-| Edit | Select a part to edit values and locks. Drag to move. Use **R** to rotate and Delete to remove. Use Command or Control with **Z** for undo and add Shift for redo. Stacked parts need support. |
-| Navigate | Drag empty space to orbit or pan the schematic. Shift-drag pans in 3D. Scroll or pinch to zoom. **F** fits. The cube menu offers top view, lighting and mouse capture for WASD flight. |
-| Simulate | Space toggles playback with board focus. Pause to step by 50 ms. Reset clears time, motion, trips and stored charge. Drag a dial or slider, click a switch or hold a push button. Alt-drag moves a control by its body. |
+| Inventory | **E** opens Parts. Search and press **Enter** to equip the first result. Hover over a part and press **1–9** to assign a slot. **0** or **Esc** returns to the cursor. Hold **Q** for a temporary cursor. |
+| Place | Click a stud. Scroll or press **R** to rotate a held part and use **[** or **]** to change the anchored terminal. Shift-scroll changes layers. Drag a straight wire to draw a run. |
+| Edit | Drag a part to move it or a cable end to reconnect it. With an empty hand, Option/Alt-click picks a part and Option/Alt-drag copies it. With a part in hand, Option/Alt-click replaces a compatible part. |
+| Select | Command/Ctrl-click toggles a part. Command/Ctrl-drag adds a box selection. Delete removes selected parts. Undo with Command/Ctrl + Z and add Shift for redo. |
+| Navigate | Left-drag empty space to orbit and Shift-drag to pan. **WASD** moves horizontally. **Space** rises and **Shift + Space** descends. Free flight also accepts Shift alone to descend. Pinch or Ctrl-scroll to zoom. **F** focuses the selection or fits the board. **T** switches to top view. |
+| Simulate | With board focus, **Enter** toggles playback in 3D. Legacy schematics use Space. Pause to step by 50 ms. Reset clears time, motion, trips and stored charge. |
 | Wire a schematic | Drag from a terminal or use Wire. Hold Shift for a diagonal. Use Junction for an explicit tap. Alt-drag to detach. Set Motion in the inspector or switch a wire between rigid and flexible. |
 
 ## Kit behavior

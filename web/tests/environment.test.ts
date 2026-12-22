@@ -186,3 +186,140 @@ test('local graphics and named camera recall preserve fit offset and project in 
   assert.deepEqual(loadGraphics(), defaults)
   viewport3D.dispose()
 })
+
+test('orbit and vertical controls keep placement, pan and selection separate', (t) => {
+  let frame: FrameRequestCallback
+  const root = new EventTarget()
+  const globals = {
+    window: root,
+    Element: class {},
+    HTMLElement: class {},
+    document: { createElement: () => ({ remove() {}, style: {} }), elementFromPoint: () => null },
+    requestAnimationFrame: (next: FrameRequestCallback) => {
+      frame = next
+      return 1
+    },
+    cancelAnimationFrame() {},
+  }
+  for (const [key, value] of Object.entries(globals)) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { value, configurable: true })
+    t.after(() => {
+      if (old) Object.defineProperty(globalThis, key, old)
+      else Reflect.deleteProperty(globalThis, key)
+    })
+  }
+  const canvas = Object.assign(new EventTarget(), {
+    parentElement: { append() {} },
+    setPointerCapture() {},
+    clientWidth: 800,
+    clientHeight: 600,
+    getBoundingClientRect: () => ({ width: 800, height: 600, left: 0, top: 0 }),
+  }) as unknown as HTMLCanvasElement
+  let edits = 0,
+    boxes = 0
+  const props = {
+    board,
+    tool: '',
+    turn: 0,
+    terminal: 0,
+    select() {},
+    change() {
+      edits++
+    },
+    selectMany() {
+      boxes++
+    },
+    notice() {},
+  } as unknown as SceneProps
+  const camera = new PerspectiveCamera()
+  const controller = viewport(
+    canvas,
+    {
+      camera,
+      dispose() {},
+      draw() {},
+      setOptions() {},
+      pick() {
+        return null
+      },
+    } as unknown as Renderer,
+    () => props,
+  )
+  let now = performance.now()
+  const tick = (dt = 40) => {
+    frame((now += dt))
+    return controller.capture()!
+  }
+  const initial = tick()
+  function key(code: string, held: boolean) {
+    const e = Object.assign(new Event(held ? 'keydown' : 'keyup', { cancelable: true }), { code })
+    root.dispatchEvent(e)
+    return e.defaultPrevented
+  }
+  function drag(modifiers: Record<string, unknown> = {}, move = true) {
+    for (const type of move ? ['pointerdown', 'pointermove', 'pointerup'] : ['pointerdown', 'pointerup']) {
+      canvas.dispatchEvent(
+        Object.assign(new Event(type), {
+          pointerId: 1,
+          button: 0,
+          clientX: type === 'pointerdown' ? 400 : 440,
+          clientY: 300,
+          ...modifiers,
+        }),
+      )
+    }
+  }
+  drag()
+  const orbit = tick()
+  assert.notEqual(orbit.yaw, initial.yaw)
+  assert.equal(boxes, 0)
+  drag({ button: 2 })
+  assert.equal(tick().yaw, orbit.yaw)
+  drag({ metaKey: true })
+  drag({ ctrlKey: true })
+  assert.equal(boxes, 2)
+  assert.equal(tick().yaw, orbit.yaw)
+  key('ShiftRight', true)
+  assert.deepEqual(tick(500).target, orbit.target)
+  drag({ shiftKey: true })
+  const pan = tick(250)
+  assert.notDeepEqual(pan.target, orbit.target)
+  assert.equal(pan.target[1], orbit.target[1])
+  key('ShiftRight', false)
+  assert.ok(key('Space', true))
+  const high = tick()
+  assert.ok(high.target[1] > pan.target[1])
+  key('ShiftLeft', true)
+  assert.ok(tick().target[1] < high.target[1])
+  const low = tick()
+  key('Space', false)
+  assert.deepEqual(tick(300).target, low.target)
+  assert.ok(low.target[1] < pan.target[1])
+  root.dispatchEvent(new Event('blur'))
+  assert.deepEqual(tick().target, low.target)
+  props.tool = 'lamp'
+  drag()
+  assert.notEqual(controller.capture()!.yaw, pan.yaw)
+  assert.equal(edits, 0)
+  drag({}, false)
+  assert.equal(edits, 1)
+  controller.dispose()
+})
+
+test('adding the temporary cursor preserves customized shortcut letters', async (t) => {
+  const { readKeys } = await import('../src/Shortcuts')
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const prior = { parts: 'q', rotate: 'r', fit: 'f', lab: 'i', history: 'b', present: 'p' }
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: { getItem: () => JSON.stringify(prior) },
+    configurable: true,
+  })
+  t.after(() => {
+    if (old) Object.defineProperty(globalThis, 'localStorage', old)
+    else Reflect.deleteProperty(globalThis, 'localStorage')
+  })
+  const { cursor, ...other } = readKeys()
+  assert.deepEqual(other, prior)
+  assert.equal(cursor, 'v')
+})

@@ -110,6 +110,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     distance = 0,
     width = 0,
     height = 0
+  const shiftHeld = () => keys.has('ShiftLeft') || keys.has('ShiftRight')
   let gesture: Gesture | undefined, hover: Vector2 | undefined
   let preview: Placement | undefined
   let prev: SceneProps | undefined,
@@ -541,7 +542,10 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     return props().flying ? new Vector2(width / 2, height / 2) : point(e)
   }
   function down(e: PointerEvent) {
+    if (e.button !== 0 && e.button !== 1) return
     e.preventDefault()
+    // Return keyboard control to the board after clicking a toolbar button.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     canvas.setPointerCapture(e.pointerId)
     pointers.set(e.pointerId, point(e))
     if (pointers.size > 1) {
@@ -608,7 +612,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
             g.last = measure(g, start)
           }
         }
-      } else g.kind = 'box'
+      }
     }
     gesture = g
     hover = start
@@ -649,6 +653,10 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     }
     if (!g || g.pointer !== e.pointerId) return
     if (!g.moved && pos.distanceTo(g.start) < 3) return
+    // A click still places the held part. Dragging orbits without dropping
+    // it, except for a deliberate straight-wire run.
+    if (g.kind === 'place' && !g.wire) g.kind = 'look'
+    if (g.kind === 'toggle') g.kind = 'box'
     g.moved = true
     const { x, y } = pos.clone().sub(g.prev)
     if (g.kind === 'box') {
@@ -696,7 +704,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       cancel()
       return
     }
-    const { board, change, select, setTool, notice } = props()
+    const { board, change, select, notice } = props()
     const p = g.part
     box.hidden = true
     canvas.parentElement?.classList?.remove('moving-item')
@@ -722,6 +730,8 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
           })
           .map((q) => q.id)
       props().selectMany?.(ids, g.add)
+    } else if (g.clone && p && !g.moved) {
+      props().pickItem?.(p)
     } else if (g.kind === 'cell' && p && g.moved && !p.locked) {
       change(drop(board, [{ ...p, ejected: !p.ejected }]))
     } else if (g.kind === 'pan' && !g.moved && g.hit) {
@@ -762,7 +772,6 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       }
     } else if (!g.moved) {
       select(null)
-      if (e.button === 2) setTool('')
     }
     gesture = undefined
     layer = undefined
@@ -849,11 +858,16 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       if (e.key === 'Escape') cancel()
       if (
         props().blocked ||
+        props().board.mode !== '3d' ||
         e.ctrlKey ||
         e.metaKey ||
         (e.target instanceof Element && e.target.closest('input,select,textarea,[contenteditable]'))
       )
         return
+      if (e.code === 'Space') {
+        if (e.target instanceof Element && e.target.closest('button,summary,[role=button]')) return
+        e.preventDefault()
+      }
       keys.add(e.code)
       dirty = true
     },
@@ -906,17 +920,25 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         }
         position()
       }
-      if (s.blocked || document.activeElement?.matches('input,textarea,select')) keys.clear()
+      if (s.blocked || document.activeElement?.matches('input,textarea,select,[contenteditable]'))
+        keys.clear()
+      const space = keys.has('Space')
+      // Shift alone is reserved for panning and layer changes outside flight.
+      const vertical = shiftHeld() ? (space || s.flying ? -1 : 0) : Number(space)
       if (!s.flying && !s.blocked) {
         const x = Number(keys.has('KeyD')) - Number(keys.has('KeyA')),
           z = Number(keys.has('KeyS')) - Number(keys.has('KeyW'))
+        if (vertical) {
+          target.y += vertical * dt * distance * Math.tan((camera.fov * Math.PI) / 360) * 1.16
+          position()
+        }
         if (x || z) pan(-x * height * dt * 0.58, -z * height * dt * 0.58)
       }
       if (s.flying) {
         if (!prev?.flying) camera.clearViewOffset()
         const dir = (a: string, b: string) => Number(keys.has(a)) - Number(keys.has(b))
         target.add(
-          new Vector3(dir('KeyD', 'KeyA'), dir('Space', 'ShiftLeft'), dir('KeyS', 'KeyW'))
+          new Vector3(dir('KeyD', 'KeyA'), vertical, dir('KeyS', 'KeyW'))
             .applyAxisAngle(up, yaw)
             .multiplyScalar(60 * dt),
         )

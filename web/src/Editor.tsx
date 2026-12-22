@@ -394,7 +394,8 @@ export function Editor({
   }, [b.title])
   useEffect(() => {
     const release = (e: KeyboardEvent) => {
-      if (e.code === 'Space') temporary(false)
+      if (e.key.toLowerCase() === keys.cursor || e.code === 'Key' + keys.cursor.toUpperCase())
+        temporary(false)
     }
     const blur = () => temporary(false)
     window.addEventListener('keyup', release)
@@ -403,7 +404,7 @@ export function Editor({
       window.removeEventListener('keyup', release)
       window.removeEventListener('blur', blur)
     }
-  }, [])
+  }, [keys.cursor])
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.isComposing || e.keyCode === 229) return
@@ -472,7 +473,7 @@ export function Editor({
       else if (!flat && mayEdit && /^\d$/.test(k)) {
         if (!e.repeat) choose(index === slotFor(k) ? 0 : slotFor(k))
       } else if (!flat && k === 't') view('top')
-      else if (!flat && k === ' ' && !flying && (tool || free)) {
+      else if (!flat && k === keys.cursor && !flying && (tool || free)) {
         if (!e.repeat) temporary(true)
       } else if (k === keys.history && !item) toggle('history')
       else if (k === keys.lab) toggle('instruments')
@@ -485,9 +486,12 @@ export function Editor({
       else if (mayEdit && (k === 'delete' || k === 'backspace')) remove()
       else if (k === 'arrowleft' || k === 'arrowright')
         choose((index + deck.length + (k === 'arrowright' ? 1 : -1)) % deck.length)
-      else if (k === ' ' && !flying && !(e.target instanceof Element && e.target.closest('button,summary')))
-        session.run()
-      else if (k === '?') toggle('help')
+      else if (
+        k === (flat ? ' ' : 'enter') &&
+        !(e.target instanceof Element && e.target.closest('button,summary,[role=button]'))
+      ) {
+        if (!e.repeat) session.run()
+      } else if (k === '?') toggle('help')
       else return
       e.preventDefault()
     }
@@ -868,16 +872,18 @@ export function Editor({
                     '拖动引脚即可接线，也可依次点击导线的起点和终点。按住 Shift 画斜线，按住 Alt 拖动可断开连接。选中元件可设置运动方式，选中导线可设置刚性。',
                   )
                 : t(
-                    'Right-drag to orbit. Middle or Shift-drag to pan. WASD moves the camera. Double-click empty space to center. Scroll to rotate a held item, Ctrl-scroll or pinch to zoom.',
-                    '右键拖动旋转视角，中键或 Shift 拖动平移。WASD 移动，双击空白处居中。滚轮旋转手中元件，Ctrl + 滚轮或双指捏合缩放。',
+                    'Left-drag empty space to orbit. Shift-drag to pan. Move with WASD, rise with Space and descend with Shift + Space. Double-click empty space to center. Pinch or Ctrl-scroll to zoom.',
+                    '在空白处按住左键拖动旋转视角，Shift 拖动平移。WASD 移动，空格上升，Shift + 空格下降。双击空白处居中，双指捏合或 Ctrl + 滚轮缩放。',
                   )}
             </p>
-            <p>
-              {t(
-                'Drag to move, Option-drag to copy. Drag empty space to select. Double-click a group to edit inside it. Drag from a terminal to draw wire.',
-                '拖动可移动，按住 Option 拖动可复制。拖动空白处框选，双击组合可进入编辑，从接线柱拖出导线。',
-              )}
-            </p>
+            {!flat && (
+              <p>
+                {t(
+                  'Drag a part to move it, Option-drag to copy. ⌘/Ctrl-drag to box-select. Double-click a group to edit it. Drag from a terminal to draw wire. Scroll to rotate a held part.',
+                  '拖动元件可移动，按住 Option 拖动可复制。⌘/Ctrl 拖动框选，双击组合进入编辑，从接线柱拖出导线。滚轮旋转手中元件。',
+                )}
+              </p>
+            )}
             {!flat && (
               <p>
                 {t(
@@ -888,27 +894,34 @@ export function Editor({
             )}
             {[
               [t('Parts', '元件'), keys.parts.toUpperCase()],
-              [t('Equip or put away', '拿取或放回'), '1–9, 0'],
-              [t('Temporary cursor', '临时光标'), 'Space'],
-              [t('Top view', '俯视'), 'T'],
-              [t('Pick item', '吸取元件'), t('Middle click', '中键')],
-              [t('Multi-select', '多选'), t('⌘/Ctrl + click', '⌘/Ctrl + 单击')],
-              [t('Group / ungroup', '组合 / 取消组合'), '⌘G / ⇧⌘G'],
-              [t('Copy / cut / place', '复制 / 剪切 / 放置'), '⌘C / X / V'],
-              [t('Replace matching part', '替换匹配的元件'), t('Option + click', 'Option + 单击')],
-              [t('Cycle stack', '切换叠层'), 'Tab'],
-              [t('Raise / lower layer', '升降层级'), t('Shift + scroll', 'Shift + 滚轮')],
-              [t('Move entire cable', '移动整条线缆'), t('M + drag', 'M + 拖动')],
-              [t('Lock / isolate', '锁定 / 隔离'), 'L / ⇧I'],
-              [t('Show readings', '显示读数'), 'Alt'],
-              [t('Duplicate', '复制'), '⌘/Ctrl + D'],
+              ...(flat
+                ? []
+                : [
+                    [t('Equip or put away', '拿取或放回'), '1–9, 0'],
+                    [t('Temporary cursor', '临时光标'), t('Hold ', '按住 ') + keys.cursor.toUpperCase()],
+                    [t('Top view', '俯视'), 'T'],
+                    [t('Pick item', '吸取元件'), t('Option + click', 'Option + 单击')],
+                    [t('Multi-select', '多选'), t('⌘/Ctrl + click', '⌘/Ctrl + 单击')],
+                    [t('Group / ungroup', '组合 / 取消组合'), '⌘G / ⇧⌘G'],
+                    [t('Copy / cut / place', '复制 / 剪切 / 放置'), '⌘C / X / V'],
+                    [
+                      t('Replace while holding a part', '手持元件时替换'),
+                      t('Option + click', 'Option + 单击'),
+                    ],
+                    [t('Cycle stack', '切换叠层'), 'Tab'],
+                    [t('Raise / lower layer', '升降层级'), t('Shift + scroll', 'Shift + 滚轮')],
+                    [t('Move entire cable', '移动整条线缆'), t('M + drag', 'M + 拖动')],
+                    [t('Lock / isolate', '锁定 / 隔离'), 'L / ⇧I'],
+                    [t('Show readings', '显示读数'), 'Alt'],
+                    [t('Duplicate', '复制'), '⌘/Ctrl + D'],
+                  ]),
               [t('Rotate', '旋转'), keys.rotate.toUpperCase()],
               [t('Change pin', '切换引脚'), '[ ]'],
               [t('Focus or fit', '聚焦或适应窗口'), keys.fit.toUpperCase()],
               [t('Instruments', '仪器'), keys.lab.toUpperCase()],
               [t('History', '历史记录'), keys.history.toUpperCase()],
               [t('Present', '演示'), keys.present.toUpperCase()],
-              [t('Run or pause with empty hand', '空手运行或暂停'), 'Space'],
+              [t('Run / pause', '运行 / 暂停'), flat ? 'Space' : 'Enter'],
               [t('Cursor', '光标'), 'Esc'],
             ].map(([action, key]) => (
               <div className="shortcut" key={action}>

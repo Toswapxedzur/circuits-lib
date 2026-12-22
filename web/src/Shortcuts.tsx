@@ -1,15 +1,18 @@
 import { t } from './i18n'
 import { useState } from 'react'
 import { Panel } from './ui'
-const defaults = { parts: 'e', rotate: 'r', fit: 'f', lab: 'i', history: 'b', present: 'p' }
+const defaults = { parts: 'e', rotate: 'r', fit: 'f', lab: 'i', history: 'b', present: 'p', cursor: 'q' }
 const name = 'circuitslib:shortcuts'
 type Keys = typeof defaults
 const valid = (keys: Keys) =>
   Object.keys(defaults).every((k) => /^(?![wasdt])[a-z]$/.test(keys[k as keyof Keys])) &&
-  new Set(Object.values(keys)).size === 6
+  new Set(Object.values(keys)).size === Object.keys(defaults).length
 export function readKeys(): Keys {
   try {
     const saved = JSON.parse(localStorage.getItem(name) ?? 'null')
+    // Preserve existing custom bindings, including boards that already use Q.
+    if (saved && saved.cursor === undefined)
+      saved.cursor = [...'qvcxnjk'].find((k) => !Object.values(saved).includes(k))
     if (saved && valid(saved)) return saved
   } catch {}
   return defaults
@@ -23,6 +26,7 @@ export function Shortcuts({ keys, bind, close }: { keys: Keys; bind: (k: Keys) =
     lab: t('Instruments', '仪器'),
     history: t('History', '历史记录'),
     present: t('Present', '演示'),
+    cursor: t('Temporary cursor', '临时光标'),
   }
   return (
     <Panel title={t('Keyboard shortcuts', '键盘快捷键')} close={close}>
