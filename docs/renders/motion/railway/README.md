@@ -1,5 +1,7 @@
 # Railway tracks and stands
 
+The [selected design](selected.png) combines **track A’s rectangular ties**, **B’s light concrete** and **stand A (single post)** from `6a18ee9`. Each tie keeps a constant 6 × 4 pixel section across its full 52 pixel length. The six ties sit on 12 pixel centres. The original comparisons below preserve the individual options.
+
 Eight straight track designs and eight independently selectable stands. [Track sheet](tracks.png) · [Stand sheet](stands.png) · [All 64 pairings](pairs.png) · [Wheel alignment](fit.png) · [Moving wheelset](crossing.gif)
 
 The comparison grid uses track letters across the top and stand letters down the left. All options use one texel per model pixel. The blue seats and feet follow the [structural colour assignment](../README.md). Wood, stone, concrete, rail clips and steel retain their material colours.
@@ -29,11 +31,11 @@ The stand references include [Kato piers](https://www.katomodels.com/product/n/p
 
 - A section is 72 pixels long, or six stud pitches. The inside rail faces are 36 pixels apart, or three pitches. Each head is 3 pixels wide, giving 39 pixels between rail centres. These dimensions follow the selected [train wheel A, shaft A and hub H](../octagon/README.md).
 - Both wheel flanges face inward. The 5-pixel tread straddles the head with one pixel to spare on each side. Hold-down clips lie outside or below the swept flange envelope.
-- In the [rolling preview](crossing.gif), track A sits on paired examples of stand A. The wheelset travels across the seam at constant axle height. Distance along the track controls both position and rotation. The rolling radius is 12 pixels. As the visible octagons rotate, the corners enter the rail head by up to 0.99 pixels. The circular contact model keeps the axle level.
+- In the [rolling preview](crossing.gif), two sections of the selected track each sit on stand A. The wheelset travels across the seam at constant axle height. Distance along the track controls both position and rotation. The rolling radius is 12 pixels. As the visible octagons rotate, the corners enter the rail head by up to 0.99 pixels. The circular contact model keeps the axle level.
 - This is a design prototype. The loop prescribes the travel distance. Force simulation, structural loading, latching and game integration remain separate.
 
 ## Regeneration and checks
 
 Run `sh docs/renders/motion/railway/render.sh` from the checkout root with the installed display distribution and JDK 21. Append `still` for the comparison sheets and alignment view alone. Intermediate assets go under `display/build/railway`.
 
-Edit `track.py` for rail and sleeper shapes, `stands.py` for mounts and crosspieces, and `trestle.py` and `viaduct.py` for braced and masonry structures. `models.py` checks texture dimensions, stud fit, part connectivity, section joins, flange clearance and both rail seats for all 64 combinations. `Railway.java` renders the comparisons and rotates the wheelset as a single assembly.
+Edit `track.py` for rail and sleeper shapes, `stands.py` for mounts and crosspieces, and `trestle.py` and `viaduct.py` for braced and masonry structures. `models.py` checks texture dimensions, stud fit, part connectivity, section joins, flange clearance and both rail seats for all 64 combinations. It also checks that the selected track matches A’s geometry and has six full rectangular ties. `Railway.java` renders the comparisons and rotates the wheelset as a single assembly.

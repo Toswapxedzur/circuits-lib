@@ -131,10 +131,20 @@ public final class Railway extends ApplicationAdapter {
         save(s,"pairs");
     }
 
+    void selected() throws IOException {
+        var s=new Sensors.Sheet(1780,890);
+        s.label("Rectangular concrete ties",46,70,45,LIGHT);
+        center(s,"Track A shape    /    B material    /    Stand A",1330,66,29,MUTED);
+        s.rule(105);
+        s.place(pic("selected_track",9,54,104,100),454,486,876,714);
+        s.place(pic("detail",8,78,67,100),1330,486,863,720);
+        save(s,"selected");
+    }
+
     void fit() throws IOException {
         var s=new Sensors.Sheet(1840,886);
         s.label("Wheelset and track",46,72,47,LIGHT);
-        center(s,"Track B    /    Stand C",1520,66,30,MUTED);
+        center(s,"Concrete ties    /    Stand A",1520,66,30,MUTED);
         s.rule(106);
         try(var along=new Stage("detail",8,100,0,0,new Vector3(0,46,0));
             var side=new Stage("detail",8,69,42,100,new Vector3(0,46,0))) {
@@ -149,7 +159,7 @@ public final class Railway extends ApplicationAdapter {
         try(var deck=new Stage("line",5,42,38,100,new Vector3(0,42,0))) {
             for(int i=0;i<frames.length;i++) {
                 var s=new Sensors.Sheet(960,778);
-                center(s,"Oak sleepers   /   Single posts",480,50,28,LIGHT);
+                center(s,"Concrete ties   /   Single posts",480,50,28,LIGHT);
                 float x=(float)(52*Math.sin(i*Math.PI*2/frames.length));
                 var art=deck.frame(x).getSubimage(0,10,960,700);
                 PartsStudy.trim(art);
@@ -163,7 +173,7 @@ public final class Railway extends ApplicationAdapter {
     }
 
     @Override public void create(){
-        try {compare(true); compare(false); fit(); pairs(); if(animate)motion();}
+        try {selected(); compare(true); compare(false); fit(); pairs(); if(animate)motion();}
         catch(IOException ex){throw new IllegalStateException(ex);}
         Gdx.app.exit();
     }

@@ -129,6 +129,16 @@ if __name__=='__main__':
     for i in range(8):
         for j in range(8):
             scene(tracks,piers,i,j,f'pair_{i}_{j}',True)
-    scene(tracks,piers,0,0,'line')
-    scene(tracks,piers,1,2,'detail',True)
+
+    study=Study('selected_track')
+    track.draw(study,0,rectangular_concrete=True)
+    study.finish()
+    selected=study.data['elements']
+    def geometry(elements):
+        return [(e['from'],e['to']) for e in elements]
+    assert geometry(selected)==geometry(tracks[0])
+    ties=[(a,c) for a,c in geometry(selected) if a[1]==4]
+    assert ties==[([x-3,4,-26],[x+3,8,26]) for x in track.TIES]
+    scene([selected],piers,0,0,'line')
+    scene([selected],piers,0,0,'detail',True)
     preview.write_preview(WORK,['\t'.join(names) for names in (track.NAMES,stands.NAMES)])

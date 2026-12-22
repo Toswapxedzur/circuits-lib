@@ -67,7 +67,8 @@ def ballast(b):
         b.box(0,4+h,0,72,1,w,GRIT,up=[row(j) for j in range(w)],south=row(w+1))
 
 
-def draw(b,v):
+def draw(b,v,*,rectangular_concrete=False):
+    assert not rectangular_concrete or v==0
     if v==4: ballast(b)
     if v==5:
         for x in (-24,0,24):
@@ -87,7 +88,11 @@ def draw(b,v):
         for s in (-1,1):
             b.box(0,4,19.5*s,72,2,9,IRON,up=[a*72 for a in '543333332'])
     for i,x in enumerate(range(-32,33,8) if v==3 else TIES):
-        if v==0: timber(b,x,i,6,52,OAK)
+        if rectangular_concrete:
+            end='544443 433332 333322 222221'
+            b.box(x,4,0,6,4,52,CAST,up=['444433']+['554443']*50+['444433'],
+                  south=end,north=end)
+        elif v==0: timber(b,x,i,6,52,OAK)
         elif v==1: concrete(b,x)
         elif v==2:
             b.box(x,6,0,4,2,50,IRON,up=['5442']*50,south='4333 2221')
