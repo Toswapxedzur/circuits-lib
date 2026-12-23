@@ -1,5 +1,7 @@
 # Wheels and axles
 
+See the [current car and train decisions](grounded/README.md) for the active set and the [painted catalog](../catalog/README.md) for the current surface artwork. The studies below preserve the original comparisons.
+
 The [octagonal revision](octagon/README.md) supersedes these four alternatives per part. Choose independently in each row of the [comparison](options.png). The [front views](faces.png) show the wheel openings. The small shapes below the shafts show each shaft from the end.
 
 ## Mount colour

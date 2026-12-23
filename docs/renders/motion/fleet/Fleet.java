@@ -8,7 +8,7 @@ import java.nio.file.*;
 import javax.imageio.ImageIO;
 
 public final class Fleet extends ApplicationAdapter {
-    static final Path SRC=Path.of("display/build/fleet");
+    static final Path SRC=Path.of(System.getProperty("circuitslib.preview", "display/build/fleet"));
     final ModelLoader loader=new ModelLoader();
 
     public static void main(String[] args) throws IOException {

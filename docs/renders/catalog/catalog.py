@@ -1,4 +1,4 @@
-"""Browse the committed design plates by function. No intermediate model builds needed."""
+"""Lay out the painted component views and original reference plates by function."""
 from pathlib import Path
 from functools import lru_cache
 from subprocess import run
@@ -121,19 +121,18 @@ sections = [
     ('Optical inputs','s30 s34 s31 e11'),('Colour and range','f0 f1 e13 33'),
     ('Environment','f2 f3 78 79'),('Vehicle feedback','32 34 35 36')]),
  ('Motors and actuation','electromagnet',[
-    ('Motor drive','s4 s6 16 18'),('Fans and rotors','s5 s7 s63'),
+    ('Motor drive','s4 s6 16'),('Fans and rotors','s5 s7 s63'),
     ('Servos  ·  Current and earlier designs','f4 f5 e15 e16'),('Magnetism','s61 electromagnet solenoid'),
     ('Driven mechanisms','e17 e18 39'),('Programmable control','73 74 31')]),
  ('Structure and rotation','frame4',[
     ('Frame members','frame0 frame1 frame2 frame3'),('Joints','frame4 15 12 13'),
     ('Rotating supports','axle bearing hub 14'),('Drive hardware','shaft0 shaft1 shaft2 5'),
-    ('Angle and speed','1 2 4 6')]),
- ('Transmission and steering','gear',[
-    ('Power transfer','gear pulley belt'),('Toothed drives','3 7 8'),
-    ('Linear motion','crank rod slide'),('Steering','steering0 steering1 steering2'),
-    ('Suspension','9 10 11')]),
+    ('Shaft alignment','6 18')]),
+ ('Power transmission','gear',[
+    ('Power transfer','gear pulley belt'),('Teeth and threads   /   optional worm reduction','3 2'),
+    ('Linear motion','crank rod slide'),('On hold   /   shared axle and chain drive','4 17 7 8')]),
  ('Road and rail','rail',[
-    ('Road drive','road 17 29 30'),('Vehicle hardware','kart1 kart2 52 56'),
+    ('Road drive','road 29 30'),('Vehicle hardware','kart1 kart2 52 56'),
     ('Rail hardware','rail 21 22 23'),('Track geometry','railway0 railway1 41 44'),
     ('Junctions and structures','42 43 47 48')]),
  ('Railway operations','25',[
@@ -141,28 +140,25 @@ sections = [
     ('Level crossing','traffic_light barrier bell'),('Rolling stock','49 50 51')]),
  ('Lifting and handling','53',[
     ('Lifting gear','s60 38 37 40'),('Forklift and freight','53 54 55 77')]),
- ('Aircraft','65',[
-    ('Airframe','63 57 58 59'),('Flight surfaces and fittings','60 61 62 64'),
-    ('Rotorcraft','65 66 67 68'),('Landing and power','69 70 71 72')]),
+ ('Programmed motion','73',[]),
 ]
 
 
 # Supplementary plates, in reading order. Each row contains one or two sources.
 plates = [
  ('Glass and lens sizes','Glass F doubles as a mirror. Tube H has a depth of 1.5 times the glass width.',
-    ['square/panel-sizes','square/sizes']),
+    []),
  ('Lens power and positioning','The mark shows power. A single axis needs three contacts and two axes need four.',
-    ['square/power','square/settings','square/bases']),
+    []),
  ('Optical fibre','Clear cable C replaces the original coil. Its removable tip can carry a collimator.',
-    ['fibre/clear-widths','fibre/clear-devices']),
+    []),
  ('Boards and supports','Clouded plastic A in blue and translucent finishes. The lower views show parts spanning a join.',
     ['baseboard/cloud','motion/frame/span motion/octagon/fit']),
  ('Mounts and symbols','The upper chart gives the proposed colour key. Earlier drawings keep their original colours.',
     ['motion/mounts','base/colours/boards symbols']),
  ('Drive sizes','Gears use tooth count. Pulleys use drum diameter. Flat belts come in two-pixel length steps.',
-    ['motion/transmission/selected-gears','motion/transmission/selected-belts']),
- ('Working assemblies','The steering and linkage show a single pose. The four vehicle studies illustrate static fit.',
-    ['motion/linkage/assembly motion/steering/assembly','motion/fleet/examples']),
+    []),
+ ('Surface comparison','Earlier drawings on the left. The right column shows the new material textures.',[]),
  ('Player skins','D4 proportions with all eight outfits, shown from the front corner and behind.',
     ['player/skins/lineup','player/skins/back']),
  ('Sky and weather','The same board in daylight, at sunset, in mist, at night, in rain and in snow.',
@@ -176,10 +172,24 @@ plates = [
  ('Earlier kit accessories','The chassis, projector, dome, clear rod, stand pieces and storage case stayed outside the selection.',
     ['6688/motion 6688/projection','6688/supports 6688/pairings']),
 ]
-archive = ['kart0','19','20','s55','s59']
+archive = 'kart0 19 20 s55 s59 1 9 10 11 steering0 steering1 steering2'.split()+list(map(str,range(57,73)))
 allkeys = [k for _,_,groups in sections for _,keys in groups for k in keys.split()]+archive
 assert len(allkeys)==len(set(allkeys)) and set(allkeys)==set(PARTS)
 assert {str(n) for n in range(1,81)} <= PARTS.keys()
+# Use the current artwork for every live slot except the paired socket cutaway.
+EARLIER=PARTS.copy()
+STUDIO=OUT.parents[2]/'display/build/patina'
+scales={}
+for line in (STUDIO/'views.tsv').read_text().splitlines():
+    k,px,*_=line.split()
+    scales[k]=int(px)
+    path=STUDIO/(k+'.png')
+    w,h=ImageReader(str(path)).getSize()
+    label=EARLIER[k][0] if k in EARLIER else k
+    PARTS[k]=(label,path,0,0,w,h,[48,48,60,60,80,80])
+    if k.isdigit():
+        PARTS[k]+=({'8':'08B','48':'48F'}.get(k,EARLIER[k][-1]),)
+assert set(allkeys)-set(archive)-scales.keys()=={'s39'}
 W,H=900,1120
 INK,SUB,MINT,GOLD,BG,RULE='#F6FAFF','#CAD8E9','#83E8D2','#FFBE67','#303C50','#506078'
 titles=['Design index']+[s[0] for s in sections]+[s[0] for s in plates]+['Retired and optional studies']
@@ -309,27 +319,118 @@ notes = [
  'The wind rotor measures speed. The vane shows direction. The rain gauge measures rainfall.',
  'The orange pair shows the current compact and heavy servos. The earlier pair has white bases.',
  'Blue mounts support the frame. Orange mounts carry motion. Numbered parts here are provisional.',
- 'The crank, rod and slide work together. Numbered parts here are provisional.',
+ 'The same gear can drive a parallel or a right-angle shaft. The crank and rod move the slide.',
  'The track uses rectangular concrete ties. The bumper and rear mount are kart proposals.',
  'The upper rows handle power and routing. The lower rows cover crossings and freight.',
  'The forks slide under the pallet. The gripper holds a load between its jaws. The hook lifts it from above.',
- 'Exploratory aircraft designs for a fixed-wing trainer and a helicopter with a separate tail rotor.']
+ 'Two independent wheel motors steer the car. A free caster supports the other end.']
 for n,(title,_,groups) in enumerate(sections,1):
     start(n,notes[n-1])
+    if n==12:
+        plate(['motion/grounded/drive'],152,506)
+        rule(531)
+        text(36,565,'Proposed dual drive mode',19,MINT)
+        text(36,595,'Use two drivers with a shared return. Send left speed to the direct output and right speed to the bus data pin.',16,SUB,font='Book')
+        row('One board, two drivers, two motors and one caster    /    Two-wire bus disabled','73 31 16 29',625,214)
+        rule(858)
+        text(36,891,'Train routing',19,MINT)
+        text(36,923,'Choose a branch before entry. Keep it locked until the last axle has cleared the turnout.',16,SUB,font='Book')
+        text(36,955,'The train follows the selected path. A depot can add a turntable for reversing a wagon.',16,SUB,font='Book')
+        text(36,1023,'Design proposal   /   Control and train motion still need simulation work.',15,GOLD)
+        book.showPage()
+        continue
     step = min(220,905/len(groups))
     for j,(heading,keys) in enumerate(groups):
         row(heading,keys,149+j*step,step)
+    if n==8:
+        text(36,1035,'A sprocket pulls a chain by its rollers. Keep both on hold while the flat belt covers the same job.',15,SUB,font='Book')
     if n==11:
         rule(600)
         text(36,632,'Pallet pickup',18,MINT)
-        item('pickup','Pallet pickup','motion/fleet/examples',733,120,640,373,
-             len(pixels(ROOT/'motion/fleet/examples.png')[0])/1420)
         figure('pickup',60,651,780,340)
         text(450,1030,'53A   /   54F   /   55A',17,GOLD,'center')
     book.showPage()
+def strip(keys,labels,y,h,relative=False):
+    cell=828/len(keys)
+    if relative:
+        unit=min(min(cell*.88/PARTS[k][4],(h-40)/PARTS[k][5])*scales[k] for k in keys)
+    for i,(k,label) in enumerate(zip(keys,labels,strict=True)):
+        cx=36+cell*(i+.5)
+        w,ht=cell*.88,h-40
+        if relative:w,ht=[d*unit/scales[k] for d in PARTS[k][4:6]]
+        figure(k,cx-w/2,y+9+(h-40-ht)/2,w,ht)
+        text(cx,y+h-8,label,15,INK,'center',cell-8)
+
+def heading(y,name):
+    rule(y)
+    text(36,y+23,name,16,MINT)
+
+def compare():
+    for i,key in enumerate(['road','shaft1','16','f1']):
+        top=150+225*i
+        heading(top,PARTS[key][0])
+        PARTS['old']=EARLIER[key]
+        figure('old',70,top+34,326,178)
+        figure(key,504,top+34,326,178)
+    del PARTS['old']
+
+def optics():
+    for i,(part,extra,label) in enumerate([
+        ('panel','mirror24','F    /    Square glass'),('tube','concave24','H    /    Square lens tube')]):
+        y=150+450*i
+        heading(y,label)
+        sizes=[6,8,10,12,16,20,24]
+        keys=[part+str(n) for n in sizes]+[extra]
+        labels=[str(n)+' px' for n in sizes]+['24 px    /    '+('mirror' if i==0 else 'concave')]
+        # Use a single projected pixel size across both rows of the same family.
+        unit=min(min(186/PARTS[k][4],155/PARTS[k][5])*scales[k] for k in keys)
+        for j,k in enumerate(keys):
+            x=139.5+j%4*207
+            top=y+33+200*(j//4)
+            w,h=[d*unit/scales[k] for d in PARTS[k][4:6]]
+            figure(k,x-w/2,top+(160-h)/2,w,h)
+            text(x,top+184,labels[j],15,INK,'center')
+
+def settings():
+    heading(150,'Lens power    /    12 px glass')
+    strip(['power'+str(i) for i in range(7)],['−3','−2','−1','0','+1','+2','+3'],182,157)
+    heading(352,'Panel settings    /    Colour, opacity and reflectivity')
+    labels=['#80D9EE    12%    4%','#42DDC6    46%    10%','#425880    72%    12%',
+            '#F4B473    35%    56%','#C7DBF5    0%    50%','#C5E0EE    0%    100%']
+    for i in (0,3):
+        strip(['setting'+str(j) for j in range(i,i+3)],labels[i:i+3],383+i//3*173,170)
+    heading(745,'Mounting contacts    /    12 px and 24 px')
+    for i,size in enumerate((12,24)):
+        strip([f'base{k}{size}' for k in ('pan','tilt','both')],
+              [f'{size} px   /   {axis}   ·   {pins}' for axis,pins in [('Horizontal',3),('Vertical',3),('Both axes',4)]],777+135*i,133)
+
+def fibre():
+    heading(150,'C    /    Clear jacket')
+    for i in (1,3):
+        strip(['fibre'+str(n) for n in (i,i+1)],[f'{n} px' for n in (i,i+1)],177+(i-1)*67,130,True)
+    heading(453,'Removable collimator')
+    strip(['free6','free0'],['Separated','Seated'],481,142,True)
+    heading(635,'Device adapters')
+    strip(['fit_laser','fit_led','fit_spot'],['Laser   ·   in','LED   ·   in','Spotlight   ·   in'],661,188)
+    strip(['fit_lamp','fit_eye','fit_tube'],['Lamp   ·   in','Photodiode   ·   out','Lens H   ·   out'],853,190)
+
+def sizes():
+    for i,(family,heading_text,labels) in enumerate([
+        ('gear','Gear E    /    Eight straight spokes',[f'{8*j} teeth' for j in range(1,6)]),
+        ('pulley','Pulley A    /    Drum across flats',[f'{12*j} px' for j in range(1,6)]),
+        ('belt','Flat belt A    /    Resting inside length',[f'{110+64*j} px' for j in range(5)])]):
+        y=150+270*i
+        heading(y,heading_text)
+        strip([family+n for n in ('1','2','','4','5')],labels,y+36,200,True)
+    rule(958)
+    text(36,992,'Belt lane    /    5 px wide, 2 px thick',16,MINT)
+    text(36,1022,'The five pairs are spaced 3, 4, 5, 6 and 7 studs apart. One more stud adds 24 px to the loop.',16,SUB,font='Book')
+
+special={13:optics,14:settings,15:fibre,18:sizes,19:compare}
 for n,(_,note,images) in enumerate(plates,13):
     start(n,note)
-    plate(images,150,1048)
+    if n in special:special[n]()
+    else:plate(images,150,1048)
     book.showPage()
 start(len(titles)-1,'The autonomous vehicles use programmed drive commands. Fibre C replaces the old coil and sleeves.')
 row('Optional kart seat and retired driver pedals','kart0 19 20',152,217)
@@ -365,7 +466,7 @@ folders = {
    ('optics','Optical studies 25–32'),('stands','Earlier servo stands'),('square','Square glass and lenses'),
    ('fibre','Optical cable and adapters'),('baseboard','Joinable baseboards')],
  'Mechanics and transport': [
-   ('motion','Colour key and early wheels'),('motion/octagon','Wheels and shafts'),
+   ('motion','Colour key and early wheels'),('motion/grounded','Current cars and trains'),('motion/octagon','Wheels and shafts'),
    ('motion/frame','Structural mounts'),('motion/railway','Tracks and supports'),
    ('motion/field','Environmental sensors and servos'),('motion/transmission','Gears, pulleys and belts'),
    ('motion/shaft','Shaft hardware'),('motion/linkage','Linkage'),('motion/steering','Steering'),
@@ -378,15 +479,20 @@ files = {p.relative_to(ROOT) for p in ROOT.rglob('*') if p.is_file() and OUT not
          and p.suffix in {'.gif','.png','.pdf','.glb','.zip'}}
 lines=['# CircuitsLib design catalog','',
        '[Browse by function](CircuitsLib.pdf) · [Illustrated index](page-01.png)','',
-       'The catalog groups existing drawings by use. Scale varies to make small parts readable. '
+       'The catalog groups the current drawings by use. Scale varies to make small parts readable. '
        'The part numbers refer to the motion series. Grey numbers 01–18 mark provisional recommendations. '
-       'Pedals 19–20 are archived. Gold numbers 21–80 are designer selections made at the owner’s request. '
-       'The bumper and rear mount are kart proposals. The seat is optional. Aircraft are exploratory. '
+       'Pedals 19–20 are archived. Gold numbers 21–80 are designer selections. Five transport studies have new recommendations pending review. '
+       'The bumper and rear mount are kart proposals. Aircraft, dedicated steering and suspension stay in the original files. '
        'Design choices do not establish game availability or authorize integration.','',
+       '[Surface comparison](page-20.png) · [Current car and train decisions](../motion/grounded/README.md) · [Motion study](../motion/grounded/drive.gif)','',
+       'The surface pass keeps the selected model geometry and existing snap patterns. '
+       'The paired stud and socket cutaway, the reference charts, scenes and earlier option sheets retain their original artwork. '
+       'The rendered model list includes size variants, light states and assemblies.','',
        '## Sheets','', '| Section | Contents |','| --- | --- |']
 for n,title in enumerate(titles[1:],1):
     if n<=len(sections):
         desc=' · '.join(PARTS[k][0] for _,keys in sections[n-1][2] for k in keys.split())
+        if n==12:desc='Independent wheel motors, caster and train routing.'
     elif n<len(titles)-1:
         desc=plates[n-13][1]
     else:
@@ -409,9 +515,13 @@ for heading,groups in folders.items():
         lines.append(f'| {title} | {links} |')
 assert not files,files
 lines.extend(['','## Regenerate','',
+    'Run `sh docs/renders/catalog/render.sh` first with the installed display libraries and JDK 21. '
+    'This renders [the frozen source models](models.json.gz) using [material rules](surface.py), '
+    '[metal reflections](metal.py) and [concrete patches](concrete.py). '
+    'Use `--collect` only to refresh the model pack after regenerating the original selected studies and the new transport sheets.','',
     'Run `python3 -B docs/renders/catalog/catalog.py` from the design checkout with NumPy, Pillow, '
     'ReportLab, pypdf and Poppler available. Set `PDFTOPPM` to the executable if it is outside PATH. '
-    'The script reads the original plates, lays out the PDF, verifies inventory and links, '
+    'The script reads the painted views and original plates, lays out the PDF, verifies inventory and links, '
     'and exports the PNG pages and this index.',''])
 (OUT/'README.md').write_text('\n'.join(lines))
 for target in re.findall(r'\]\(([^)]+)\)',(OUT/'README.md').read_text()):

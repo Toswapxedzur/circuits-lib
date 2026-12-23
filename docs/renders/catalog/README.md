@@ -2,7 +2,11 @@
 
 [Browse by function](CircuitsLib.pdf) · [Illustrated index](page-01.png)
 
-The catalog groups existing drawings by use. Scale varies to make small parts readable. The part numbers refer to the motion series. Grey numbers 01–18 mark provisional recommendations. Pedals 19–20 are archived. Gold numbers 21–80 are designer selections made at the owner’s request. The bumper and rear mount are kart proposals. The seat is optional. Aircraft are exploratory. Design choices do not establish game availability or authorize integration.
+The catalog groups the current drawings by use. Scale varies to make small parts readable. The part numbers refer to the motion series. Grey numbers 01–18 mark provisional recommendations. Pedals 19–20 are archived. Gold numbers 21–80 are designer selections. Five transport studies have new recommendations pending review. The bumper and rear mount are kart proposals. Aircraft, dedicated steering and suspension stay in the original files. Design choices do not establish game availability or authorize integration.
+
+[Surface comparison](page-20.png) · [Current car and train decisions](../motion/grounded/README.md) · [Motion study](../motion/grounded/drive.gif)
+
+The surface pass keeps the selected model geometry and existing snap patterns. The paired stud and socket cutaway, the reference charts, scenes and earlier option sheets retain their original artwork. The rendered model list includes size variants, light states and assemblies.
 
 ## Sheets
 
@@ -13,20 +17,20 @@ The catalog groups existing drawings by use. Scale varies to make small parts re
 | [03 Wiring and instruments](page-04.png) | Stud and socket · One-snap wire · 2 snaps · 3 snaps · 4 snaps · 5 snaps · 6 snaps · 7 snaps · Jumper leads · Audio cable · Metal wire · Maze probe · Voltmeter · Ammeter · Digit display · Oscilloscope · Signal generator · Pulse counter · Compass |
 | [04 Light and sound](page-05.png) | Lamp off · Lamp on · LED off · LED on · RGB LED · Spotlight · Tilting laser · Fibre tree · Tree holder · Light guide · Speaker · Microphone · Piezo sounder · FM radio · Recording circuit · Music circuit · Alarm circuit · Space sounds |
 | [05 Sensors and feedback](page-06.png) | Touch pad · Vibration switch · Tilt switch · Reed switch · Limit switch · PIR sensor · Water sensor · Photoresistor · Photodiode · IR receiver · Optical interrupter · Light colour · Optical distance · Ultrasonic sensor · Line sensor · Wind speed · Air pressure · Wind vane · Rain gauge · Shaft encoder · Bumper switch · Inertial sensor · Hall sensor |
-| [06 Motors and actuation](page-07.png) | DC motor · Low-speed motor · Geared motor · Motor adapter · Motor rotor · Fan · Fluorescent rotor · Compact servo · Heavy servo · Servo B · Servo F · Permanent magnet · Electromagnet · Solenoid · Water pump · Winch · Linear actuator · Program board · Radio link · Motor driver |
-| [07 Structure and rotation](page-08.png) | Pillar · Board foot · Elbow · Fixed tee · Swivel tee · Cross joint · Hinge · Ball joint · Square shaft · Bearing · Wheel hub · Turntable · Coupling · Flywheel · Disc brake · Clutch · Bevel gear · Worm screw · Differential · Universal joint |
-| [08 Transmission and steering](page-09.png) | Spur gear · Pulley · Flat belt · Gear rack · Drive chain · Sprocket · Crank arm · Connecting rod · Linear slide · Steering wheel · Steering arm · Steering knuckle · Compression spring · Shock absorber · Suspension arm |
-| [09 Road and rail](page-10.png) | Road wheel · Driven axle · Swivel caster · Crawler track · Front bumper · Rear mount · Trailer hitch · Tow bar · Train wheel · Bogie frame · Magnetic coupler · Buffer stop · Straight track · Track stand · Curved track · Track incline · Turnout · Rail crossing · Rail bridge · Rail turntable |
+| [06 Motors and actuation](page-07.png) | DC motor · Low-speed motor · Geared motor · Motor rotor · Fan · Fluorescent rotor · Compact servo · Heavy servo · Servo B · Servo F · Permanent magnet · Electromagnet · Solenoid · Water pump · Winch · Linear actuator · Program board · Radio link · Motor driver |
+| [07 Structure and rotation](page-08.png) | Pillar · Board foot · Elbow · Fixed tee · Swivel tee · Cross joint · Hinge · Ball joint · Square shaft · Bearing · Wheel hub · Turntable · Coupling · Flywheel · Disc brake · Clutch · Universal joint · Motor adapter |
+| [08 Power transmission](page-09.png) | Spur gear · Pulley · Flat belt · Gear rack · Worm screw · Crank arm · Connecting rod · Linear slide · Differential · Driven axle · Drive chain · Sprocket |
+| [09 Road and rail](page-10.png) | Road wheel · Swivel caster · Crawler track · Front bumper · Rear mount · Trailer hitch · Tow bar · Train wheel · Bogie frame · Magnetic coupler · Buffer stop · Straight track · Track stand · Curved track · Track incline · Turnout · Rail crossing · Rail bridge · Rail turntable |
 | [10 Railway operations](page-11.png) | Third rail · Pickup shoe · Overhead line · Pantograph · Point motor · Axle counter · Route beacon · Semaphore · Traffic light · Barrier · Bell · Wagon chassis · Hopper · Cargo container |
 | [11 Lifting and handling](page-12.png) | Metal hooks · Hook block · Parallel gripper · Scissor lift · Forklift mast · Cargo fork · Pallet · Load cell |
-| [12 Aircraft](page-13.png) | Fuselage · Wing · Aileron · Tailplane · Rudder and fin · Propeller · Landing gear · Airspeed probe · Main rotor · Tail rotor · Swashplate · Tail boom · Landing skids · Brushless motor · Speed controller · Flight controller |
+| [12 Programmed motion](page-13.png) | Independent wheel motors, caster and train routing. |
 | [13 Glass and lens sizes](page-14.png) | Glass F doubles as a mirror. Tube H has a depth of 1.5 times the glass width. |
 | [14 Lens power and positioning](page-15.png) | The mark shows power. A single axis needs three contacts and two axes need four. |
 | [15 Optical fibre](page-16.png) | Clear cable C replaces the original coil. Its removable tip can carry a collimator. |
 | [16 Boards and supports](page-17.png) | Clouded plastic A in blue and translucent finishes. The lower views show parts spanning a join. |
 | [17 Mounts and symbols](page-18.png) | The upper chart gives the proposed colour key. Earlier drawings keep their original colours. |
 | [18 Drive sizes](page-19.png) | Gears use tooth count. Pulleys use drum diameter. Flat belts come in two-pixel length steps. |
-| [19 Working assemblies](page-20.png) | The steering and linkage show a single pose. The four vehicle studies illustrate static fit. |
+| [19 Surface comparison](page-20.png) | Earlier drawings on the left. The right column shows the new material textures. |
 | [20 Player skins](page-21.png) | D4 proportions with all eight outfits, shown from the front corner and behind. |
 | [21 Sky and weather](page-22.png) | The same board in daylight, at sunset, in mist, at night, in rain and in snow. |
 | [22 Ground and horizon](page-23.png) | The mountains surround the board. The ground carries a translucent, continuous texture. |
@@ -37,7 +41,7 @@ The catalog groups existing drawings by use. Scale varies to make small parts re
 
 ## Original files
 
-These 383 files include alternatives, retired versions, comparisons, animations, models and texture maps. Select a family name for its design notes where available. The comparison books retain the original choices and numbering.
+These 392 files include alternatives, retired versions, comparisons, animations, models and texture maps. Select a family name for its design notes where available. The comparison books retain the original choices and numbering.
 
 ### Circuits and kit parts
 
@@ -76,6 +80,7 @@ These 383 files include alternatives, retired versions, comparisons, animations,
 | Family | Artwork and comparisons |
 | --- | --- |
 | [Colour key and early wheels](../motion/README.md) | [faces.png](../motion/faces.png) · [fit.png](../motion/fit.png) · [mounts.png](../motion/mounts.png) · [options.png](../motion/options.png) · [turn.gif](../motion/turn.gif) |
+| [Current cars and trains](../motion/grounded/README.md) | [chainwheel.png](../motion/grounded/chainwheel.png) · [curb.png](../motion/grounded/curb.png) · [deck.png](../motion/grounded/deck.png) · [drive.gif](../motion/grounded/drive.gif) · [drive.png](../motion/grounded/drive.png) · [engagement.png](../motion/grounded/engagement.png) · [splitdrive.png](../motion/grounded/splitdrive.png) · [switchrail.png](../motion/grounded/switchrail.png) · [wormdrive.png](../motion/grounded/wormdrive.png) |
 | [Wheels and shafts](../motion/octagon/README.md) | [axle.png](../motion/octagon/axle.png) · [bearing.png](../motion/octagon/bearing.png) · [faces.png](../motion/octagon/faces.png) · [fit.png](../motion/octagon/fit.png) · [hub.png](../motion/octagon/hub.png) · [rail.png](../motion/octagon/rail.png) · [road.png](../motion/octagon/road.png) · [turn.gif](../motion/octagon/turn.gif) |
 | [Structural mounts](../motion/frame/README.md) | [column.png](../motion/frame/column.png) · [elbow.png](../motion/frame/elbow.png) · [foot.png](../motion/frame/foot.png) · [pivot.png](../motion/frame/pivot.png) · [pivots.gif](../motion/frame/pivots.gif) · [selected.png](../motion/frame/selected.png) · [span.png](../motion/frame/span.png) · [swing.gif](../motion/frame/swing.gif) · [tee.png](../motion/frame/tee.png) |
 | [Tracks and supports](../motion/railway/README.md) | [crossing.gif](../motion/railway/crossing.gif) · [crossing.png](../motion/railway/crossing.png) · [fit.png](../motion/railway/fit.png) · [pairs.png](../motion/railway/pairs.png) · [selected.png](../motion/railway/selected.png) · [stands.png](../motion/railway/stands.png) · [tracks.png](../motion/railway/tracks.png) |
@@ -99,4 +104,6 @@ These 383 files include alternatives, retired versions, comparisons, animations,
 
 ## Regenerate
 
-Run `python3 -B docs/renders/catalog/catalog.py` from the design checkout with NumPy, Pillow, ReportLab, pypdf and Poppler available. Set `PDFTOPPM` to the executable if it is outside PATH. The script reads the original plates, lays out the PDF, verifies inventory and links, and exports the PNG pages and this index.
+Run `sh docs/renders/catalog/render.sh` first with the installed display libraries and JDK 21. This renders [the frozen source models](models.json.gz) using [material rules](surface.py), [metal reflections](metal.py) and [concrete patches](concrete.py). Use `--collect` only to refresh the model pack after regenerating the original selected studies and the new transport sheets.
+
+Run `python3 -B docs/renders/catalog/catalog.py` from the design checkout with NumPy, Pillow, ReportLab, pypdf and Poppler available. Set `PDFTOPPM` to the executable if it is outside PATH. The script reads the painted views and original plates, lays out the PDF, verifies inventory and links, and exports the PNG pages and this index.
