@@ -1,4 +1,5 @@
-import { planeOf } from './contactPlane'
+import { mapStudNodes, planeOf } from './contactPlane'
+import { fitStuds, validJoints } from './studFit'
 import { defaultPanel, fitsPanel, hasPost, panelBounds } from './panels'
 import { mountIndex } from './mounts'
 import { fitsStuds, cableDevices, flexible, validLeads } from './cables'
@@ -59,7 +60,12 @@ const pitch = 12 // PhysicalBoardView uses SnapBaseBoard's socket pitch
 const mod = (n: number, base: number) => ((n % base) + base) % base
 
 // Right-handed yaw about +Y. Keep exact lattice coordinates at every turn.
-function rotate(x: number, z: number, turn: number): [number, number] {
+function rotate(x: number, z: number, turn: number, yaw?: number): [number, number] {
+  if (yaw) {
+    const c = Math.cos(yaw),
+      s = Math.sin(yaw)
+    return rotate(x * c + z * s, z * c - x * s, turn)
+  }
   switch (mod(turn, 4)) {
     case 1:
       return [z, -x]
@@ -105,7 +111,7 @@ export function contacts(p: Part, top: boolean): number[] {
   const local = top && spec.studs ? spec.studs : spec.pins
   const pins: number[] = []
   for (let i = 0; i < local.length; i += 2) {
-    const [x, z] = rotate(local[i], local[i + 1], p.turn)
+    const [x, z] = rotate(local[i], local[i + 1], p.turn, p.yaw)
     pins.push(p.x + x, p.z + z)
   }
   return pins
@@ -138,7 +144,12 @@ export function toggled(model: string) {
 function bounds(p: Part, field: 'visual' | 'collision'): number[] {
   if (p.model === 'baseboard') return panelBounds(p)
   const b = specs.get(p.model)![field]
-  // Only quarter turns, so opposing corners give all axis extrema.
+  if (p.yaw) {
+    const corners = [b[0], b[3]].flatMap((x) => [b[2], b[5]].map((z) => rotate(x, z, p.turn, p.yaw)))
+    const xs = corners.map(([x]) => x + p.x),
+      zs = corners.map(([, z]) => z + p.z)
+    return [Math.min(...xs), p.y + b[1], Math.min(...zs), Math.max(...xs), p.y + b[4], Math.max(...zs)]
+  }
   const [ax, az] = rotate(b[0], b[2], p.turn)
   const [bx, bz] = rotate(b[3], b[5], p.turn)
   return [
@@ -180,7 +191,7 @@ function sweep(p: Part) {
     return { x: p.x, z: p.z, low: p.y + 10, high: p.y + (gate ? 33 : 21), radius: gate ? 14 : 8 }
   }
   if (p.model === 'generator') {
-    const [x, z] = rotate(4, -4.5, p.turn)
+    const [x, z] = rotate(4, -4.5, p.turn, p.yaw)
     return { x: p.x + x, z: p.z + z, low: p.y + 22, high: p.y + 33, radius: Math.hypot(20.5, 2.5) }
   }
   if (p.model === 'fan')
@@ -219,28 +230,34 @@ function obstacle(board: Board, p: Part): string | undefined {
   )
   const host = p.boardId ? mountIndex(board).byId.get(p.boardId) : undefined
   if (p.boardId && host?.model !== 'baseboard') return 'Align all terminals with board posts'
+  if (flexible(p) && p.lead?.ends.some((e) => e.stud || e.target))
+    return fitsStuds(board, p) ? undefined : 'Align all terminals with board posts'
   const pins = anchorPoints(p)
-  for (let i = 0; i < pins.length; i += 2) {
-    const x = pins[i],
-      z = pins[i + 1]
-    const col = Math.round(x / pitch),
-      row = Math.round(z / pitch)
-    if (
-      host
-        ? !hasPost(host, x, z, p.under)
-        : board.noBase ||
-          col < 0 ||
-          row < 0 ||
-          col >= board.cols ||
-          row >= board.rows ||
-          (col * pitch - x) ** 2 + (row * pitch - z) ** 2 > 1
-    ) {
-      return 'Align all terminals with board posts'
+  if (p.studs) {
+    if (!validJoints(board, p)) return 'Align all terminals with board posts'
+  } else
+    for (let i = 0; i < pins.length; i += 2) {
+      const x = pins[i],
+        z = pins[i + 1]
+      const col = Math.round(x / pitch),
+        row = Math.round(z / pitch)
+      if (
+        host
+          ? !hasPost(host, x, z, p.under)
+          : board.noBase ||
+            col < 0 ||
+            row < 0 ||
+            col >= board.cols ||
+            row >= board.rows ||
+            (col * pitch - x) ** 2 + (row * pitch - z) ** 2 > 1
+      ) {
+        return 'Align all terminals with board posts'
+      }
     }
-  }
   if (flexible(p)) return fitsStuds(board, p) ? undefined : 'Align all terminals with board posts'
   const box = bounds(p, 'collision')
-  if (others.some((q) => overlap(box, bounds(q, 'collision')))) return 'This space is occupied'
+  if (!p.yaw && others.some((q) => !q.yaw && overlap(box, bounds(q, 'collision'))))
+    return 'This space is occupied'
   if (others.some((q) => blockedBy(p, q) || blockedBy(q, p))) return 'Leave room for the moving parts to turn'
 }
 
@@ -417,6 +434,10 @@ export function devices(board: Board, client = false, includeOptics = true): Dev
       if (Array.isArray(result)) for (const d of result) d.plane = plane
       else result.plane = plane
     }
+    if (!client && board.mode === '3d') {
+      if (Array.isArray(result)) for (const d of result) mapStudNodes(board, p, d)
+      else mapStudNodes(board, p, result)
+    }
     return result
   })
 }
@@ -458,6 +479,23 @@ export function rotateSnap(board: Board, p: Part): Board {
   const turned = { ...p, turn: (p.turn + 1) % 4 }
   const from = terminals(p),
     to = terminals(turned)
+  if (p.studs?.length) {
+    const joint = p.studs[0]
+    const pins = anchorPoints(turned)
+    const first = {
+      ...turned,
+      x: turned.x + joint.x - pins[joint.pin * 2],
+      z: turned.z + joint.z - pins[joint.pin * 2 + 1],
+    }
+    const { part, shifts } = fitStuds(board, first, joint, { suppress: true })
+    const next = {
+      ...board,
+      parts: board.parts.map((q) => (q.id === part.id ? part : (shifts.find((h) => q.id === h.id) ?? q))),
+    }
+    return invalidPlacementIndex(next, 'restore') < 0 && !blockedEdit(next, board)
+      ? settleMounts(next, board)
+      : board
+  }
   const candidates = [turned]
   for (let i = 0; i < from.length; i += 2) {
     candidates.push({ ...turned, x: p.x + from[i] - to[i], z: p.z + from[i + 1] - to[i + 1] })

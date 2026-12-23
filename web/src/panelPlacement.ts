@@ -1,6 +1,7 @@
 import { Plane, Vector3, type Ray } from 'three'
-import { groupPlacement, transform } from './construction'
-import { initialPlate, panelOf, quarter, type Panel } from './panels'
+import { alignPanel } from './panelAlignment'
+import { heading } from './studTypes'
+import { initialPlate, panelOf, panelOrigin, spin, type Panel } from './panels'
 import type { Part, Board } from './types'
 
 export function reshape(p: Part, panel: Panel): Part {
@@ -46,21 +47,23 @@ export function panelAlongRay(
   turn: number,
   grab?: Vector3,
   layer?: number,
+  yaw?: number,
+  suppress = false,
 ) {
   const p = parts[0],
     s = panelOf(p)
-  const y = s.fixed ? 0 : Math.max(s.faces === 2 ? 1 : 0, layer ?? (grab ? p.y : 6))
+  const y = s.fixed ? 0 : Math.max(s.faces === 2 ? 1 : 0, layer ?? (grab ? p.y : 0))
   const at = ray.intersectPlane(
     new Plane(new Vector3(0, 1, 0), -y - (grab ? grab.y - p.y : 0)),
     new Vector3(),
   )
   if (!at) return
+  const angle = (turn * Math.PI) / 2 + (yaw ?? p.yaw ?? 0)
+  const [ox, oz] = panelOrigin(p)
   const [dx, dz] = grab
-    ? quarter(grab.x - p.x, grab.z - p.z, turn - p.turn)
-    : quarter((s.cols - 1) * 6, (s.rows - 1) * 6, turn)
-  const moved = transform(parts, at.x - dx, at.z - dz, turn)
-  moved[0].y = y
-  return groupPlacement(b, moved)
+    ? spin(grab.x - ox, grab.z - oz, angle - heading(p))
+    : spin((s.cols - 1) * 6, (s.rows - 1) * 6, angle)
+  return alignPanel(b, parts, { x: at.x - dx, y, z: at.z - dz, angle }, turn, suppress, grab)
 }
 
 // An untouched legacy slab keeps its compact representation until edited.
@@ -72,7 +75,22 @@ export function materialize(board: Board, id: string): Board {
     noBase: true,
     parts: [
       root,
-      ...board.parts.map((q) => (q.boardId || q.mount || q.free || q.panel ? q : { ...q, boardId: id })),
+      ...board.parts.map((q) => {
+        const part = q.boardId || q.mount || q.free || q.panel ? q : { ...q, boardId: id }
+        if (!q.studs && !q.lead) return part
+        return {
+          ...part,
+          ...(q.studs && { studs: q.studs.map((j) => (j.boardId ? j : { ...j, boardId: id })) }),
+          ...(q.lead && {
+            lead: {
+              ...q.lead,
+              ends: q.lead.ends.map((e) =>
+                e.face && !e.face.boardId ? { ...e, face: { ...e.face, boardId: id } } : e,
+              ),
+            },
+          }),
+        }
+      }),
     ],
   }
 }

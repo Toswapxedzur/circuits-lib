@@ -1,7 +1,7 @@
-import { anchorPoints, contacts, invalidPlacementIndex, released } from './board'
+import { anchorPoints, invalidPlacementIndex, released } from './board'
 import { panelBounds } from './panels'
 import { interfaces } from './interfaces'
-import { pinKey, planeOf } from './contactPlane'
+import { contactKeys } from './contactPlane'
 import { physical, schematic } from './kit'
 import type { Board, Part } from './types'
 import { studPins, relink } from './cables'
@@ -70,14 +70,13 @@ export function removeItem(id: string) {
 // The graph is mechanical contact, independent of a switch's state or the
 // solver's readings. Include intermediate studs on long snap wires.
 function pins(board: Board, p: Part) {
-  const coords = contacts(p, true).concat(studPins(p))
   const keys: string[] = ['part:' + p.id]
   if (p.mount) keys.push('part:' + p.mount.host)
   if (p.fibre) keys.push('part:' + p.fibre.target)
   const seat = interfaces(board.parts).seats.get(p.id)
   if (seat) keys.push('shaft:' + seat)
   for (const end of p.lead?.ends ?? []) if (end.target) keys.push('part:' + end.target)
-  for (let i = 0; i < coords.length; i += 2) keys.push(pinKey(coords, i, planeOf(p)))
+  keys.push(...contactKeys(board, p))
   return keys
 }
 export function neighbors(board: Board, selected: Part) {
@@ -144,6 +143,16 @@ export function moduleParts(board: Board, ids: Set<string>) {
   const retained = new Map(selection.parts.map((p) => [p.id, p.id]))
   let detachedFromPlate = false
   selection.parts = selection.parts.map((p) => {
+    if (p.studs) {
+      // A removed primary board restores the module's temporary base.
+      // Leave missing secondary sockets open instead of welding them to it.
+      const studs = p.studs.flatMap((s) => {
+        if (!s.boardId || ids.has(s.boardId)) return [s]
+        if (s.boardId !== p.boardId) return []
+        return [{ pin: s.pin, x: s.x, y: s.y, z: s.z }]
+      })
+      p = { ...p, studs: studs.length ? studs : undefined }
+    }
     if (p.boardId && !ids.has(p.boardId)) {
       detachedFromPlate = true
       const { boardId, under, ...detached } = p
@@ -188,6 +197,14 @@ function extent(parts: Part[], pitch: number) {
 function translate(parts: Part[], x: number, z: number): Part[] {
   return parts.map((p) => {
     const moved = { ...p, x: p.x + x, z: p.z + z }
+    if (p.studs) moved.studs = p.studs.map((s) => ({ ...s, x: s.x + x, z: s.z + z }))
+    if (p.lead?.ends.some((e) => e.face))
+      moved.lead = {
+        ...p.lead,
+        ends: p.lead.ends.map((e) =>
+          e.face ? { ...e, face: { ...e.face, x: e.face.x + x, z: e.face.z + z } } : e,
+        ),
+      }
     if (p.pins) moved.pins = p.pins.map((n, i) => n + (i % 2 ? z : x))
     if (p.pivot) moved.pivot = [p.pivot[0] + x, p.pivot[1] + z]
     return moved
@@ -207,6 +224,7 @@ export function insertModule(board: Board, item: Extract<SavedItem, { kind: 'mod
     if (p.lead) p.lead = relink(p, parts, ids)
     p.id = ids.get(p.id)!
     if (p.boardId) p.boardId = ids.get(p.boardId)
+    for (const s of p.studs ?? []) if (s.boardId) s.boardId = ids.get(s.boardId)
     if (p.driver) p.driver = ids.get(p.driver)
     if (p.mount) p.mount.host = ids.get(p.mount.host)!
     if (p.fibre) p.fibre.target = ids.get(p.fibre.target)!

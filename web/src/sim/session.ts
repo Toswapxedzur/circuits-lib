@@ -1,3 +1,4 @@
+import { isPivotBody } from '../studTypes'
 import { receiveCables } from '../cables'
 import { clientDevices, devices, released } from '../board'
 import { blockedEdit } from '../clearance'
@@ -102,6 +103,7 @@ const hasBodies = (board: Board, runtime?: PhysicalState) =>
     (p) =>
       p.loose ||
       p.ejected ||
+      isPivotBody(p) ||
       (['wire', 'audio', 'jumper'].includes(p.model) && (runtime?.cords?.[p.id] ?? 0) < 48),
   )
 function stateOf(w: World): State {

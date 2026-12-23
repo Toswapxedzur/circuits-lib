@@ -68,8 +68,7 @@ test('the ray selects the near live face first and cycles across the thickness i
 test('a cut-through row has no posts on either face at the same world position', () => {
   const b = { ...live, parts: [{ ...moving, panel: { ...moving.panel!, holes: [0, 1, 2, 3, 4] } }] }
   for (const under of [false, true]) {
-    const result = placeAlongRay(b, [tile()], side(under), 0)!
-    if (result.valid) assert.notEqual(result.part.z, result.part.under ? 24 : 0)
+    assert.equal(placeAlongRay(b, [tile()], side(under), 0), undefined)
     assert.equal(placeAlongRay(b, [tile()], side(under, 32, 102), 0)!.part.z, 12)
   }
 })

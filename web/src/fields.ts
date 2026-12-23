@@ -1,3 +1,4 @@
+import { isPivotBody } from './studTypes'
 import { interfaces } from './interfaces'
 import { Matrix4, Vector3 } from 'three'
 import { massProp } from './geometry/colliders'
@@ -315,7 +316,7 @@ function fanForces(board: Board, p: Part, pose: Matrix4, samples: Samples, speed
   // Thrust accelerates a free housing as the load slows the rotor. Bound
   // their combined impulse by the current slip so a light submerged fan
   // cannot reverse its slip and gain energy in a single explicit step.
-  const response = (p.loose ? 160 / massOf(p) : 0) + (3 * 0.005) / inertia(p)
+  const response = (p.loose || isPivotBody(p) ? 160 / massOf(p) : 0) + (3 * 0.005) / inertia(p)
   const maxScale = (0.8 * 60 * 84 * Math.abs(slip)) / response
   const scale = Math.sign(slip) * Math.min((slip ** 2 * density) / air, maxScale)
   const thrust = axis.multiplyScalar(-160 * scale)
@@ -349,7 +350,7 @@ export function fields(board: Board, readings: Readings) {
       const threshold = board.runtime?.reeds[id] ? 0.075 : 0.1
       reeds[id] = (p.control ?? 0) > 0.5 || magnitude >= threshold
     }
-    const loose = p.loose || p.ejected
+    const loose = p.loose || p.ejected || isPivotBody(p)
     const rotor = (shafts.has(id) || (p.joint && p.joint !== 'spring')) && !builtIn(p)
     const passive = p.ejected || p.material === 'steel' || (model === 'battery_cell' && !p.material)
     const target = samples.magnets.length && passive && !dipoles.has(id)
@@ -393,7 +394,7 @@ export function fields(board: Board, readings: Readings) {
   // the moment of its net force around the pivot.
   for (const p of board.parts) {
     const w = forces[p.id]
-    if (!w || !moving.has(p.id) || p.loose || p.ejected) continue
+    if (!w || !moving.has(p.id) || p.loose || p.ejected || isPivotBody(p)) continue
     const pose = poseOf(board, p)
     const arm = centerOf(pose, p.model, p.empty, p.panel).sub(new Vector3().setFromMatrixPosition(pose))
     const torque = arm.cross(vec(w.force)).add(vec(w.torque))

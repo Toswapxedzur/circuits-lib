@@ -47,6 +47,7 @@ function solid(board: Board, p: Part) {
     p.boardId ||
     p.mount ||
     p.empty ||
+    p.studs ||
     p.loose ||
     p.ejected ||
     flexible(p) ||
@@ -98,8 +99,9 @@ export function obstruction(
     if (!board.runtime && (q.loose || carriedMount(board, q))) continue
     // Existing plate-only layouts follow the original interlock rules on load.
     // Enforce solid clearance on new edits and every fitted assembly.
-    if (restoring && !casePart(p) && !casePart(q)) continue
-    if (mode !== 'edit' && !p.mount && !q.mount && !p.caseCells && !q.caseCells) continue
+    const rotated = !!(p.yaw || q.yaw || p.studs || q.studs)
+    if (!rotated && restoring && !casePart(p) && !casePart(q)) continue
+    if (!rotated && mode !== 'edit' && !p.mount && !q.mount && !p.caseCells && !q.caseCells) continue
     const ordinary =
       !p.mount &&
       !q.mount &&
@@ -146,6 +148,9 @@ export function blockedEdit(board: Board, old: Board) {
       p.y !== q.y ||
       p.z !== q.z ||
       p.turn !== q.turn ||
+      p.yaw !== q.yaw ||
+      JSON.stringify(p.studs) !== JSON.stringify(q.studs) ||
+      JSON.stringify(p.panelOffset) !== JSON.stringify(q.panelOffset) ||
       p.loose !== q.loose ||
       p.boardId !== q.boardId ||
       p.under !== q.under ||

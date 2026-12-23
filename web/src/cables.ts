@@ -1,15 +1,18 @@
 import { Matrix4, Vector3 as V, Quaternion } from 'three'
 import type { Board, Part, Device } from './types'
 import { faceMatrix } from './panelPose'
-import { hasPost } from './panels'
+import { hasPost, panelRects } from './panels'
 import { groundY } from './scenery'
-import { Rope, interval, type RopeSupport } from './rope'
-import { planeOf } from './contactPlane'
+import { Rope, interval, type RopeSupport, type RopeSolid } from './rope'
+import { planeOf, pinKey, topPinKey } from './contactPlane'
+import { poseOf } from './worldModel'
+import { isPivotBody } from './studTypes'
 import { contacts } from './board'
 import metadata from './geometry/metadata.json'
 
 type Point = [number, number, number]
-type End = { at: Point; target?: string; pin?: number; stud?: true; turn?: number }
+type Face = { boardId?: string; under?: true; x: number; z: number }
+type End = { at: Point; face?: Face; target?: string; pin?: number; stud?: true; turn?: number }
 export type Lead = { ends: End[]; bends?: (Point | null)[]; ohms?: number }
 type Span = [number, number, number]
 type Layout = { ends: Point[]; tails: Point[]; runs: Span[] }
@@ -75,7 +78,7 @@ export function leadOf(p: Part): Lead {
   return p.lead ?? { ends: layouts.get(p.model)!.ends.map((at) => ({ at })) }
 }
 function matrix(p: Part) {
-  return new Matrix4().makeRotationY((p.turn * Math.PI) / 2).setPosition(p.x, p.y, p.z)
+  return new Matrix4().makeRotationY((p.turn * Math.PI) / 2 + (p.yaw ?? 0)).setPosition(p.x, p.y, p.z)
 }
 export function local(p: Part, v: V): Point {
   return v.clone().applyMatrix4(matrix(p).invert()).toArray()
@@ -98,20 +101,51 @@ function studPoint(p: Part, e: End) {
 export function studPins(p: Part) {
   const pins: number[] = []
   for (const e of p.lead?.ends ?? [])
-    if (e.stud) {
+    if (e.stud && !e.face) {
       const v = studPoint(p, e)
       pins.push(v.x, v.z)
     }
   return pins
 }
-export function fitsStuds(b: Board, p: Part) {
-  const pins = studPins(p)
-  if (!pins.length) return true
-  if (p.boardId) {
-    const host = b.parts.find((q) => q.id === p.boardId)
-    return !!host && pins.every((x, i) => i % 2 !== 0 || hasPost(host, x, pins[i + 1], p.under))
+export function isStud(b: Board, face: Face) {
+  const { boardId, x, z, under } = face
+  if (![x, z].every((v) => Number.isFinite(v) && v % 12 === 0)) return false
+  if (boardId !== undefined) {
+    const plate = index(b.parts).parts.get(boardId)
+    return !!plate?.panel && (!under || plate.panel.faces === 2) && hasPost(plate, x, z, under)
   }
-  return !b.noBase && pins.every((v, i) => v >= 0 && v < 12 * (i % 2 ? b.rows : b.cols))
+  return !under && !b.noBase && x >= 0 && z >= 0 && x < 12 * b.cols && z < 12 * b.rows
+}
+export function fitsStuds(b: Board, p: Part) {
+  for (const e of p.lead?.ends ?? []) {
+    if (!e.stud) continue
+    const { x, z } = e.face ?? studPoint(p, e)
+    if (!isStud(b, e.face ?? { boardId: p.boardId, under: p.under, x, z })) return false
+  }
+  return true
+}
+
+function faceFrame(board: Board, p: Pick<Part, 'boardId' | 'under'>) {
+  const host = p.boardId && index(board.parts).parts.get(p.boardId)
+  return host && host.panel ? faceMatrix(board, host, p.under) : new Matrix4()
+}
+function targetFrame(board: Board, host: Part) {
+  if (host.studs?.length) return poseOf(board, host).multiply(matrix(host).invert())
+  return faceFrame(board, host)
+}
+export function crossLead(board: Board, p: Part) {
+  return (
+    p.lead?.ends.some((e) => {
+      if (e.face) return true
+      const host = e.target && index(board.parts).parts.get(e.target)
+      return !!host && (!!host.studs?.length || planeOf(host) !== planeOf(p))
+    }) ?? false
+  )
+}
+export function foreignStud(board: Board, p: Part, face: Face): End {
+  const primary = faceFrame(board, p)
+  const at = new V(face.x, 2, face.z).applyMatrix4(faceFrame(board, face)).applyMatrix4(primary.invert())
+  return { at: local(p, at), stud: true, face }
 }
 export function onStud(p: Part, x: number, z: number): End {
   const at = local(p, new V(Math.round(x / 12) * 12, 2, Math.round(z / 12) * 12))
@@ -157,14 +191,61 @@ export function seatClips(board: Board, part: Part, level?: number): Part {
     if (!connector(part, i)) return e
     const { at, turn } = e,
       v = studPoint(part, e)
-    const posts = layout.posts.get(planeOf(part) + '|' + v.x + ',' + v.z)
-    const post = posts?.find((q) => level === undefined || q.part.y + 5 <= level)
+    // No lateral search: a fresh lead may straddle boards only at a
+    // stud directly beneath its clip, at the same world seating height.
+    let face: Face = { boardId: part.boardId, under: part.under, x: v.x, z: v.z }
+    if (
+      i !== (part.model === 'audio' ? 2 : 0) &&
+      (!part.boardId || layout.parts.get(part.boardId)?.panel) &&
+      !isStud(board, face)
+    ) {
+      const world = v.clone().applyMatrix4(faceFrame(board, part))
+      const visit = (boardId?: string, under?: true) => {
+        const q = world.clone().applyMatrix4(faceFrame(board, { boardId, under }).invert())
+        const x = Math.round(q.x / 12) * 12,
+          z = Math.round(q.z / 12) * 12
+        if (Math.hypot(q.x - x, q.z - z, q.y - 2) > 1e-5) return false
+        if (!isStud(board, { boardId, under, x, z })) return false
+        face = { boardId, under, x, z }
+        return true
+      }
+      if (board.noBase || !visit())
+        for (const host of board.parts) {
+          if (host.panel && (visit(host.id) || (host.panel.faces === 2 && visit(host.id, true)))) break
+        }
+    }
+    const posts = layout.posts.get(planeOf(face) + '|' + face.x + ',' + face.z)
+    let post = posts?.find((q) => level === undefined || q.part.y + 5 <= level)
+    // A pivot can move a socket away from its authored grid coordinates.
+    // Use only exact live matches for automatic seating, just as for a fixed post.
+    if (layout.hinged.length) {
+      const inverse = faceFrame(board, face).invert()
+      let best = post ? post.part.y + 5 : 0
+      for (const host of layout.hinged) {
+        const relative = inverse.clone().multiply(targetFrame(board, host))
+        if (new V(0, 1, 0).transformDirection(relative).y < 1 - 1e-6) continue
+        const pins = contacts(host, true)
+        for (let pin = 0; pin < pins.length / 2; pin++) {
+          const q = new V(pins[pin * 2], host.y + 6, pins[pin * 2 + 1]).applyMatrix4(relative)
+          if (
+            Math.hypot(q.x - face.x, q.z - face.z) > 1e-5 ||
+            q.y - 1 <= best ||
+            (level !== undefined && q.y - 1 > level + 1e-5)
+          )
+            continue
+          best = q.y - 1
+          post = { part: host, pin }
+        }
+      }
+    }
     const clip = turn === undefined ? { at } : { at, turn }
-    return post ? { ...clip, target: post.part.id, pin: post.pin } : { ...clip, stud: true }
+    if (post) return { ...clip, target: post.part.id, pin: post.pin }
+    return planeOf(face) === planeOf(part) ? { ...clip, stud: true } : { ...clip, stud: true, face }
   })
   return { ...part, lead: { ...part.lead, ends } }
 }
 function resolve(p: Part, e: End, parts: Part[]) {
+  if (e.face) return new V(e.face.x, 2, e.face.z)
   if (e.stud) return studPoint(p, e)
   const host = e.target && index(parts).parts.get(e.target)
   return host ? socket(host, e.pin!) : new V(...e.at).applyMatrix4(matrix(p))
@@ -174,9 +255,16 @@ export function relink(p: Part, parts: Part[], ids: Map<string, string>, unplug 
   return {
     ...p.lead,
     ends: p.lead.ends.map((e) => {
+      if (e.face) {
+        const boardId = e.face.boardId && ids.get(e.face.boardId)
+        if (!unplug && (!e.face.boardId || boardId)) return { ...e, face: { ...e.face, boardId } }
+        return { at: e.at, turn: e.turn }
+      }
       if (!e.target) return unplug ? { at: e.at, turn: e.turn } : e
       const target = ids.get(e.target)
       if (target) return { ...e, target }
+      const host = index(parts).parts.get(e.target)
+      if (host && planeOf(host) !== planeOf(p)) return { at: e.at, turn: e.turn }
       const at = resolve(p, e, parts)
       return { at: at ? local(p, at) : e.at, turn: e.turn }
     }),
@@ -184,9 +272,25 @@ export function relink(p: Part, parts: Part[], ids: Map<string, string>, unplug 
 }
 // End turns are local to the lead. Rotating a connector pivots about its
 // socket and moves the tail used by the same solver as rendering and optics.
-export function endPoint(p: Part, i: number, parts: Part[]) {
-  return resolve(p, leadOf(p).ends[i], parts)!
+// Pins are stored in each attachment's face. Raw coordinates stay stable
+// for net compilation while clips follow the live pose of their own host.
+function endPose(board: Board, p: Part, e: End) {
+  const m = new Matrix4().makeRotationY(endAngle(p, e)).setPosition(resolve(p, e, board.parts)!)
+  const host = e.target && index(board.parts).parts.get(e.target)
+  if (!e.face && (!host || (!host.studs?.length && planeOf(host) === planeOf(p)))) return m
+  const destination = host ? targetFrame(board, host) : faceFrame(board, e.face!)
+  return m.premultiply(destination).premultiply(faceFrame(board, p).invert())
 }
+export function endPoint(p: Part, i: number, parts: Part[], board?: Board) {
+  const e = leadOf(p).ends[i]
+  if (!board && !e.face && !e.target) return resolve(p, e, parts)!
+  const current = board ?? { mode: '3d', title: '', cols: 1, rows: 1, parts }
+  return new V().setFromMatrixPosition(endPose(current, p, e))
+}
+export function worldSocket(board: Board, p: Part, i: number) {
+  return socket(p, i)?.applyMatrix4(targetFrame(board, p))
+}
+
 export function rotateEnd(p: Part, i: number, steps = 1) {
   const lead = leadOf(p)
   const ends = lead.ends.map((e, j) => (j === i ? { ...e, turn: ((e.turn ?? 0) + steps + 4) % 4 } : e))
@@ -195,11 +299,17 @@ export function rotateEnd(p: Part, i: number, steps = 1) {
 function endAngle(p: Part, e: End) {
   return (((p.turn + (e.turn ?? 0)) % 4) * Math.PI) / 2
 }
-function nodes(p: Part, parts: Part[]) {
+function nodes(p: Part, board: Board) {
   const { tails } = layouts.get(p.model)!
-  return leadOf(p).ends.map((e, i) =>
-    resolve(p, e, parts)!.add(new V(...tails[i]).applyAxisAngle(new V(0, 1, 0), endAngle(p, e))),
-  )
+  return leadOf(p).ends.map((e, i) => new V(...tails[i]).applyMatrix4(endPose(board, p, e)))
+}
+export function worldNodes(board: Board, p: Part) {
+  const frame = faceFrame(board, p)
+  return nodes(p, board).map((n) => n.applyMatrix4(frame))
+}
+export function worldBend(board: Board, p: Part, i: number) {
+  const bend = p.lead?.bends?.[i]
+  return bend ? new V(...bend).applyMatrix4(matrix(p)).applyMatrix4(faceFrame(board, p)) : undefined
 }
 function point(v: Point) {
   return Array.isArray(v) && v.length === 3 && v.every((x) => Number.isFinite(x) && Math.abs(x) <= 100000)
@@ -234,7 +344,7 @@ export function validLeads(b: Board, candidates = b.parts) {
     for (const [i, e] of l.ends.entries()) {
       if (
         !e ||
-        Object.keys(e).some((k) => !['at', 'pin', 'target', 'stud', 'turn'].includes(k)) ||
+        Object.keys(e).some((k) => !['at', 'pin', 'target', 'stud', 'turn', 'face'].includes(k)) ||
         !point(e.at)
       )
         return true
@@ -243,8 +353,20 @@ export function validLeads(b: Board, candidates = b.parts) {
         (!Number.isInteger(e.turn) || e.turn < 0 || e.turn > 3 || (p.model === 'audio' && i === 1))
       )
         return true
+      if (
+        e.face !== undefined &&
+        (!e.face ||
+          typeof e.face !== 'object' ||
+          e.stud !== true ||
+          Object.keys(e.face).some((k) => !['x', 'z', 'boardId', 'under'].includes(k)) ||
+          (e.face.under !== undefined && e.face.under !== true) ||
+          (e.face.boardId === p.boardId && e.face.under !== p.under && !l.bends?.some(Boolean)) ||
+          !isStud(b, e.face))
+      )
+        return true
       if (e.stud !== undefined) {
         if (e.stud !== true || !connector(p, i) || e.target !== undefined || e.pin !== undefined) return true
+        if (e.face) continue
         const q = new V(...e.at).applyMatrix4(matrix(p))
         if (Math.abs(q.y - 2) > 1e-6 || [q.x, q.z].some((v) => Math.abs(v - Math.round(v / 12) * 12) > 1e-6))
           return true
@@ -254,7 +376,8 @@ export function validLeads(b: Board, candidates = b.parts) {
         if (
           !host ||
           host === p ||
-          planeOf(host) !== planeOf(p) ||
+          // Do not route a direct lead through the solid opposite side.
+          (host.boardId === p.boardId && host.under !== p.under && !l.bends?.some(Boolean)) ||
           !socket(host, e.pin!) ||
           (p.model === 'audio' && (i === 1 || (i === 0) !== (e.pin === -1))) ||
           (p.model !== 'audio' && e.pin === -1)
@@ -262,13 +385,19 @@ export function validLeads(b: Board, candidates = b.parts) {
           return true
       } else if (e.pin !== undefined) return true
     }
-    const ends = nodes(p, b.parts)
-    return def.runs.some(([a, c, len], i) => {
-      const bend = l.bends?.[i]
-      if (!bend) return ends[a].distanceTo(ends[c]) > len + 1e-6
-      const via = new V(...bend).applyMatrix4(matrix(p))
-      return ends[a].distanceTo(via) + ends[c].distanceTo(via) > len + 1e-6
-    })
+    if (p.boardId !== undefined && !index(b.parts).parts.get(p.boardId)?.panel) return true
+    const tooLong = (frame: Board) => {
+      const ends = nodes(p, frame)
+      return def.runs.some(([a, c, len], i) => {
+        const bend = l.bends?.[i]
+        if (!bend) return ends[a].distanceTo(ends[c]) > len + 1e-6
+        const via = new V(...bend).applyMatrix4(matrix(p))
+        return ends[a].distanceTo(via) + ends[c].distanceTo(via) > len + 1e-6
+      })
+    }
+    // Reset and restore reconstruct the authored pose before loading a live
+    // simulation. Reject clips that would start out beyond their reach.
+    return tooLong(b) || (!!b.runtime && crossLead(b, p) && tooLong({ ...b, runtime: undefined }))
   })
 }
 export function cableDevices(board: Board, p: Part): Device[] {
@@ -294,16 +423,24 @@ export function cableDevices(board: Board, p: Part): Device[] {
       ? socket(plug, i ? contacts(plug, true).length / 2 - 1 : 0)
       : resolve(p, first, board.parts)
     const end = resolve(p, last, board.parts)
-    if (
-      (!first.target && !first.stud) ||
-      (!last.target && !last.stud) ||
-      !start ||
-      !end ||
-      (start.x === end.x && start.z === end.z)
-    )
+    if ((!first.target && !first.stud) || (!last.target && !last.stud) || !start || !end)
+      return { id, kind: 'NONE', params: [], xz: [] }
+    const key = (e: End, at: V) => {
+      const target = e.target && index(board.parts).parts.get(e.target)
+      if (target)
+        return topPinKey(
+          target,
+          e.pin === -1 ? (i ? contacts(target, true).length / 2 - 1 : 0) : e.pin!,
+          board,
+        )
+      return pinKey([at.x, at.z], 0, planeOf(e.face ?? p))
+    }
+    const nodes = crossLead(board, p) ? [key(first, start), key(last, end)] : undefined
+    if (nodes ? nodes[0] === nodes[1] : start.x === end.x && start.z === end.z)
       return { id, kind: 'NONE', params: [], xz: [] }
     return {
       id,
+      ...(nodes && { nodes }),
       xz: [start.x, start.z, end.x, end.z],
       kind: lead.ohms ? 'RESISTOR' : 'CONDUCTOR',
       params: lead.ohms ? [lead.ohms] : [],
@@ -318,6 +455,9 @@ type Geometry = { noBase?: true; cols: number; rows: number; clock: number; grav
 // array for every cord, including during a drag against a stationary board.
 const cell = (v: number) => Math.floor(v / 48)
 class LayoutIndex {
+  readonly panels: Part[] = []
+  readonly hinged: Part[] = []
+  readonly movingBounds = new WeakSet<number[]>()
   readonly posts = new Map<string, { part: Part; pin: number }[]>()
   readonly parts = new Map<string, Part>()
   readonly buckets = new Map<string, number[][]>()
@@ -328,6 +468,7 @@ class LayoutIndex {
     for (const p of parts) {
       if (this.parts.has(p.id)) continue
       this.parts.set(p.id, p)
+      if (p.panel) this.panels.push(p)
       const box = boxes.get(p.model)
       if (
         !box ||
@@ -338,16 +479,25 @@ class LayoutIndex {
       )
         continue
       const pins = contacts(p, true)
-      for (let i = 0; i < pins.length; i += 2) {
-        const key = planeOf(p) + '|' + pins[i] + ',' + pins[i + 1]
-        const posts = this.posts.get(key) ?? []
-        posts.push({ part: p, pin: i / 2 })
-        this.posts.set(key, posts)
-      }
-      const m = matrix(p),
-        u = new V().fromArray(box).applyMatrix4(m),
-        v = new V().fromArray(box, 3).applyMatrix4(m)
-      const bounds = [...u.clone().min(v).addScalar(-0.5).toArray(), ...u.max(v).addScalar(0.5).toArray()]
+      if (p.studs?.length) this.hinged.push(p)
+      else
+        for (let i = 0; i < pins.length; i += 2) {
+          const key = planeOf(p) + '|' + pins[i] + ',' + pins[i + 1]
+          const posts = this.posts.get(key) ?? []
+          posts.push({ part: p, pin: i / 2 })
+          this.posts.set(key, posts)
+        }
+      const m = matrix(p)
+      const u = new V(Infinity, Infinity, Infinity),
+        v = new V(-Infinity, -Infinity, -Infinity)
+      for (const x of [box[0], box[3]])
+        for (const z of [box[2], box[5]]) {
+          const corner = new V(x, box[1], z).applyMatrix4(m)
+          u.min(corner)
+          v.max(corner.setY(p.y + box[4]))
+        }
+      const bounds = [...u.addScalar(-0.5).toArray(), ...v.addScalar(0.5).toArray()]
+      if (isPivotBody(p)) this.movingBounds.add(bounds)
       for (let x = cell(bounds[0]); x <= cell(bounds[3]); x++)
         for (let z = cell(bounds[2]); z <= cell(bounds[5]); z++) {
           const key = planeOf(p) + '|' + x + ',' + z
@@ -406,21 +556,78 @@ function support(board: Board, p: Part, a: V, len: number): RopeSupport {
   return { x, z, mask, ground: p.under ? -Infinity : groundY - host.y }
 }
 
+// A span on two different faces lives in world space. Each plate keeps
+// its own cutouts and its own upright or inverted collision frame.
+function supports(board: Board, a: V, b: V, len: number): RopeSupport {
+  const solids: RopeSolid[] = []
+  const layout = index(board.parts)
+  function add(frame: Matrix4, nearby: (x: V, y: V) => number[][]) {
+    const inverse = frame.clone().invert()
+    const boxes = nearby(a.clone().applyMatrix4(inverse), b.clone().applyMatrix4(inverse))
+    if (boxes.length) solids.push({ frame, inverse, boxes })
+  }
+  // Replace authored boxes for articulated parts with their current
+  // oriented collision boxes. Keep the ordinary fixed-face broad phase.
+  const fixed = (x: V, y: V, plane: string) =>
+    layout.nearby(x, y, len, plane).filter((box) => !layout.movingBounds.has(box))
+  if (!board.noBase) add(new Matrix4(), (x, y) => fixed(x, y, ''))
+  for (const part of layout.hinged) {
+    if (!isPivotBody(part)) continue
+    add(poseOf(board, part), (u, v) => {
+      const bounds = boxes.get(part.model)!.map((x, i) => (i < 3 ? x - 0.5 : x + 0.5))
+      for (let i = 0; i < 3; i++) {
+        if (
+          Math.min(u.getComponent(i), v.getComponent(i)) + len < bounds[i] ||
+          Math.max(u.getComponent(i), v.getComponent(i)) - len > bounds[i + 3]
+        )
+          return []
+      }
+      return [bounds]
+    })
+  }
+  for (const host of layout.panels) {
+    add(poseOf(board, host), (u, v) => {
+      if (Math.abs(u.y + 1) > len + 2) return []
+      const bounds: number[][] = []
+      for (const r of panelRects(host.panel!)) {
+        const x = r.x * 12 - 6,
+          z = r.z * 12 - 6,
+          X = x + r.cols * 12,
+          Z = z + r.rows * 12
+        if (
+          Math.min(u.x, v.x) + len < x ||
+          Math.max(u.x, v.x) - len > X ||
+          Math.min(u.z, v.z) + len < z ||
+          Math.max(u.z, v.z) - len > Z
+        )
+          continue
+        bounds.push([x, -2.65, z, X, 0.65, Z])
+      }
+      return bounds
+    })
+    for (const under of host.panel!.faces === 2 ? [false, true] : [false]) {
+      const key = planeOf({ boardId: host.id, under: under || undefined })
+      add(faceMatrix(board, host, under), (x, y) => fixed(x, y, key))
+    }
+  }
+  return { cols: board.cols, rows: board.rows, noBase: board.noBase, solids }
+}
 function spans(board: Board, p: Part) {
-  const ends = nodes(p, board.parts),
+  const cross = crossLead(board, p)
+  const ends = cross ? worldNodes(board, p) : nodes(p, board),
     layout = index(board.parts)
   return layouts.get(p.model)!.runs.map(([ia, ib, len], i) => {
     const a = ends[ia],
       b = ends[ib],
       bend = p.lead?.bends?.[i]
-    const via = bend ? new V(...bend).applyMatrix4(matrix(p)) : undefined
+    const via = cross ? worldBend(board, p, i) : bend ? new V(...bend).applyMatrix4(matrix(p)) : undefined
     return {
       a,
       b,
       len,
       via,
-      obstacles: layout.nearby(a, b, len, planeOf(p)),
-      slab: support(board, p, a, len),
+      obstacles: cross ? [] : layout.nearby(a, b, len, planeOf(p)),
+      slab: cross ? supports(board, a, b, len) : support(board, p, a, len),
     }
   })
 }
@@ -432,6 +639,7 @@ export function cableLayoutKey(board: Board, p: Part) {
     p.model,
     p.turn,
     p.under,
+    crossLead(board, p) ? [faceFrame(board, p), leadOf(p).ends.map((e) => endPose(board, p, e))] : undefined,
     spans(board, p),
   ])
 }
@@ -461,6 +669,7 @@ function solve(
   else chain = new Rope(a, b, len, gravity, metal, dir, obstacles, preview, slab)
   chains.set(key, chain)
   active.set(key, chain)
+  if (active.size > 16) active.delete(active.keys().next().value!)
   if (chains.size > 1024) chains.delete(chains.keys().next().value!)
   return chain.at(preview ? 1 : Math.max(1, Math.round(clock * 1.5)))
 }
@@ -482,7 +691,9 @@ export function cablePieces(board: Board, p: Part, preview = false) {
   const clock = preview ? 0 : (board.runtime?.cords?.[p.id] ?? 48),
     gravity = board.gravity ?? 1
   const prev = table.get(p)
+  const cross = crossLead(board, p)
   if (
+    !cross &&
     prev?.clock === clock &&
     prev.noBase === board.noBase &&
     prev.gravity === gravity &&
@@ -503,12 +714,14 @@ export function cablePieces(board: Board, p: Part, preview = false) {
   const pieces: Piece[] = leadOf(p).ends.map((e, i) => ({
     name: '$cord_' + p.model + i,
     channel: 'end:' + i,
-    pose: new Matrix4()
-      .makeRotationY(endAngle(p, e))
-      .setPosition(resolve(p, e, board.parts)!)
-      .multiply(new Matrix4().makeTranslation(...(def.ends[i].map((x) => -x) as Point))),
+    pose: endPose(board, p, e).multiply(
+      new Matrix4().makeTranslation(...(def.ends[i].map((x) => -x) as Point)),
+    ),
   }))
   const dir = new V(0, 0, p.model === 'audio' ? -1 : 1).transformDirection(matrix(p))
+  const frame = cross ? faceFrame(board, p) : undefined
+  if (frame) dir.transformDirection(frame)
+  const inverse = frame?.invert()
   spans(board, p).forEach(({ a, b, len, via, obstacles, slab }, i) => {
     const trace = (x: V, y: V, length: number) =>
       solve(
@@ -517,7 +730,7 @@ export function cablePieces(board: Board, p: Part, preview = false) {
         x,
         y,
         length,
-        p.under ? -gravity : gravity,
+        !cross && p.under ? -gravity : gravity,
         p.model === 'wire',
         dir,
         obstacles,
@@ -542,7 +755,9 @@ export function cablePieces(board: Board, p: Part, preview = false) {
       const x = points[j - 1],
         y = points[j]
       if (x.distanceToSquared(y) < 1e-12) continue
-      pieces.push({ name: '$cord_link_' + p.model + i, pose: linkPose(x, y), channel: 'bend:' + i })
+      const pose = linkPose(x, y)
+      if (inverse) pose.premultiply(inverse)
+      pieces.push({ name: '$cord_link_' + p.model + i, pose, channel: 'bend:' + i })
     }
   })
   const geometry = { noBase: board.noBase, cols: board.cols, rows: board.rows, clock, gravity, pieces }

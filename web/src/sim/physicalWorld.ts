@@ -1,3 +1,4 @@
+import { constrainCables } from '../cableLimits'
 import { isExpansion } from '../board'
 import { stepInstruments } from '../expansion'
 import { constrainBodies, reactToContacts, solveBelts } from '../constraints'
@@ -66,9 +67,12 @@ export class PhysicalWorld {
         grabForces(driven, forces)
       }
       const impulses = mobile && rotary && !paused ? new Map<Part, number>() : undefined
-      const bodies = this.physics?.advance(driven, dt, forces, impulses) ?? runtime.bodies
-      if (impulses?.size) reactToContacts(rig, rotors, impulses)
-      if (mobile) constrainBodies(rig, bodies, rotors, board.gravity ?? 1, paused ? 0 : dt, board)
+      const bodies =
+        this.physics?.advance(driven, dt, forces, impulses, (bodies) => {
+          if (impulses?.size) reactToContacts(rig, rotors, impulses)
+          constrainBodies(rig, bodies, rotors, board.gravity ?? 1, paused ? 0 : dt, board)
+          constrainCables(driven, bodies)
+        }) ?? runtime.bodies
       runtime = { ...driven.runtime, bodies }
     }
     if (switches) runtime = { ...runtime, reeds: fields({ ...board, runtime }, readings).reeds }

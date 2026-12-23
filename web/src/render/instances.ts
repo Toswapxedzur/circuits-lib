@@ -8,7 +8,7 @@ import { brightness, emission, lightSourceId, paths } from '../lightPaths'
 import { drive } from '../emitterPower'
 import { digitFrame } from '../functional'
 import { selectionVolume } from './selection'
-import { flexible, mountedCablePieces } from '../cables'
+import { flexible, mountedCablePieces, crossLead } from '../cables'
 import type { Highlight, Silhouette } from './contour'
 import * as T from 'three'
 import { modelOf, angleOf, renderedModel } from '../partState'
@@ -323,8 +323,10 @@ export class Instances {
         (instance.binding && standBinding(instance.binding.channel)) ||
         instance.cell ||
         instance.channel?.startsWith('bend:') ||
+        (instance.channel?.startsWith('end:') && crossLead(board, instance.part)) ||
         instance.part.mount ||
         instance.part.boardId ||
+        instance.part.studs ||
         instance.part.loose ||
         board.runtime?.rotors[instance.part.id]
       )
@@ -356,7 +358,7 @@ export class Instances {
       }
       if (!this.models.has(part.model)) continue
       if (flexible(part)) {
-        if (part.boardId) this.mountedCables.add(part.id)
+        if (part.boardId || crossLead(board, part)) this.mountedCables.add(part.id)
         this.pieces.set(
           part.id,
           linksFor(board, part, display).map((piece) => {
@@ -762,6 +764,7 @@ export class Instances {
     // point on the drawn surface before mapping it onto the live body.
     const local =
       entry.cell ||
+      entry.part.studs ||
       entry.part.loose ||
       entry.part.boardId ||
       (this.overrides.has(id) && !flexible(entry.part))

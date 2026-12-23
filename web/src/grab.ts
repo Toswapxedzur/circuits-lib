@@ -1,3 +1,4 @@
+import { isPivotBody } from './studTypes'
 import { Matrix3, Quaternion, Ray, Vector3 } from 'three'
 import { massProp } from './geometry/colliders'
 import { panelMass } from './panelPayload'
@@ -65,7 +66,10 @@ export function grabForces(board: Board, forces: Record<string, Wrench>) {
 
     // A second, angular spring gently rights the object and turns it around
     // the held point. Choose the shorter arc across the 3 -> 0 quarter turn.
-    const error = new Quaternion().setFromAxisAngle(up, (grab.turn * Math.PI) / 2).premultiply(inv)
+    const error = new Quaternion()
+      .setFromAxisAngle(up, (grab.turn * Math.PI) / 2 + (p.yaw ?? 0))
+      .premultiply(inv)
+    if (isPivotBody(p)) error.identity()
     const torque = new Vector3(error.x, error.y, error.z)
       .multiplyScalar(error.w < 0 ? -540 : 540)
       .addScaledVector(spin, -23)

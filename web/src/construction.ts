@@ -39,14 +39,26 @@ export function transform(parts: Part[], x: number, z: number, turn: number, pin
     pins = anchorPoints(first),
     i = (pin * 2) % pins.length
   const quarter = (turn - first.turn + 4) % 4
-  return parts.map((p) => {
+  const panels = new Set(parts.filter((p) => p.panel).map((p) => p.id))
+  const point = <T extends { x: number; z: number }>(p: T) => {
     let a = p.x - pins[i],
       b = p.z - pins[i + 1]
     for (let j = 0; j < quarter; j++) [a, b] = [b, -a]
+    return { ...p, x: Math.round(x / 12) * 12 + a, z: Math.round(z / 12) * 12 + b }
+  }
+  return parts.map((p) => {
+    const moved = point(p)
+    if (p.studs)
+      moved.studs = p.studs.map((s) => (panels.size && (!s.boardId || !panels.has(s.boardId)) ? s : point(s)))
+    if (p.lead && panels.size)
+      moved.lead = {
+        ...p.lead,
+        ends: p.lead.ends.map((e) =>
+          e.face?.boardId && panels.has(e.face.boardId) ? { ...e, face: point(e.face) } : e,
+        ),
+      }
     return {
-      ...p,
-      x: Math.round(x / 12) * 12 + a,
-      z: Math.round(z / 12) * 12 + b,
+      ...moved,
       turn: (p.turn + quarter) % 4,
     }
   })
@@ -59,11 +71,15 @@ export function carryParts(parts: Part[], move: boolean, all = parts): Carry {
     move,
     parts: parts.map((p) => {
       const target = p.fibre && ids.get(p.fibre.target)
+      const studs = p.studs
+        ?.filter((s) => (s.boardId ? ids.has(s.boardId) : !p.boardId))
+        .map((s) => ({ ...s, boardId: s.boardId && ids.get(s.boardId) }))
       return {
         ...p,
         id: ids.get(p.id)!,
         locked: false,
         boardId: p.boardId && ids.get(p.boardId),
+        studs: studs?.length && (!p.boardId || ids.has(p.boardId)) ? studs : undefined,
         under: p.boardId && ids.has(p.boardId) ? p.under : undefined,
         grab: undefined,
         ...(p.cranking && { control: 0, cranking: undefined }),

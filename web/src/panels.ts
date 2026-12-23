@@ -1,4 +1,5 @@
 import { isBoardFinish, validSize, type BoardFinish } from './baseboard'
+import { heading } from './studTypes'
 import type { Board, Part } from './types'
 
 export interface Panel {
@@ -115,33 +116,104 @@ export function hasPost(host: Part, x: number, z: number, under = false) {
     return false
   return !missing(s).has((under ? s.rows - 1 - j : j) * s.cols + i)
 }
-export function panelBounds(p: Part) {
-  const s = panelOf(p)
-  const [dx, dz] = quarter((s.cols - 1) * 12, (s.rows - 1) * 12, p.turn)
-  return [
-    p.x + Math.min(0, dx) - 6,
-    p.y - (s.faces === 2 ? 3 : 2),
-    p.z + Math.min(0, dz) - 6,
-    p.x + Math.max(0, dx) + 6,
-    p.y + 1,
-    p.z + Math.max(0, dz) + 6,
-  ]
+export function spin(x: number, z: number, angle: number): [number, number] {
+  const c = Math.cos(angle),
+    s = Math.sin(angle)
+  return [x * c + z * s, z * c - x * s]
 }
-export function panelsOverlap(a: Part, b: Part) {
-  const [x, y, z, X, Y, Z] = panelBounds(a),
-    [u, v, w, U, V, W] = panelBounds(b)
-  if (X <= u || U <= x || Z <= w || W <= z || Y <= v || V <= y) return false
-  const s = panelOf(a),
-    t = panelOf(b)
-  if (!s.holes?.length && !t.holes?.length) return true
-  for (let i = Math.max(x, u) + 6; i < Math.min(X, U); i += 12)
-    for (let j = Math.max(z, w) + 6; j < Math.min(Z, W); j += 12)
-      if (hasPost(a, i, j) && hasPost(b, i, j)) return true
+export function panelOrigin(p: Part): [number, number] {
+  return [p.x + (p.panelOffset?.[0] ?? 0), p.z + (p.panelOffset?.[1] ?? 0)]
+}
+// The netlist uses the design lattice. Traction, clearance and support use
+// the world pose, so turn the sample back into panel-local coordinates first.
+export function panelSupports(p: Part, x: number, z: number) {
+  const [ox, oz] = panelOrigin(p),
+    panel = panelOf(p)
+  const [dx, dz] = spin(x - ox, z - oz, -heading(p))
+  if (dx < -6 || dz < -6 || dx > panel.cols * 12 - 6 || dz > panel.rows * 12 - 6) return false
+  const i = Math.min(panel.cols - 1, Math.round(dx / 12)),
+    j = Math.min(panel.rows - 1, Math.round(dz / 12))
+  return !missing(panel).has(j * panel.cols + i)
+}
+function footprint(p: Part) {
+  const panel = panelOf(p)
+  const angle = heading(p)
+  const [x, z] = panelOrigin(p)
+  const w = panel.cols * 6,
+    d = panel.rows * 6
+  const [dx, dz] = spin(w - 6, d - 6, angle)
+  return { x: x + dx, z: z + dz, angle, w, d }
+}
+export function panelBounds(p: Part) {
+  const { x, z, angle, w, d } = footprint(p)
+  const c = Math.abs(Math.cos(angle)),
+    s = Math.abs(Math.sin(angle))
+  const dx = c * w + s * d,
+    dz = s * w + c * d
+  return [x - dx, p.y - (panelOf(p).faces === 2 ? 3 : 2), z - dz, x + dx, p.y + 1, z + dz]
+}
+export function panelsOverlap(a: Part, b: Part): boolean {
+  const pa = panelOf(a),
+    pb = panelOf(b)
+  if (a.y + 1 <= b.y - (pb.faces === 2 ? 3 : 2) || b.y + 1 <= a.y - (pa.faces === 2 ? 3 : 2)) return false
+  const first = footprint(a),
+    second = footprint(b)
+  const t = first.angle - second.angle,
+    c = Math.abs(Math.cos(t)),
+    s = Math.abs(Math.sin(t))
+  // Separating axes for both panels. Touching edges are legal.
+  const dx = first.x - second.x,
+    dz = first.z - second.z,
+    eps = 1e-7
+  const [u, v] = spin(dx, dz, -first.angle),
+    [r, q] = spin(dx, dz, -second.angle)
+  if (
+    Math.abs(u) + eps >= first.w + c * second.w + s * second.d ||
+    Math.abs(v) + eps >= first.d + c * second.d + s * second.w ||
+    Math.abs(r) + eps >= second.w + c * first.w + s * first.d ||
+    Math.abs(q) + eps >= second.d + c * first.d + s * first.w
+  )
+    return false
+  if (!pa.holes?.length && !pb.holes?.length) return true
+  // A transformed solid cell intersects only its 3x3 neighbourhood on
+  // the other lattice. Avoid a quadratic test for two perforated plates.
+  if (pa.rows * pa.cols > pb.rows * pb.cols) return panelsOverlap(b, a)
+  const limit = 6 * (1 + c + s) - eps
+  const [ax, az] = panelOrigin(a),
+    [bx, bz] = panelOrigin(b)
+  const [x, z] = spin(ax - bx, az - bz, -second.angle)
+  const cutA = missing(pa),
+    cutB = missing(pb)
+  for (let j = 0; j < pa.rows; j++)
+    for (let i = 0; i < pa.cols; i++) {
+      if (cutA.has(j * pa.cols + i)) continue
+      const [rx, rz] = spin(12 * i, 12 * j, t)
+      const cx = x + rx,
+        cz = z + rz,
+        ix = Math.round(cx / 12),
+        iz = Math.round(cz / 12)
+      for (let n = Math.max(0, iz - 1); n <= Math.min(pb.rows - 1, iz + 1); n++)
+        for (let m = Math.max(0, ix - 1); m <= Math.min(pb.cols - 1, ix + 1); m++) {
+          if (cutB.has(n * pb.cols + m)) continue
+          const ex = cx - 12 * m,
+            ez = cz - 12 * n
+          if (Math.abs(ex) >= limit || Math.abs(ez) >= limit) continue
+          const [lx, lz] = spin(ex, ez, -t)
+          if (Math.abs(lx) < limit && Math.abs(lz) < limit) return true
+        }
+    }
   return false
 }
 export function fitsPanel(b: Board, p: Part) {
   const s = panelOf(p)
   if (!validPanel(s) || p.x % 12 || p.z % 12 || p.mount || p.under || p.boardId || p.free || p.ejected)
+    return false
+  if (
+    p.panelOffset !== undefined &&
+    (!Array.isArray(p.panelOffset) ||
+      p.panelOffset.length !== 2 ||
+      !p.panelOffset.every((v) => Number.isFinite(v) && Math.abs(v) <= (p.loose ? 100000 : 12)))
+  )
     return false
   if (s.fixed ? p.y !== 0 || !!p.loose : !p.loose || p.y < (s.faces === 2 ? 1 : 0)) return false
   if (!b.noBase && panelsOverlap(p, initialPlate(b))) return false

@@ -6,7 +6,13 @@ Open [CircuitsLib](https://circuit.blopybox.net/) or the [local editor](http://1
 
 Choose 8 × 5, 12 × 8, 16 × 9 or 24 × 14, or type the column and row counts. The default is a translucent 12 × 8 plate. Each side accepts 1–4,096 posts, up to 100,000 total. The live preview shows the plate and its finish. The 15 opaque finishes use the same colors as the rectangular component bases.
 
-Click a plate with the cursor to edit it, or choose **Parts → Baseboard** to place another. A glued board has studs on top. A free board can have studs on both sides. **Both sides** makes a glued board free. Selecting **Glued** switches back to top studs. The cut grid toggles individual cells, rows or columns. The first post stays at the design origin during resizing. Clear occupied studs before removing them. Opposite faces have independent electrical connections, and each cable stays on one face. After the original plate is converted into a part, select it directly to change the size or finish.
+Click a plate with the cursor to edit it, or choose **Parts → Baseboard** to place another. A glued board has studs on top. A free board can have studs on both sides. **Both sides** makes a glued board free. Selecting **Glued** switches back to top studs. The cut grid toggles individual cells, rows or columns. The first post stays at the design origin during resizing. Clear occupied studs before removing them. Opposite faces have independent electrical connections. Each cable clip can use a different board or face. After the original plate is converted into a part, select it directly to change the size or finish.
+
+### Connect boards
+
+Choose an ordinary part and drag its preview around the blue stud. Aim the other end toward a post on either board. A green marker shows a seated terminal. A hollow ring shows an open terminal. With one post connected the part can swing. A second post on the same board fixes its angle. On separate boards each post remains a pivot, so a free board can turn while a glued board stays put.
+
+Alignment can correct up to 8° horizontally and 4° vertically. A nearby free board can move up to 3 scene units, with 2 units of vertical correction at most. One stud spacing is 12 units. Hold **Alt/Option** while turning to skip assistance. Use **M** while dragging to reposition a board or lift a part for a new placement. You can also bring a board up to an open terminal.
 
 ## Placement settings
 
@@ -94,7 +100,7 @@ The first offline cache contains about 28 MB of raw files, including the embedde
 | Action | Mouse, touch or keyboard |
 | --- | --- |
 | Inventory | **E** opens Parts. Search and press **Enter** to equip the first result. Hover over a part and press **1–9** to assign a slot. **0** returns to the cursor. Hold **Q** for a temporary cursor. |
-| Place | Click a stud. Scroll or press **R** to rotate a held part and use **[** or **]** to change the anchored terminal. While placing or dragging, **R** or the wheel turns the part, group or cable end. **Tab** cycles available depths and Alt-scroll changes layers. Drag a straight wire to draw a run. |
+| Place | Click a stud. Scroll through compatible angles or press **R** for a quarter turn and use **[** or **]** to change the anchored terminal. While placing or dragging, **R** or the wheel turns the part, group or cable end. **Tab** cycles available depths and Alt-scroll changes layers. Hold **M** and drag a straight wire to draw a run. |
 | Edit | Drag a part to move it or a cable end to reconnect it. With an empty hand, Option/Alt-click picks a part and Option/Alt-drag copies it. With a part in hand, Option/Alt-click replaces a compatible part. |
 | Select | Command/Ctrl-click toggles a part. Command/Ctrl-drag selects every part the box touches. Delete removes selected parts. Undo with Command/Ctrl + Z and redo with Command/Ctrl + Y. Group with Command/Ctrl + G and ungroup with Command/Ctrl + U. |
 | Navigate | Left-drag empty space to look around in place and Alt-drag empty space to pan. The editor has a 50° vertical field of view. **WASD** moves horizontally. **Space** rises and **Shift** descends. Pinch or Ctrl-scroll to zoom. **F** focuses the selection or fits the board. **T** switches to top view. |

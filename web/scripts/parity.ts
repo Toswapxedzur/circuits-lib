@@ -1,3 +1,4 @@
+import { twoPanels } from '../tests/studFixture'
 import { readFileSync } from 'node:fs'
 import { PhysicalWorld } from '../src/sim/physicalWorld'
 import { loadBullet } from '../src/render/physics'
@@ -107,6 +108,7 @@ impact.parts.push({
   impulse: [-12, -4, 0],
 })
 const cases: [Board, number][] = [
+  [twoPanels(), 8],
   [placementPlanesFixture(), 3],
   [protectedSensor, 3],
   [turned, 3],
@@ -204,6 +206,8 @@ try {
         type: revision < 0 ? 'open' : 'edit',
         shared: false,
         running: board === impact,
+        // Do not let a hinged assembly settle while the local solver initializes.
+        frozen: board !== impact,
         board,
         devices: plan,
         charges,
@@ -237,6 +241,7 @@ try {
       const frame = await receive('frame', revision, tick)
       const remote: Readings = frame.readings
       if (board === protectedSensor && tick === 2) assert.ok(frame.runtime.tripped.color_sensor)
+      if (board.title === 'Stud circuit') assert.ok(Math.abs(remote.load.current - 5 / 100.01) < 1e-7)
       if (board.title === 'Stud loop')
         assert.ok(Math.abs(remote.load.current) > 0.001 && Math.abs(local.load.current) > 0.001)
       if (runtime) {

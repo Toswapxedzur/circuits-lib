@@ -3,6 +3,8 @@ import * as T from 'three'
 import type { Board, Part } from '../types'
 import { adapterModel, mountAnchor, mountIndex } from '../mounts'
 import { modelOf, renderedModel } from '../partState'
+import { previewScene } from '../pivotDrag'
+import { heading } from '../studTypes'
 import { poseOf } from '../worldModel'
 import { isOptic, opticYaw } from '../opticalParts'
 import { bindStand, standBinding, standSpec } from '../stands'
@@ -24,9 +26,7 @@ function previewHosts(parts: Part[]) {
 }
 
 function previewPose(board: Board, p: Part) {
-  return p.mount || p.boardId
-    ? poseOf(board, p)
-    : new T.Matrix4().makeRotationY((p.turn * Math.PI) / 2).setPosition(p.x, p.y, p.z)
+  return poseOf(board, p.loose ? { ...p, loose: false } : p)
 }
 
 // Keep all interpolation in the renderer. The board and pointer always use the
@@ -96,13 +96,13 @@ class GhostMotion {
 
 // An individual clip can move while the cable origin stays still. Let the
 // rope solver follow the interpolated pins so the jacket remains connected.
-function followLead(p: Part, parts: Part[], previous: Part, old: Part[], k: number, spin: number): Part {
+function followLead(p: Part, board: Board, previous: Part, old: Board, k: number, spin: number): Part {
   const lead = leadOf(p)
   const prior = leadOf(previous)
   let moving = false
   const ends = lead.ends.map((e, i) => {
-    const a = endPoint(previous, i, old)
-    const b = endPoint(p, i, parts)
+    const a = endPoint(previous, i, old.parts, old)
+    const b = endPoint(p, i, board.parts, board)
     const turn = prior.ends[i].turn ?? 0
     const delta = T.MathUtils.euclideanModulo((e.turn ?? 0) - turn + 2, 4) - 2
     if (a.distanceToSquared(b) < 1e-5 && Math.abs(delta) < 1e-4) return e
@@ -218,10 +218,7 @@ export class Previews {
       return
     }
     if (board && flexible(part)) {
-      const inv = new T.Matrix4()
-        .makeRotationY((part.turn * Math.PI) / 2)
-        .setPosition(part.x, part.y, part.z)
-        .invert()
+      const inv = new T.Matrix4().makeRotationY(heading(part)).setPosition(part.x, part.y, part.z).invert()
       for (const piece of cablePieces(board, part, scene !== this.cards))
         add(piece.name, inv.clone().multiply(piece.pose))
       return
@@ -287,8 +284,15 @@ export class Previews {
       }
       layout = this.groupLayout
     } else this.groupLayout = undefined
+    layout = previewScene(layout, group ?? [p])
     const pose = previewPose(layout, p)
-    const anchor = mountAnchor(layout, p) ?? (pivot && new T.Vector3().setFromMatrixPosition(pose).add(pivot))
+    const anchor =
+      mountAnchor(layout, p) ??
+      (pivot
+        ? new T.Vector3().setFromMatrixPosition(pose).add(pivot)
+        : p.panel
+          ? new T.Vector3((p.panel.cols - 1) * 6, 0, (p.panel.rows - 1) * 6).applyMatrix4(pose)
+          : undefined)
     let previous = last
     const fresh = p.model !== last?.model
     if (fresh) {
@@ -309,9 +313,9 @@ export class Previews {
       this.clipTarget = p
       p = followLead(
         p,
-        board.parts,
+        board,
         previous,
-        previous === last ? this.lastBoard!.parts : board.parts,
+        previous === last ? this.lastBoard! : board,
         this.clipMove.advance(dt, 0.065, changed),
         this.clipTurn.advance(dt, 0.13, changed),
       )

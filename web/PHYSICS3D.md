@@ -2,6 +2,12 @@
 
 The same [stepping code](src/sim/physicalWorld.ts) drives local, Cloud and Live designs. Local runs Bullet and ngspice in a browser worker. In a room, Java runs native ngspice, calls the [shared world worker](scripts/worldServer.ts) and broadcasts one authoritative checkpoint to all clients. See [server setup](SERVER.md) for the Node dependency.
 
+## Stud joints
+
+[Placement](src/studFit.ts) matches local sockets to face addresses. A single attachment or a part spanning several boards creates a dynamic body. Bullet hinges hold the socket center and normal while leaving yaw free. [Joint projection](src/studPhysics.ts) closes small solver errors. With multiple posts on the same face the fitted part travels with its board. The solver disables collision within a hinge pair, including payload rigidly carried by the host panel.
+
+[Cable limits](src/cableLimits.ts) use the live socket positions. Slack permits relative motion. A taut cable pulls on free boards and applies a turning force to parts on a single stud. The saved route and live route must both fit the cable length.
+
 ## Controls
 
 - In the Inspector, expand **Body** to set material, mass, friction, restitution and launch velocity. **Release part** disconnects the terminals and starts the part one post spacing above its mount. Its mounting space stays reserved. Remove any dependent parts first. **Return to board** restores the connection. Use **Environment → World → Return all loose parts** to retrieve everything.

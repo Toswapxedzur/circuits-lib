@@ -140,8 +140,8 @@ const launchHeight = specs.get('battery')!.visual[4] - specs.get('battery_cell')
 const up = new T.Vector3(0, 1, 0)
 
 export function initialBody(board: Board, p: Part): BodyState {
-  const rotation = new T.Quaternion().setFromAxisAngle(up, (p.turn * Math.PI) / 2)
-  const position = new T.Vector3(p.x, p.y, p.z)
+  const rotation = new T.Quaternion().setFromAxisAngle(up, (p.turn * Math.PI) / 2 + (p.yaw ?? 0))
+  const position = new T.Vector3(p.x + (p.panelOffset?.[0] ?? 0), p.y, p.z + (p.panelOffset?.[1] ?? 0))
   let velocity: V3 = p.impulse ?? [0, 0, 0]
   if (p.ejected) {
     // Start clear of the open bay and launch along the tray toward the board.
@@ -152,6 +152,6 @@ export function initialBody(board: Board, p: Part): BodyState {
       .setY(9)
       .toArray()
     position.add(new T.Vector3(reverse ? -6 : 6, launchHeight, 3.5).applyQuaternion(rotation))
-  } else if (!p.free && p.model !== 'baseboard') position.y += 12
+  } else if (!p.free && !p.studs && p.model !== 'baseboard') position.y += 12
   return { position: position.toArray(), rotation: rotation.toArray(), velocity, angular: [0, 0, 0] }
 }

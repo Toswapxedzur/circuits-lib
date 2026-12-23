@@ -49,7 +49,10 @@ async function compute(request: Request) {
   const layoutKey = JSON.stringify([board.cols, board.rows, board.noBase, board.parts])
   if (layout?.key === layoutKey) board.parts = layout.parts
   else {
-    if ((board.noBase || board.parts.some((p) => p.panel)) && invalidPlacementIndex(board, 'restore') >= 0)
+    if (
+      (board.noBase || board.parts.some((p) => p.panel || p.studs || p.yaw !== undefined)) &&
+      invalidPlacementIndex(board, 'restore') >= 0
+    )
       throw Error('Invalid board placement')
     layouts.set(world, { key: layoutKey, parts: board.parts })
   }

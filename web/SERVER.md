@@ -31,7 +31,7 @@ This service defaults to loopback. For use beyond a trusted machine, put it behi
 
 ## Protocol
 
-Connect to `/ws` and send one JSON object per text message. The editor types are in [types.ts](src/types.ts). Use [devices(board)](src/board.ts) on the design alone to expand terminal coordinates, electrical kinds and numeric parameters. The server validates that expansion against the design and committed model pins. For 3D it independently computes the device list from the current physical state, including sunlight, optical paths, reed contacts, motor voltages and tripped components. Client-supplied visibility and link weights cannot override those calculations. Native ngspice determines which emitters are powered and returns applied light levels in sensor readings. The protocol accepts no raw SPICE commands or netlists.
+Connect to `/ws` and send one JSON object per text message. The editor types are in [types.ts](src/types.ts). Use [clientDevices(board)](src/board.ts) on the design alone to expand terminal coordinates, electrical kinds and numeric parameters. The server validates that expansion against the design and committed model pins. For 3D it independently computes the device list from the current physical state, including sunlight, optical paths, reed contacts, motor voltages and tripped components. Client-supplied visibility and link weights cannot override those calculations. Native ngspice determines which emitters are powered and returns applied light levels in sensor readings. The protocol accepts no raw SPICE commands or netlists.
 
 | Client type | Fields and effect |
 | --- | --- |
@@ -46,6 +46,8 @@ Connect to `/ws` and send one JSON object per text message. The editor types are
 The [3D runtime](src/dynamics.ts) is a top-level field separate from `board`. It contains `bodies`, `rotors`, `reeds` and optional `tripped` maps keyed by part ID. Send a validated checkpoint only when creating a room or explicitly resetting it with an `edit` containing `charges`. Omit `runtime` on reset to initialize from the design. Ordinary edits reconcile the new design with the server's current poses and velocities. Joins, ordinary edits and playback commands reject supplied runtime.
 
 For undo and redo, an `edit` may include a `restore` map keyed by capacitor ID with charge in coulombs. Only capacitors added back by this edit receive those values. Existing capacitors keep their live charges, and the tick stays unchanged. An edit containing both `restore` and `charges` is rejected.
+
+For 3D parts, `studs` records each attached bottom socket by `pin`, design coordinates `x,y,z` and optional panel `boardId` and `under` face. The first entry defines the reference face. The original slab has no board ID. `yaw` adds radians to the quarter-turn `turn`. A panel's `panelOffset` moves its origin in X and Z while keeping its post addresses stable. A lead end can reference its own `face` or a part and top pin. Send the list from `clientDevices(board)`. The server derives per-terminal nodes independently. The worker checks geometry and connectivity before accepting a design.
 
 Only schematic parts in 2D accept `angle`, `oriented` or `pivot`. A part may have just one active lock among `locked`, `oriented` and `pivot`. Only a 3D battery holder accepts `ejected`. An empty holder keeps its settings on the board and sends its device as `kind: "NONE"` with `params: []`.
 

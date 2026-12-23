@@ -29,6 +29,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -180,13 +181,28 @@ final class WebCircuit {
                 require(host != null && host.has("panel") && !p.has("mount") && !p.has("free"));
                 if (p.has("under")) require(integer(object(host, "panel"), "faces", 1, 2) == 2);
             }
+            if (p.has("studs")) validateStuds(board, byId, p);
+            if (p.has("grab")) require(hasBody(p));
             if (p.has("lead")) {
-                for (JsonElement end : object(p, "lead").getAsJsonArray("ends")) {
+                JsonObject lead = object(p, "lead");
+                boolean bent = lead.has("bends") && lead.get("bends").isJsonArray()
+                        && lead.getAsJsonArray("bends").asList().stream().anyMatch(b -> !b.isJsonNull());
+                for (JsonElement end : lead.getAsJsonArray("ends")) {
                     require(end.isJsonObject());
                     JsonObject e = end.getAsJsonObject();
-                    if (!e.has("target")) continue;
-                    JsonObject target = byId.get(string(e, "target"));
-                    require(target != null && planeOf(p).equals(planeOf(target)));
+                    JsonObject destination = null;
+                    if (e.has("face")) {
+                        require(bool(e, "stud") && !e.has("target") && !e.has("pin"));
+                        destination = object(e, "face");
+                        require(Set.of("boardId", "under", "x", "z").containsAll(destination.keySet()));
+                        validatePost(board, byId, destination);
+                    } else if (e.has("target")) {
+                        destination = byId.get(string(e, "target"));
+                        require(destination != null && destination != p && !destination.has("panel"));
+                    }
+                    // A straight lead cannot pass through its own panel.
+                    if (!bent && destination != null && Objects.equals(p.get("boardId"), destination.get("boardId")))
+                        require(p.has("under") == destination.has("under"));
                 }
             }
             if (!p.has("mount")) continue;
@@ -246,6 +262,52 @@ final class WebCircuit {
         return part.has("boardId") ? string(part, "boardId") + (part.has("under") ? ":bottom" : ":top") : "";
     }
 
+    // References are to the face's authored grid. The geometry worker checks
+    // cutouts and the exact transformed fit before returning its contact plan.
+    private static void validatePost(JsonObject board, Map<String, JsonObject> parts, JsonObject post) {
+        for (String key : List.of("x", "z")) require(number(post.get(key), -COORD_LIMIT, COORD_LIMIT) % 12 == 0);
+        if (!post.has("boardId")) {
+            require(!post.has("under") && !board.has("noBase"));
+            return;
+        }
+        JsonObject host = parts.get(string(post, "boardId"));
+        require(host != null && host.has("panel"));
+        if (post.has("under")) require(bool(post, "under") && integer(object(host, "panel"), "faces", 1, 2) == 2);
+    }
+
+    private static void validateStuds(JsonObject board, Map<String, JsonObject> parts, JsonObject p) {
+        require(!p.has("panel") && !p.has("mount") && !p.has("lead") && !loose(p));
+        int count = Math.max(1, CATALOG.get(string(p, "model")).pins.length / 2);
+        JsonArray studs = p.getAsJsonArray("studs");
+        require(!studs.isEmpty() && studs.size() <= count);
+        Set<Long> pins = new HashSet<>();
+        for (JsonElement item : studs) {
+            require(item.isJsonObject());
+            JsonObject post = item.getAsJsonObject();
+            require(Set.of("pin", "boardId", "under", "x", "y", "z").containsAll(post.keySet()));
+            validatePost(board, parts, post);
+            number(post.get("y"), 0, 100000);
+            require(pins.add(integer(post, "pin", 0, count - 1)));
+        }
+        require(planeOf(p).equals(planeOf(studs.get(0).getAsJsonObject())));
+        // One part id cannot represent both a swinging case and an ejected cell.
+        if (p.has("ejected") && bool(p, "ejected")) require(!pivotBody(p));
+    }
+
+    private static boolean pivotBody(JsonObject p) {
+        if (!p.has("studs")) return false;
+        JsonArray studs = p.getAsJsonArray("studs");
+        if (studs.size() == 1) return true;
+        for (JsonElement item : studs)
+            if (!Objects.equals(item.getAsJsonObject().get("boardId"), p.get("boardId"))) return true;
+        return false;
+    }
+
+    // A pivot has a moving body but keeps its electrical terminals.
+    private static boolean hasBody(JsonObject p) {
+        return loose(p) || pivotBody(p) || p.has("ejected") && bool(p, "ejected");
+    }
+
     private static boolean loose(JsonObject part) {
         return part.has("loose") && bool(part, "loose");
     }
@@ -271,6 +333,15 @@ final class WebCircuit {
         JsonElement value = part.get(key);
         switch (key) {
             case "panel" -> object(part, key); // validatePanel checks the entire placement.
+            case "panelOffset" -> {
+                require(part.has("panel"));
+                vector(part, key, 2, loose(part) ? 100000 : 12);
+            }
+            case "yaw" -> {
+                require(!part.has("mount") && !part.has("lead"));
+                number(value, -Math.PI, Math.PI);
+            }
+            case "studs" -> require(value.isJsonArray());
             case "cranking" -> require(bool(part, key) && string(part, "model").equals("generator")
                     && number(part.get("control"), 0, 1) > 0);
             case "boardId" -> require(ID.matcher(string(part, key)).matches());
@@ -313,7 +384,7 @@ final class WebCircuit {
             }
             case "grab" -> {
                 JsonObject grab = object(part, key);
-                require(grab.size() == 3 && (loose(part) || part.has("ejected") && bool(part, "ejected")));
+                require(grab.size() == 3); // hasBody is checked after all stud references.
                 vector(grab, "target", 3, 1e6);
                 vector(grab, "local", 3, 1e6);
                 integer(grab, "turn", 0, 3);
@@ -400,7 +471,7 @@ final class WebCircuit {
         require(bodies.size() <= parts.size() && rotors.size() <= parts.size() && reeds.size() <= parts.size());
         for (String id : bodies.keySet()) {
             JsonObject part = parts.get(id);
-            require(part != null && (loose(part) || part.has("ejected") && bool(part, "ejected")));
+            require(part != null && hasBody(part));
             JsonObject body = object(bodies, id);
             require(body.size() == 4);
             vector(body, "position", 3, 1e8);
@@ -519,11 +590,11 @@ final class WebCircuit {
             }
         });
 
-        // Core has a single contact plane. For designs with multiple faces,
-        // intern (plane, x, z) into disjoint core nodes after pin validation.
-        record Contact(String plane, long x, long z) {}
-        boolean layered = byId.values().stream().anyMatch(p -> p.has("boardId"));
-        Map<Contact, Integer> contacts = new HashMap<>();
+        // Core has a single contact plane. Intern per-pin contact keys and
+        // ordinary face coordinates in one namespace, including legacy slabs.
+        boolean layered = byId.values().stream().anyMatch(p -> p.has("boardId") || p.has("studs"))
+                || computed && devices.asList().stream().anyMatch(d -> d.getAsJsonObject().has("nodes"));
+        Map<String, Integer> contacts = new HashMap<>();
         var plan = new ArrayList<PhysicalCircuitBuilder.Part>(devices.size());
         int index = 0;
         for (JsonElement item : devices) {
@@ -534,7 +605,8 @@ final class WebCircuit {
             String owner = separator < 0 ? id : id.substring(0, separator);
             JsonObject part = byId.get(owner);
             require(part != null && device.size() == 4 + (device.has("optical") ? 1 : 0)
-                    + (device.has("emitter") ? 1 : 0) + (computed && device.has("plane") ? 1 : 0));
+                    + (device.has("emitter") ? 1 : 0) + (computed && device.has("plane") ? 1 : 0)
+                    + (computed && device.has("nodes") ? 1 : 0));
             Model model = CATALOG.get(string(part, "model"));
             if (separator >= 0) {
                 require(computed && (model.electrical.equals("EXPANSION")
@@ -568,13 +640,28 @@ final class WebCircuit {
             }
             String plane = planeOf(part);
             if (device.has("plane")) require(string(device, "plane").equals(plane));
+            JsonArray nodes = null;
+            if (device.has("nodes")) {
+                // Only the server's geometry worker can supply terminal identities.
+                require(computed && mode.equals("3d") && device.get("nodes").isJsonArray());
+                nodes = device.getAsJsonArray("nodes");
+                require(nodes.size() * 2 == coords.length);
+            }
             float[] xz = new float[coords.length];
             // Quantize as doubles like the browser before narrowing to core floats. A pin
             // just below an odd coordinate could otherwise round up onto a different net.
             for (int i = 0; i < coords.length; i += 2) {
                 long x = Math.round(coords[i] / 2), z = Math.round(coords[i + 1] / 2);
                 if (layered) {
-                    var key = new Contact(plane, x, z);
+                    String key;
+                    if (nodes == null) {
+                        key = (plane.isEmpty() ? "" : plane + "|") + (2 * x) + "," + (2 * z);
+                    } else {
+                        JsonElement node = nodes.get(i / 2);
+                        require(node.isJsonPrimitive() && node.getAsJsonPrimitive().isString());
+                        key = node.getAsString();
+                        require(!key.isBlank() && key.length() <= 160);
+                    }
                     xz[i] = 2 * contacts.computeIfAbsent(key, ignored -> contacts.size());
                 } else {
                     xz[i] = 2 * x;
@@ -641,6 +728,12 @@ final class WebCircuit {
             double oldX = x;
             x = z;
             z = -oldX;
+        }
+        if (part.has("yaw")) {
+            // Account only for roundoff between Java and browser trig routines.
+            double yaw = part.get("yaw").getAsDouble(), c = Math.cos(yaw), s = Math.sin(yaw);
+            return Math.abs(worldX - (part.get("x").getAsDouble() + x * c + z * s)) < 1e-8
+                    && Math.abs(worldZ - (part.get("z").getAsDouble() + z * c - x * s)) < 1e-8;
         }
         return worldX == part.get("x").getAsDouble() + x && worldZ == part.get("z").getAsDouble() + z;
     }

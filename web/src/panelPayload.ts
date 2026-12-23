@@ -1,12 +1,15 @@
+import { crossLead } from './cables'
 import { Matrix4, Vector3 } from 'three'
 import { massProp } from './geometry/colliders'
+import { isPivotBody } from './studTypes'
 import { adapterModel, descendants } from './mounts'
 import { modelOf } from './partState'
 import type { Board, Part, V3 } from './types'
 import { massOf, poseOf } from './worldModel'
 
-// A stud connection is rigid. Nested mounts (for example a cell in a
-// holder) are part of that same body and cannot push their own support.
+// A component with multiple sockets on one plate is already constrained in
+// every direction. Fold only those rigid payloads into the plate. A pivoting
+// part carries its own nested mounts and contributes its mass exactly once.
 const cache = new WeakMap<
   Part[],
   {
@@ -20,14 +23,18 @@ export function carriedParts(board: Board) {
   if (cached) return cached
   const host = new Map<string, Part>(),
     payload = new Map<string, Part[]>()
-  for (const part of board.parts)
-    if (part.loose && part.panel) {
-      const parts = descendants(board, [part])
-        .slice(1)
-        .filter((q) => !q.loose)
-      for (const q of parts) host.set(q.id, part)
-      payload.set(part.id, parts)
+  for (const part of board.parts) {
+    if (!(part.loose && part.panel) && !isPivotBody(part)) continue
+    const parts: Part[] = []
+    // descendants visits each parent before its fittings.
+    for (const q of descendants(board, [part]).slice(1)) {
+      if (q.loose || isPivotBody(q) || crossLead(board, q)) continue
+      if (q.mount && q.mount.host !== part.id && host.get(q.mount.host) !== part) continue
+      parts.push(q)
+      host.set(q.id, part)
     }
+    payload.set(part.id, parts)
+  }
   const result = { host, payload, properties: new Map<string, ReturnType<typeof massProp>>() }
   cache.set(board.parts, result)
   return result

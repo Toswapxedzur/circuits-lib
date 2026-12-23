@@ -1,4 +1,4 @@
-import { hasPost, panelBounds } from './panels'
+import { panelSupports } from './panels'
 import type { Part } from './types'
 
 // The underside of the two-pixel baseboard rests on the sea glass.
@@ -14,13 +14,7 @@ export function supportHeight(slab: Slab | undefined, x: number, z: number) {
   if (!parts) return groundY
   let panels = fixedPanels.get(parts)
   if (!panels) fixedPanels.set(parts, (panels = parts.filter((p) => p.panel?.fixed)))
-  for (const p of panels) {
-    const [left, , back, right, , front] = panelBounds(p)
-    if (x < left || x > right || z < back || z > front) continue
-    const col = Math.min(right - 6, Math.round(x / 12) * 12)
-    const row = Math.min(front - 6, Math.round(z / 12) * 12)
-    if (hasPost(p, col, row)) return 0
-  }
+  for (const p of panels) if (panelSupports(p, x, z)) return 0
   return groundY
 }
 export const presets = {

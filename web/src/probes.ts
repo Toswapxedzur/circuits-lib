@@ -1,13 +1,16 @@
 import { Vector3 } from 'three'
 import { faceMatrix } from './panelPose'
-import { deviceKey, pinKey, planeOf } from './contactPlane'
-import { studPins } from './cables'
+import { contactKeys, deviceKey, topPinKey } from './contactPlane'
+import { poseOf } from './worldModel'
 import { contacts, devices } from './board'
 import type { Board, Part, Readings } from './types'
 import { t } from './i18n'
 
 export function terminalAt(p: Part, point: { x: number; y: number; z: number }, board?: Board) {
-  if (board && p.boardId) {
+  if (board && p.studs) {
+    point = new Vector3(point.x, point.y, point.z).applyMatrix4(poseOf(board, p).invert())
+    p = { ...p, x: 0, y: 0, z: 0, turn: 0, yaw: undefined }
+  } else if (board && p.boardId) {
     const host = board.parts.find((q) => q.id === p.boardId)
     if (!host) return -1
     point = new Vector3(point.x, point.y, point.z).applyMatrix4(faceMatrix(board, host, p.under).invert())
@@ -59,7 +62,7 @@ export function potentials(board: Board, readings: Readings) {
   return values
 }
 export function terminalInfo(p: Part, pin: number, board: Board, values: Map<string, number>) {
-  const name = pinKey(contacts(p, true), pin * 2, planeOf(p))
+  const name = topPinKey(p, pin, board)
   const v = values.get(name)
   const count = board.parts.filter((q) => {
     if (q.loose || q.id === p.id) return false
@@ -71,9 +74,7 @@ export function terminalInfo(p: Part, pin: number, board: Board, values: Map<str
       )
     )
       return true
-    const coords = contacts(q, true).concat(studPins(q))
-    for (let i = 0; i < coords.length; i += 2) if (pinKey(coords, i, planeOf(q)) === name) return true
-    return false
+    return contactKeys(board, q).includes(name)
   }).length
   return (
     t('Pin', '引脚') +

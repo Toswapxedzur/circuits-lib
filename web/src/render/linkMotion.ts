@@ -1,5 +1,5 @@
 import { Matrix4, Vector3 } from 'three'
-import { cablePieces, cableRuns, endPoint, linkOverlap, linkPose } from '../cables'
+import { cablePieces, cableRuns, crossLead, endPoint, linkOverlap, linkPose } from '../cables'
 import { endOf, fibreRoute, type FibreRoute } from '../fibre'
 import { mountIndex } from '../mounts'
 import { faceMatrix } from '../panelPose'
@@ -138,6 +138,9 @@ export class LinkMotion {
   }
 
   pieces(visible: Board, part: Part) {
+    // Blending a single-face rope cannot align its endpoints with two
+    // independently interpolated bodies. Sample both current poses instead.
+    if (crossLead(visible, part)) return cablePieces(visible, part)
     const board = this.board ?? visible
     let cable = this.cables.get(part.id)
     if (!cable) {
@@ -153,7 +156,7 @@ export class LinkMotion {
     const offsets = part.lead!.ends.map(({ target }, i) => {
       if (!target || !this.poses?.has(target)) return new Vector3()
       const host = mountIndex(board).byId.get(target)!
-      const at = endPoint(part, i, board.parts)
+      const at = endPoint(part, i, board.parts, board)
       const correction = this.correction(visible, host)!
       if (frame) correction.premultiply(frame.clone().invert()).multiply(frame)
       return at.clone().applyMatrix4(correction).sub(at)

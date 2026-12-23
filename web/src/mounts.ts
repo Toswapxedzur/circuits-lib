@@ -1,3 +1,4 @@
+import { isPivotBody } from './studTypes'
 import { ledModels } from './ledColors'
 import { Matrix4, Ray, Vector3 } from 'three'
 import type { Board, Part } from './types'
@@ -280,7 +281,7 @@ export function validateMounts(board: Board) {
       throw Error('Invalid free body')
     if (
       g !== undefined &&
-      ((!p.loose && !p.ejected) ||
+      ((!p.loose && !p.ejected && !isPivotBody(p)) ||
         !g ||
         typeof g !== 'object' ||
         Object.keys(g).length !== 3 ||

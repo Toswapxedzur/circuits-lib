@@ -1,5 +1,5 @@
 import { supportHeight, type Slab } from './scenery'
-import { Vector3 as V } from 'three'
+import { Matrix4, Vector3 as V } from 'three'
 
 export const interval = 8
 // The leftover length belongs at the tip. A very short folded span (e.g.
@@ -18,7 +18,11 @@ function segments(length: number, distance: number) {
   return links
 }
 
-export type RopeSupport = Slab | { x: number; z: number; mask: string[]; ground: number }
+export type RopeSolid = { frame: Matrix4; inverse: Matrix4; boxes: number[][] }
+export type RopeSupport = (Slab | { x: number; z: number; mask: string[]; ground: number }) & {
+  solids?: RopeSolid[]
+}
+const testPoint = new V()
 
 function collide(v: V, boxes: number[][], slab?: RopeSupport) {
   const floor =
@@ -28,9 +32,18 @@ function collide(v: V, boxes: number[][], slab?: RopeSupport) {
         : slab.ground
       : supportHeight(slab, v.x, v.z)
   v.y = Math.max(floor + 0.65, v.y)
+  for (const { frame, inverse, boxes: local } of slab?.solids ?? []) {
+    const q = testPoint.copy(v).applyMatrix4(inverse)
+    if (projectOut(q, local, -Infinity)) v.copy(q).applyMatrix4(frame)
+  }
+  projectOut(v, boxes, floor)
+}
+function projectOut(v: V, boxes: number[][], floor: number) {
+  let moved = false
   for (const box of boxes) {
     const { x, y, z } = v
     if (x <= box[0] || y <= box[1] || z <= box[2] || x >= box[3] || y >= box[4] || z >= box[5]) continue
+    moved = true
     const distances = [
       x - box[0],
       box[1] < floor + 0.55 ? Infinity : y - box[1],
@@ -42,6 +55,7 @@ function collide(v: V, boxes: number[][], slab?: RopeSupport) {
     const i = distances.indexOf(Math.min(...distances))
     v.setComponent(i % 3, box[i] + (i < 3 ? -0.05 : 0.05))
   }
+  return moved
 }
 
 export class Rope {
@@ -168,7 +182,7 @@ export class Rope {
       }
       // Resolve contacts between the more widely spaced joints too. Spread
       // the correction back to movable endpoints using their shape weights.
-      if (this.obstacles.length) {
+      if (this.obstacles.length || this.slab?.solids?.length) {
         const v = this.sample
         for (let i = 0; i < n; i++) {
           const a = path[i],

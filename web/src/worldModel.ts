@@ -1,3 +1,5 @@
+import { validJoints } from './studFit'
+import { isPivotBody } from './studTypes'
 import { faceMatrix } from './panelPose'
 import { validPanel } from './panels'
 import { mountIndex, mountedPose, validateMounts } from './mounts'
@@ -51,12 +53,16 @@ export function cellPose(board: Board, p: Part) {
   if (p.ejected) return bodyMatrix(board.runtime?.bodies[p.id] ?? initialBody(board, p))
 }
 export function poseOf(board: Board, p: Part) {
-  const root =
-    mountedPose(board, p) ??
-    (p.loose
-      ? bodyMatrix(board.runtime?.bodies[p.id] ?? initialBody(board, p))
-      : new Matrix4().makeRotationY((p.turn * Math.PI) / 2).setPosition(p.x, p.y, p.z))
-  if (p.boardId && !p.mount && !p.loose) {
+  const jointBody = isPivotBody(p) && !p.ejected && board.runtime?.bodies[p.id]
+  const root = jointBody
+    ? bodyMatrix(jointBody)
+    : (mountedPose(board, p) ??
+      (p.loose
+        ? bodyMatrix(board.runtime?.bodies[p.id] ?? initialBody(board, p))
+        : new Matrix4()
+            .makeRotationY((p.turn * Math.PI) / 2 + (p.yaw ?? 0))
+            .setPosition(p.x + (p.panelOffset?.[0] ?? 0), p.y, p.z + (p.panelOffset?.[1] ?? 0))))
+  if (!jointBody && p.boardId && !p.mount && !p.loose) {
     const host = mountIndex(board).byId.get(p.boardId)
     if (host?.model === 'baseboard' && !host.boardId && !host.mount)
       root.premultiply(faceMatrix(board, host, p.under))
@@ -86,7 +92,17 @@ export function reconcile(board: Board, runtime?: PhysicalState, previous?: Boar
   for (const p of board.parts) {
     const q = old?.get(p.id)
     const same =
-      !old || (q && p.model === q.model && p.x === q.x && p.y === q.y && p.z === q.z && p.turn === q.turn)
+      !old ||
+      (q &&
+        p.model === q.model &&
+        p.x === q.x &&
+        p.y === q.y &&
+        p.z === q.z &&
+        p.turn === q.turn &&
+        p.yaw === q.yaw &&
+        p.boardId === q.boardId &&
+        p.under === q.under &&
+        JSON.stringify(p.panelOffset) === JSON.stringify(q.panelOffset))
     if (flexible(p)) {
       const unchanged =
         !previous || (q && flexible(q) && cableLayoutKey(previous, q) === cableLayoutKey(board, p))
@@ -97,14 +113,31 @@ export function reconcile(board: Board, runtime?: PhysicalState, previous?: Boar
       (!old || (q?.model === p.model && q.pan === p.pan && q.tilt === p.tilt))
     )
       (next.instruments ??= {})[p.id] = runtime.instruments[p.id]
-    if (p.loose || p.ejected) {
-      const keep = !old || (p.ejected ? q?.ejected : same && q?.loose)
+    const hinged = isPivotBody(p)
+    if (p.loose || p.ejected || hinged) {
+      const host = p.boardId ? mountIndex(board).byId.get(p.boardId) : undefined
+      const original = host && old?.get(host.id)
+      const shifted =
+        host &&
+        original &&
+        (host.x !== original.x ||
+          host.y !== original.y ||
+          host.z !== original.z ||
+          host.turn !== original.turn ||
+          host.yaw !== original.yaw ||
+          host.loose !== original.loose ||
+          (p.under && host.panel?.rows !== original.panel?.rows) ||
+          JSON.stringify(host.panelOffset) !== JSON.stringify(original.panelOffset))
+      const keep =
+        !old ||
+        (p.ejected
+          ? q?.ejected
+          : same && (hinged ? !shifted && JSON.stringify(q?.studs) === JSON.stringify(p.studs) : q?.loose))
       const body = (next.bodies[p.id] = (keep && runtime?.bodies[p.id]) || initialBody(board, p))
       // Detached parts reserve their original post but launch from its current frame.
       if (p.boardId && (!keep || !runtime?.bodies[p.id])) {
-        const host = mountIndex(board).byId.get(p.boardId)
         if (host?.panel) {
-          const frame = faceMatrix({ ...board, runtime }, host, p.under)
+          const frame = faceMatrix({ ...board, runtime: shifted ? undefined : runtime }, host, p.under)
           const rot = new Quaternion().setFromRotationMatrix(frame)
           body.position = new Vector3(...body.position).applyMatrix4(frame).toArray()
           body.rotation = new Quaternion(...body.rotation).premultiply(rot).normalize().toArray()
@@ -200,6 +233,25 @@ export function validateDynamics(board: Board) {
   check(board.noBase === undefined || (snap && board.noBase === true), 'baseboard')
   let cells = 0
   for (const p of board.parts) {
+    if (p.yaw !== undefined)
+      check(snap && typeof p.yaw === 'number' && Math.abs(p.yaw) <= Math.PI && !p.mount && !p.lead, 'yaw')
+    if (p.panelOffset !== undefined)
+      check(
+        snap && !!p.panel && vector(p.panelOffset, p.loose ? [-100000, 100000] : [-12, 12], 2),
+        'panel offset',
+      )
+    if (p.studs !== undefined)
+      check(
+        snap &&
+          Array.isArray(p.studs) &&
+          p.studs.length > 0 &&
+          !p.mount &&
+          !p.panel &&
+          !p.loose &&
+          !p.lead &&
+          validJoints(board, p),
+        'stud joints',
+      )
     if (p.model === 'baseboard') {
       check(
         snap &&
@@ -293,7 +345,7 @@ export function validateDynamics(board: Board) {
       occupied.add(p.id)
     }
     if (p.impulse !== undefined) check(snap && vector(p.impulse, limits.impulse), 'impulse')
-    check(!(p.loose && p.ejected), 'release')
+    check(!((p.loose || isPivotBody(p)) && p.ejected), 'release')
     if (p.driver !== undefined)
       check(snap && typeof p.driver === 'string' && byId.has(p.driver), 'driver. Include the linked part')
   }
@@ -352,7 +404,7 @@ export function validateRuntime(board: Board, runtime?: PhysicalState) {
   for (const [id, b] of Object.entries(runtime.bodies)) {
     const p = parts.get(id)
     check(
-      (p?.loose || p?.ejected) &&
+      (p?.loose || p?.ejected || (p && isPivotBody(p))) &&
         record(b) &&
         Object.keys(b).length === 4 &&
         vector(b.position, [-1e8, 1e8]) &&

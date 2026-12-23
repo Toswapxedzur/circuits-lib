@@ -1,6 +1,7 @@
 import type { BoardFinish } from './baseboard'
 import type { PhysicalBoard, PhysicalPart, PhysicalState } from './dynamics'
 export type * from './dynamics'
+export type { StudJoint } from './studTypes'
 export type Kind =
   | 'NONE'
   | 'CONDUCTOR'
@@ -11,6 +12,7 @@ export type Kind =
   | 'SOLAR'
   | 'TRANSISTOR'
 export interface Device {
+  nodes?: string[]
   plane?: string
   emitter?: string
   id: string
@@ -31,6 +33,10 @@ export interface Reading {
 }
 export type Readings = Record<string, Reading>
 export interface Part extends PhysicalPart {
+  studs?: import('./studTypes').StudJoint[]
+  // Extra yaw around local +Y, in radians. Quarter turns keep their exact integer basis.
+  yaw?: number
+  panelOffset?: [number, number]
   panel?: import('./panels').Panel
   boardId?: string
   under?: true

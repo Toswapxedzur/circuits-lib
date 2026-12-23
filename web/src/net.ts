@@ -1,4 +1,4 @@
-import { deviceKey } from './contactPlane'
+import { deviceKey, pinKey } from './contactPlane'
 import type { Device } from './types'
 // Components sharing a solver node belong to one electrical island. Use
 // closed conductors alone for the hover net, every branch for drive reuse.
@@ -17,12 +17,28 @@ export function network(plan: Device[], conductors = false) {
   }
   const seen = new Map<string, string>()
   const byId = new Map(plan.map((d) => [d.id, d]))
-  return (id: string, pin = 0, footprint?: number[]) => {
+  // A multi-channel device can use a reordered subset of its physical
+  // terminals in each branch. Recover the requested one from its footprint.
+  function footprintNode(first: Device, pin: number, footprint: number[]) {
+    if (!first.nodes) return pinKey(footprint, 2 * pin, first.plane)
+    for (const branch of plan) {
+      if (branch !== first && !branch.id.startsWith(first.id + '~')) continue
+      for (let i = 0; i < branch.xz.length; i += 2)
+        if (branch.xz[i] === footprint[pin * 2] && branch.xz[i + 1] === footprint[pin * 2 + 1])
+          return deviceKey(branch, i)
+    }
+    return ''
+  }
+  return (id: string, pin = 0, footprint?: number[] | string) => {
     const first = byId.get(id)
     if (!first) return ''
     if (!conductors && seen.has(id)) return seen.get(id)!
-    // The primary branch of a multi-terminal part can be any two studs.
-    const start = footprint ? deviceKey(first, 2 * pin, footprint) : pins.get(first)![pin]
+    const start =
+      typeof footprint === 'string'
+        ? footprint
+        : footprint
+          ? footprintNode(first, pin, footprint)
+          : pins.get(first)![pin]
     const queue = new Set<string>(conductors ? [start] : pins.get(first))
     const found = new Set<Device>()
     for (const key of queue)
@@ -39,6 +55,7 @@ export function network(plan: Device[], conductors = false) {
         .sort((a, b) => a.id.localeCompare(b.id))
         .map((d) => ({
           ...d,
+          nodes: undefined,
           xz: pins.get(d)!.map((k) => {
             if (!ids.has(k)) ids.set(k, ids.size)
             return ids.get(k)

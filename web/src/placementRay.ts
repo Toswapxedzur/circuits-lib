@@ -1,15 +1,29 @@
+import { fitStuds, hasAnchor, type Aim } from './studFit'
+import { previewScene } from './pivotDrag'
 import { shaftSeat } from './interfaces'
 import { Matrix3, Ray, Vector3 } from 'three'
 import { faceMatrix } from './panelPose'
 import { panelOf } from './panels'
 import { mountIndex, needsMount } from './mounts'
 import { anchorPoints, contacts, mountHeight, validPlacement } from './board'
-import { flexible, validLeads, studPins, seatClips, local, onStud, leadOf, fitsStuds } from './cables'
+import {
+  flexible,
+  validLeads,
+  studPins,
+  seatClips,
+  local,
+  onStud,
+  leadOf,
+  fitsStuds,
+  worldSocket,
+  foreignStud,
+  isStud,
+} from './cables'
 import { drop, groupPlacement, transform, type Placement } from './construction'
 import type { Board, Part } from './types'
 
 type Candidate = { x: number; y: number; z: number; depth: number; error: number }
-type Options = {
+type Options = Aim & {
   freshCable?: boolean
   grab?: Vector3
   grabSource?: Part
@@ -63,7 +77,26 @@ export function placeAlongRay(
     return
   const first = parts[0],
     lowest = Math.min(...parts.filter((p) => !p.mount).map((p) => p.y))
-  const template = transform(parts, 0, 0, turn, options.pin).map((p) => ({ ...p, y: p.y - lowest }))
+  const held = options.pivotStud
+  const pivotPin = held?.pin ?? options.pin ?? 0
+  const rotate =
+    parts.filter((q) => !q.mount).length === 1 && !first.mount && !first.loose && !first.lead && !first.panel
+  const hand =
+    rotate && options.yaw !== undefined ? [{ ...first, yaw: options.yaw }, ...parts.slice(1)] : parts
+  const template = transform(hand, 0, 0, turn, pivotPin).map((p) => ({ ...p, y: p.y - lowest }))
+  if (rotate) delete template[0].studs
+  if (held && rotate) {
+    if (!hasAnchor(board, held, held.x, held.z)) return
+    const placed = template.map((p) =>
+      onFace({ ...p, x: p.x + held.x, y: p.y + held.y, z: p.z + held.z }, held.boardId, held.under),
+    )
+    const result = seatPlacement(board, placed, held, options)
+    result.level = held.y
+    result.pivot = new Vector3(held.x - result.part.x, 0, held.z - result.part.z)
+    const f = attachmentFrame(board, result.part)
+    if (f) result.pivot.applyMatrix3(new Matrix3().setFromMatrix4(f))
+    return result
+  }
   const cable = options.freshCable
   const [clipX, clipZ] = cable ? studPins(template[0]) : [0, 0]
   // A live drag arrives in world space even when its source was copied
@@ -76,7 +109,7 @@ export function placeAlongRay(
   const offset = grab
     ? grab
         .sub(new Vector3(first.x, first.y, first.z))
-        .applyAxisAngle(up, ((turn - first.turn) * Math.PI) / 2)
+        .applyAxisAngle(up, ((turn - first.turn) * Math.PI) / 2 + (hand[0].yaw ?? 0) - (first.yaw ?? 0))
         .add(new Vector3(template[0].x, template[0].y, template[0].z))
     : new Vector3(clipX, template[0].y, clipZ)
   const moving = new Set(parts.map((p) => p.id))
@@ -196,11 +229,53 @@ function placeOnFace(
   let missed = false
   for (const { x, y, z, error, depth } of sorted) {
     if (levels.has(y) && (!grazing || error > 3.6)) continue
-    const placed = template.map((p) => ({ ...p, x: p.x + x, y: p.y + y, z: p.z + z }))
+    const placed = template.map((p) => {
+      const next = { ...p, x: p.x + x, y: p.y + y, z: p.z + z }
+      // The template is already rotated around the reference socket.
+      // Carry each detached member's studs into the destination face.
+      if (p.studs)
+        next.studs = p.studs.map((s) => ({
+          pin: s.pin,
+          x: s.x + x,
+          y: next.y,
+          z: s.z + z,
+          ...(boardId && { boardId }),
+          ...(under && { under }),
+        }))
+      return next
+    })
     if (cable) placed[0] = seatClips(board, { ...placed[0], y: 0 }, y)
     const part = placed[0]
     let result: Placement
-    if (placed.length === 1) {
+    if (
+      !part.mount &&
+      !part.lead &&
+      !part.loose &&
+      !part.panel &&
+      placed.every((q) => q === part || q.mount)
+    ) {
+      const pin = (options.pin ?? 0) % (anchorPoints(part).length / 2)
+      const ax = round(x),
+        az = round(z)
+      if (Math.abs(ax - x) > 1e-5 || Math.abs(az - z) > 1e-5 || !hasAnchor(board, part, ax, az)) continue
+      if (y === 0 && !grazing) {
+        // The capture region is the complete square of a real post.
+        const floorPoint = aim.at(-aim.origin.y / aim.direction.y, point)
+        if (Math.max(Math.abs(floorPoint.x - ax), Math.abs(floorPoint.z - az)) > pitch / 2 + 1e-5) continue
+      }
+      result = seatPlacement(
+        board,
+        placed,
+        { pin, x: ax, y, z: az, ...(boardId && { boardId }), ...(under && { under }) },
+        options,
+      )
+    } else if (placed.length === 1) {
+      if (
+        cable &&
+        !fitsStuds(board, part) &&
+        !studPins(part).some((v, k, pins) => k % 2 === 0 && hasAnchor(board, part, v, pins[k + 1]))
+      )
+        continue
       const fits = validPlacement(board, part)
       const leads =
         fits && (part.lead || board.parts.some((p) => p.lead?.ends.some((e) => e.target === part.id)))
@@ -223,6 +298,29 @@ function placeOnFace(
   }
 }
 
+function seatPlacement(
+  b: Board,
+  placed: Part[],
+  first: import('./types').StudJoint,
+  options: Options,
+): Placement {
+  const { part, shifts } = fitStuds(b, placed[0], first, options)
+  const group = [part, ...placed.slice(1)]
+  group.push(...shifts)
+  const board = previewScene(b, group)
+  if (group.length > 1) return groupPlacement(board, group)
+  const fits = validPlacement(board, part)
+  const stretched =
+    fits &&
+    board.parts.some((p) => p.lead?.ends.some((e) => e.target === part.id)) &&
+    validLeads(drop(board, group)) >= 0
+  return {
+    part,
+    valid: fits && !stretched,
+    reason: stretched ? 'Beyond cable length' : fits ? undefined : 'This space is occupied',
+  }
+}
+
 // A clip may use only the posts intersected by its own pivot ray. Keep a
 // bare stud in the depth list even when a plate covers it. Never search
 // adjacent posts to make an electrical connection or exceed a fixed length.
@@ -234,41 +332,46 @@ export function clipAlongRay(
   cycle = 0,
   layer?: number,
 ): Placement | undefined {
-  // A cable and its clips share one design lattice. Its opposite face,
-  // even at identical x/z coordinates, belongs to a different circuit.
-  if (!p.boardId && board.noBase) return
-  const frame = attachmentFrame(board, p)
-  if (p.boardId && !frame) return
-  if (frame) ray = ray.clone().applyMatrix4(frame.invert())
+  const primary = attachmentFrame(board, p)?.invert()
   const choices: { level: number; depth: number; end: ReturnType<typeof leadOf>['ends'][number] }[] = []
-  const point = new Vector3()
   for (const host of board.parts) {
-    if (
-      host.model === 'baseboard' ||
-      host.boardId !== p.boardId ||
-      host.under !== p.under ||
-      host.loose ||
-      host.mount ||
-      flexible(host) ||
-      host.id === p.id
-    )
-      continue
+    if (host.model === 'baseboard' || host.loose || host.mount || flexible(host) || host.id === p.id) continue
     const level = host.y + 5
     if (layer !== undefined && level !== layer) continue
     const pins = contacts(host, true)
-    for (let i = 0; i < pins.length; i += 2) {
-      point.set(pins[i], level + 1, pins[i + 1])
-      const depth = point.dot(ray.direction) - ray.origin.dot(ray.direction)
-      if (depth < 0.25 || ray.distanceSqToPoint(point) > 3.6 ** 2) continue
-      choices.push({ level, depth, end: { at: local(p, point), target: host.id, pin: i / 2 } })
+    for (let pin = 0; pin < pins.length / 2; pin++) {
+      const at = worldSocket(board, host, pin)
+      if (!at) continue
+      const depth = at.dot(ray.direction) - ray.origin.dot(ray.direction)
+      if (depth < 0.25 || ray.distanceSqToPoint(at) > 3.6 ** 2) continue
+      choices.push({
+        level,
+        depth,
+        end: { at: local(p, primary ? at.applyMatrix4(primary) : at), target: host.id, pin },
+      })
     }
   }
-  if (Math.abs(ray.direction.y) > 1e-7 && (layer === undefined || layer === 0)) {
-    const depth = (2 - ray.origin.y) / ray.direction.y
-    if (depth >= 0.25) {
-      ray.at(depth, point)
-      choices.push({ level: 0, depth, end: onStud(p, point.x, point.z) })
-    }
+  function visit(host?: Part, under?: true) {
+    const aim = host ? ray.clone().applyMatrix4(faceMatrix(board, host, under).invert()) : ray
+    if (Math.abs(aim.direction.y) < 1e-7) return
+    const depth = (2 - aim.origin.y) / aim.direction.y
+    if (depth < 0.25) return
+    const point = aim.at(depth, new Vector3())
+    const face = { boardId: host?.id, under, x: round(point.x), z: round(point.z) }
+    if (!isStud(board, face)) return
+    const end =
+      face.boardId === p.boardId && under === p.under
+        ? onStud(p, face.x, face.z)
+        : foreignStud(board, p, face)
+    choices.push({ level: 0, depth, end })
+  }
+  if (layer === undefined || layer === 0) {
+    if (!board.noBase) visit()
+    for (const host of board.parts)
+      if (host.panel) {
+        visit(host)
+        if (host.panel.faces === 2) visit(host, true)
+      }
   }
   choices.sort((a, b) => a.depth - b.depth)
   const choice = choices[cycle % choices.length]

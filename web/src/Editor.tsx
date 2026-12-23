@@ -187,7 +187,7 @@ export function Editor({
       const prior = board.parts.find((q) => q.id === id)
       if (!prior) return close()
       if (prior.locked) return notice(t('Unlock the part first', '请先解锁元件'))
-      if (deleting && board.parts.some((q) => q.boardId === id))
+      if (deleting && board.parts.some((q) => q.boardId === id || q.studs?.some(a=>a.boardId===id)))
         return notice(t('Remove attached parts first', '请先移除底板上的元件'))
       const next = deleting
         ? { ...board, parts: board.parts.filter((q) => q.id !== id) }
@@ -337,7 +337,7 @@ export function Editor({
   }
   function remove() {
     if (!p) return
-    if (b.parts.some((q) => q.boardId && selection.includes(q.boardId) && !selection.includes(q.id)))
+    if (b.parts.some((q) => (q.boardId && selection.includes(q.boardId) || q.studs?.some(a=>a.boardId && selection.includes(a.boardId))) && !selection.includes(q.id)))
       return notice(t('Remove attached parts first', '请先移除底板上的元件'))
     if (
       group.some(
@@ -991,8 +991,16 @@ export function Editor({
             {!flat && (
               <p>
                 {t(
-                  'Drag a part to move it, Option-drag to copy. ⌘/Ctrl-drag to box-select. Double-click a group to edit it. Drag from a terminal to draw wire. Scroll to rotate a held part.',
-                  '拖动元件可移动，按住 Option 拖动可复制。⌘/Ctrl 拖动框选，双击组合进入编辑，从接线柱拖出导线。滚轮旋转手中元件。',
+                  'Drag a part to move it, Option-drag to copy. ⌘/Ctrl-drag to box-select. Double-click a group to edit it. Drag from a terminal to draw wire.',
+                  '拖动元件可移动，按住 Option 拖动可复制。⌘/Ctrl 拖动框选，双击组合进入编辑，从接线柱拖出导线。',
+                )}
+              </p>
+            )}
+            {!flat && (
+              <p>
+                {t(
+                  'Drag a placement preview to turn around the blue stud. Aim at a post on either board or scroll through matching angles. Green marks a connection and a hollow ring marks a free end. Hold Alt while turning to skip alignment.',
+                  '拖动放置预览，绕蓝色接点旋转。对准任一底板上的凸柱，或滚动选择可连接的角度。绿色表示已连接，空心圆表示未连接。旋转时按住 Alt 可关闭辅助对齐。',
                 )}
               </p>
             )}
@@ -1038,7 +1046,9 @@ export function Editor({
                       t('Rotate during drag, including cable ends', '拖动时旋转元件或线端'),
                       keys.rotate.toUpperCase() + t(' / scroll', ' / 滚轮'),
                     ],
-                    [t('Move entire cable', '移动整条线缆'), t('M + drag', 'M + 拖动')],
+                    [t('Turn freely while moving', '移动时自由旋转'), t('Hold ', '按住 ') + keys.rotate.toUpperCase()],
+                    [t('Move a hinged part, loose board or cable', '移动铰接元件、活动底板或线缆'), t('M + drag', 'M + 拖动')],
+                    [t('Draw a straight wire while equipped', '手持导线时铺设直线'), t('M + drag', 'M + 拖动')],
                     [t('Lock / isolate', '锁定 / 隔离'), 'L / Alt I'],
                     [t('Show readings', '显示读数'), 'Alt'],
                     [t('Duplicate', '复制'), '⌘/Ctrl + D'],

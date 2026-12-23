@@ -1,9 +1,11 @@
-import { flexible, mountedCablePieces } from '../cables'
+import { crossLead, flexible, mountedCablePieces } from '../cables'
 import type Ammo from 'ammojs3'
 import * as T from 'three'
 import { enabled, inertiaScale, servo } from '../mechanics'
 import { interfaces } from '../interfaces'
-import { panelOf, type Panel } from '../panels'
+import type { Panel } from '../panels'
+import { isPivotBody } from '../studTypes'
+import { projectStuds, studPivots } from '../studPhysics'
 import { carriedParts, panelMass } from '../panelPayload'
 import { groundY } from '../scenery'
 import { adapterModel, carriedMount, localFittings, mountIndex } from '../mounts'
@@ -321,6 +323,13 @@ export function createEntityWorld(a: Bullet) {
     body.rigid.setAngularVelocity(vector)
     return { body, articulate, moveAttachments }
   }
+  function restore(body: Body, pose: T.Matrix4, state: BodyState) {
+    move(body, pose)
+    vector.setValue(...state.velocity)
+    body.rigid.setLinearVelocity(vector)
+    vector.setValue(...state.angular)
+    body.rigid.setAngularVelocity(vector)
+  }
   function apply({ rigid }: Body, { force, torque }: Wrench) {
     if (Math.hypot(...force, ...torque) < 1e-7) return
     rigid.activate(true)
@@ -329,8 +338,44 @@ export function createEntityWorld(a: Bullet) {
     vector.setValue(...torque)
     rigid.applyTorque(vector)
   }
+  // Both axes are in the corresponding rigid body's principal frame.
+  // Native constraints borrow the bodies and must go first on every rebuild.
+  const hinges = new Set<Ammo.btHingeConstraint>()
+  const linked = new Set<Body>()
+  let detached = false
+  function hinge(part: Body, panel: Body, socket: T.Vector3, post: T.Vector3, axis: T.Vector3) {
+    const local = new a.btVector3(socket.x, socket.y, socket.z)
+    const remote = new a.btVector3(post.x, post.y, post.z)
+    const normal = new a.btVector3(axis.x, axis.y, axis.z)
+    vector.setValue(0, 1, 0)
+    const joint = new a.btHingeConstraint(part.rigid, panel.rigid, local, remote, vector, normal, true)
+    a.destroy(normal)
+    a.destroy(remote)
+    a.destroy(local)
+    // Large boards and small parts can have very different inertias.
+    joint.setOverrideNumSolverIterations(40)
+    world.addConstraint(joint, true)
+    hinges.add(joint)
+    linked.add(part)
+    linked.add(panel)
+  }
+
+  function clearHinges() {
+    for (const joint of hinges) {
+      world.removeConstraint(joint)
+      a.destroy(joint)
+    }
+    hinges.clear()
+    linked.clear()
+    detached = false
+  }
+
   function remove(body: Body) {
     if (!bodies.delete(body)) return
+    if (linked.has(body)) {
+      clearHinges()
+      detached = true
+    }
     world.removeRigidBody(body.rigid)
     a.destroy(body.rigid)
     a.destroy(body.motion)
@@ -390,6 +435,9 @@ export function createEntityWorld(a: Bullet) {
   }
   return {
     addBox,
+    hinge,
+    clearHinges,
+    restore,
     contacts,
     addGround,
     slabLift,
@@ -402,6 +450,9 @@ export function createEntityWorld(a: Bullet) {
     pose,
     step,
     dispose,
+    get detached() {
+      return detached
+    },
     get bodyCount() {
       return bodies.size
     },
@@ -510,7 +561,7 @@ export class BoardPhysics {
     const next = new Map(board.parts.map((p) => [p.id, p]))
     for (const [id, entry] of this.loose) {
       const p = next.get(id)
-      if (p && (entry.cell ? p.ejected : p.loose && p.model === entry.base)) continue
+      if (p && (entry.cell ? p.ejected : (p.loose || isPivotBody(p)) && p.model === entry.base)) continue
       this.world.remove(entry.body)
       this.loose.delete(id)
       this.poses.delete(id)
@@ -518,7 +569,15 @@ export class BoardPhysics {
     }
     for (const [id, entries] of this.fixed) {
       const p = next.get(id)
-      if (p && !p.loose && !carriedMount(board, p) && !carriedParts(board).host.has(id)) continue
+      if (
+        p &&
+        !p.loose &&
+        !isPivotBody(p) &&
+        !crossLead(board, p) &&
+        !carriedMount(board, p) &&
+        !carriedParts(board).host.has(id)
+      )
+        continue
       for (const entry of entries) this.world.remove(entry.body)
       this.fixed.delete(id)
       changed = true
@@ -585,13 +644,14 @@ export class BoardPhysics {
         }
       : angle
     const loosePart = cell ? { ...p, model: name, mass: undefined } : p
-    const props = p.panel ? panelMass(board, p) : massProp(name, emptyStand(value))
-    const mass = p.panel ? props.mass : massOf(loosePart)
+    const assembly = p.panel || isPivotBody(p)
+    const props = assembly ? panelMass(board, p) : massProp(name, emptyStand(value))
+    const mass = assembly ? props.mass : massOf(loosePart)
     const saved = board.runtime?.bodies[p.id]
     const children = mountIndex(board).children.get(p.id)
-    const fittings = p.panel ? panelFittings(board, p) : undefined
+    const fittings = assembly ? panelFittings(board, p) : undefined
     const mounts = fittings
-      ? JSON.stringify([panelOf(p), props.center, props.inertia, fittings.map((f) => f.model)])
+      ? JSON.stringify([p.panel, props.center, props.inertia, fittings.map((f) => f.model)])
       : children && !cell
         ? JSON.stringify(children.map((q) => [q.model, q.mount]))
         : undefined
@@ -608,6 +668,11 @@ export class BoardPhysics {
       (saved && !matches(saved, entry.state))
     ) {
       const state = saved ?? entry?.state ?? initialBody(board, p)
+      if (!saved && !entry && isPivotBody(p)) {
+        const pose = poseOf(board, p)
+        state.position = new T.Vector3().setFromMatrixPosition(pose).toArray()
+        state.rotation = new T.Quaternion().setFromRotationMatrix(pose).toArray()
+      }
       if (entry) this.world.remove(entry.body)
       const pose = (this.poses.get(p.id) ?? new T.Matrix4()).copy(bodyMatrix(state)).multiply(bearing)
       const { body, articulate, moveAttachments } = this.world.spawn(
@@ -679,6 +744,20 @@ export class BoardPhysics {
     }
   }
 
+  private attachStuds(board: Board) {
+    this.world.clearHinges()
+    for (const { part, socket, panel, post, axis } of studPivots(board)) {
+      const child = this.loose.get(part.id)
+      const free = panel && this.loose.get(panel.id)
+      const support = panel ? (free?.body ?? this.fixed.get(panel.id)?.[0].body) : this.slab
+      if (!child || !support) continue
+      const at = post.clone()
+      if (free) at.applyMatrix4(free.toModel)
+      else if (!panel) at.sub(new T.Vector3((board.cols - 1) * 6, groundY / 2, (board.rows - 1) * 6))
+      this.world.hinge(child.body, support, socket.clone().applyMatrix4(child.toModel), at, axis)
+    }
+  }
+
   private sync(board: Board) {
     if (board.gravity !== this.previous?.gravity) this.world.setGravity(board.gravity ?? 1)
     // A simulation tick shares the immutable placement list with its
@@ -694,7 +773,9 @@ export class BoardPhysics {
     if (edited && this.prune(board)) changed = true
     const { host } = carriedParts(board)
     for (const p of board.parts) {
-      if (carriedMount(board, p) || (host.has(p.id) && !p.ejected)) continue
+      // A lead running between moving frames is simulated by the rope and
+      // distance limit. A fixed compound here would pin one end in space.
+      if (crossLead(board, p) || carriedMount(board, p) || (host.has(p.id) && !p.ejected)) continue
       const rotor = board.runtime?.rotors[p.id]
       if (
         !edited &&
@@ -702,6 +783,7 @@ export class BoardPhysics {
         !p.mount &&
         board.runtime?.cords?.[p.id] === this.previous?.runtime?.cords?.[p.id] &&
         !p.loose &&
+        !isPivotBody(p) &&
         !p.ejected &&
         !rotor &&
         !this.previous?.runtime?.rotors[p.id] &&
@@ -710,10 +792,15 @@ export class BoardPhysics {
         continue
       const value = angleOf(board, p) ?? spinOf(board, p) ?? animate(0, p, undefined, 0)
       const bearing = rotor && !builtIn(p) ? rotor : undefined
-      if (!p.loose && !host.has(p.id) && this.mount(board, p, value, !!bearing)) changed = true
-      if ((p.loose || p.ejected) && this.syncLoose(board, p, value, p.ejected ? undefined : bearing))
+      if (!p.loose && !isPivotBody(p) && !host.has(p.id) && this.mount(board, p, value, !!bearing))
+        changed = true
+      if (
+        (p.loose || p.ejected || isPivotBody(p)) &&
+        this.syncLoose(board, p, value, p.ejected ? undefined : bearing)
+      )
         changed = true
     }
+    if (edited || this.world.detached) this.attachStuds(board)
     // Wake sleeping parts before testing contacts with the new slab.
     if (changed) for (const { body } of this.loose.values()) body.rigid.activate(true)
     if (
@@ -765,6 +852,7 @@ export class BoardPhysics {
     dt: number,
     forces: Record<string, Wrench> = {},
     impulses?: Map<Part, number>,
+    constrain?: (bodies: Record<string, BodyState>) => void,
   ): Record<string, BodyState> {
     const starts = new Map<Mounted, T.Matrix4>()
     if (impulses)
@@ -812,6 +900,19 @@ export class BoardPhysics {
         }
       }
       result[id] = entry.state
+    }
+    if (ticks) {
+      constrain?.(result)
+      projectStuds(board, result)
+      // Feed constraint corrections back into the native bodies. Rebuilding
+      // their shapes would discard contact manifolds and hinge state.
+      for (const [id, entry] of this.loose) {
+        const state = result[id]
+        if (state === entry.state) continue
+        entry.state = state
+        const pose = this.poses.get(id)!.copy(bodyMatrix(state)).multiply(entry.bearing)
+        this.world.restore(entry.body, pose.clone().multiply(entry.toModel.clone().invert()), state)
+      }
     }
     return result
   }

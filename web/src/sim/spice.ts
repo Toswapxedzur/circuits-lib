@@ -91,8 +91,8 @@ export function compile(input: Device[], temperature = 27) {
   const devices = input.flatMap((d) =>
     d.kind === 'RESISTOR' && d.xz.length === 6
       ? [
-          { ...d, xz: [...d.xz.slice(0, 2), ...d.xz.slice(4)] },
-          { ...d, id: '', xz: d.xz.slice(2), params: [1010 - d.params[0]] },
+          { ...d, nodes: d.nodes && [d.nodes[0], d.nodes[2]], xz: [...d.xz.slice(0, 2), ...d.xz.slice(4)] },
+          { ...d, id: '', nodes: d.nodes?.slice(1), xz: d.xz.slice(2), params: [1010 - d.params[0]] },
         ]
       : [d],
   )
