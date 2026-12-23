@@ -1,5 +1,9 @@
 # Player proportions
 
+## D4 · Longer arms and legs
+
+The owner chose the original D torso for this revision. [Compare D and D4](limbs.png) or open the [editable D4 model](D4.glb). The head remains 10 × 10 × 10 and the torso stays 8 × 10 × 5. Each arm and leg grows from 4 × 10 × 5 to 4 × 11 × 5. The player stands 31 px tall and the arms extend 1 px below the waist.
+
 ## D torso study
 
 The owner chose D as the starting shape and requested a slightly larger torso. [Compare D with three revisions](torso.png). All retain the 10 px cube head and 4 × 10 × 5 limbs. Dimensions below are width × height × depth in model pixels.
@@ -11,7 +15,7 @@ The owner chose D as the starting shape and requested a slightly larger torso. [
 | [D2](D2.glb) | 8 × 11 × 5 | 16 | 31 |
 | [D3](D3.glb) | 9 × 11 × 5 | 17 | 31 |
 
-Widening the torso moves each arm out by half a pixel. Increasing its height raises the head and arms by one pixel. The feet stay on the same baseline. The revised proportions are open for selection.
+Widening the torso moves each arm out by half a pixel. Increasing its height raises the head and arms by one pixel. The feet stay on the same baseline. D1–D3 remain available for comparison.
 
 ## First comparison
 

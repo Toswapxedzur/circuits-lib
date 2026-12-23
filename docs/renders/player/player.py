@@ -45,6 +45,7 @@ base=shapes[-1]
 revisions=[base,replace(base,letter='D1',chest=9),
            replace(base,letter='D2',torso=11),
            replace(base,letter='D3',chest=9,torso=11)]
+longer=replace(base,letter='D4',arm=base.arm+1,leg=base.leg+1)
 
 def model(shape):
     # Local coordinates carry each pivot. No material, skin, UV or colour data.
@@ -177,15 +178,31 @@ def torso_sheet(renders):
         d.line((x,1143,x+387,1143),fill=174)
     image.save(out/'torso.png')
 
+def limb_sheet(renders):
+    image=Image.new('L',(1600,750),241)
+    d=ImageDraw.Draw(image)
+    for i,mode in enumerate(('straight','clay')):
+        for j,s in enumerate((base,longer)):
+            x=24+(2*i+j)*388
+            image.paste(renders[s,mode],(x,76))
+            text(d,x+194,56,s.letter,34,0,anchor='mm')
+            text(d,x+194,692,f'Arms {s.arm} px    Legs {s.leg} px',23,2,anchor='mm')
+    d.line((60,615,763,615),fill=173)
+    d.line((800,40,800,705),fill=209)
+    image.save(out/'limbs.png')
+
 if __name__=='__main__':
     subprocess.run(['clang++','-std=c++17','-O3',str(out/'studio.cpp'),'-o',str(work/'studio')],check=True)
-    for s in shapes+revisions[1:]:model(s)
+    for s in shapes+revisions[1:]+[longer]:model(s)
     tasks=[(s,v) for v in views for s in shapes]
     tasks.extend((s,v) for s in revisions[1:] for v in ('clay','front'))
+    views['straight']=(*views['clay'][:3],0,0)
+    tasks.extend([(base,'straight'),(longer,'straight'),(longer,'clay')])
     with ThreadPoolExecutor(3) as pool:
         renders=dict(zip(tasks,pool.map(render,tasks)))
     sheet(renders,True)
     sheet(renders,False)
     walking(renders)
     torso_sheet(renders)
-    print('Seven six-part GLBs and four grayscale sheets.')
+    limb_sheet(renders)
+    print('Eight six-part GLBs and five grayscale sheets.')
