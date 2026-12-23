@@ -31,7 +31,7 @@ The catalog groups existing drawings by use. Scale varies to make small parts re
 | [21 Sky and weather](page-22.png) | The same board in daylight, at sunset, in mist, at night, in rain and in snow. |
 | [22 Ground and horizon](page-23.png) | The mountains surround the board. The ground carries a translucent, continuous texture. |
 | [23 Open optical studies](page-24.png) | Prisms, beam splitters, filters, masks and projection screens have no final pick. |
-| [24 Earlier electronics](page-25.png) | USB remains open. The 9 V cell, conveyor and thermistor are deferred. Both lower displays are retired. |
+| [24 Earlier electronics](page-25.png) | USB is open. The 9 V battery, conveyor and thermistor are deferred. Earlier display studies appear below. |
 | [25 Earlier kit accessories](page-26.png) | The chassis, projector, dome, clear rod, stand pieces and storage case stayed outside the selection. |
 | [26 Retired and optional studies](page-27.png) | Kart seat, pedals, earlier fibre, earlier optical mounts and lenses. |
 

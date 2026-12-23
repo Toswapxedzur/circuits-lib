@@ -171,7 +171,7 @@ plates = [
     ['ground/orbit','ground/ground ground/detail','ground/panorama']),
  ('Open optical studies','Prisms, beam splitters, filters, masks and projection screens have no final pick.',
     ['optics/accessories']),
- ('Earlier electronics','USB remains open. The 9 V cell, conveyor and thermistor are deferred. Both lower displays are retired.',
+ ('Earlier electronics','USB is open. The 9 V battery, conveyor and thermistor are deferred. Earlier display studies appear below.',
     ['expansion/overview sensors/simple/thermo','instruments/small-digit instruments/bars']),
  ('Earlier kit accessories','The chassis, projector, dome, clear rod, stand pieces and storage case stayed outside the selection.',
     ['6688/motion 6688/projection','6688/supports 6688/pairings']),
