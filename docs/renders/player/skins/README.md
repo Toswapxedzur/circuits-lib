@@ -25,4 +25,4 @@ For permanent generator changes edit the palettes, hair profiles and pixel rows 
 
 Coordinates start at the top left. The six nets begin at (0, 0) for the head, (0, 22) for the torso, (42, 0) and (0, 40) for the player's left and right arms, and (42, 18) and (20, 40) for the left and right legs. The four vertical faces run from −X through front (+Z), +X and back (−Z). Top and bottom sit over the second and third faces. Every visible texel is opaque. Unused space stays transparent.
 
-These static designs are for comparison. The coloured models have no animation or gameplay behaviour.
+The owner accepted all eight D4 skins (A–H) from revision `6fa59ea`. No default skin has been selected. The models are static and have no animation or gameplay behaviour.

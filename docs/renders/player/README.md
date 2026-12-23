@@ -1,6 +1,6 @@
 # Player proportions
 
-The owner selected [D4](D4.glb) for the player. [Eight skin options](skins/README.md) use this exact geometry. Skin selection and integration remain open.
+The owner selected [D4](D4.glb) for the player and accepted [all eight skins](skins/README.md) on this geometry. No default skin has been chosen.
 
 ## D4 · Longer arms and legs
 
@@ -40,4 +40,4 @@ The stride is a static check of the silhouettes. For this pose the arms swing 22
 
 Edit `shapes` or `revisions` in [player.py](player.py) and run `python3 docs/renders/player/player.py` from the design checkout with Pillow, clang++ and the macOS Avenir Next font available. On Mini2 the Python interpreter at `~/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3` includes Pillow. [studio.cpp](studio.cpp) renders the same dimensions using a soft upper-left light. Temporary files stay in `display/build/player/`.
 
-This is a shape proposal. Character appearance, locomotion, gameplay scale and integration remain open.
+Locomotion, gameplay scale and integration remain open.
