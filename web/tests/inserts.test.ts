@@ -95,8 +95,8 @@ test('panels and tubes share width, bearing and live angles with their collision
       near(flat.center.y, standSpec(frame)!.pivot)
       near(flat.right.length(), width / 2)
       const [left, , , right] = fittedBounds(scene, child)
-      // Contact boxes inset each face by 0.001 px. The tube rim adds a pixel per side.
-      near(right - left + 0.002, width + (model === 'tube_insert' ? 2 : 0))
+      // Placement uses the full width without the shaft solver inset. The tube rim adds a pixel per side.
+      near(right - left, width + (model === 'tube_insert' ? 2 : 0))
       scene.runtime = { bodies: {}, rotors: {}, reeds: {}, instruments: { [host.id]: { pan: 90, tilt: 30 } } }
       const [turned] = new LightGeometry(scene).panes
       near(turned.center.distanceTo(flat.center), 0)

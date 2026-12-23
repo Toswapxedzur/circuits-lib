@@ -1,5 +1,5 @@
 import { isBoardFinish, validSize, type BoardFinish } from './baseboard'
-import { heading } from './studTypes'
+import { heading, placementEpsilon as eps } from './studTypes'
 import type { Board, Part } from './types'
 
 export interface Panel {
@@ -130,9 +130,10 @@ export function panelSupports(p: Part, x: number, z: number) {
   const [ox, oz] = panelOrigin(p),
     panel = panelOf(p)
   const [dx, dz] = spin(x - ox, z - oz, -heading(p))
-  if (dx < -6 || dz < -6 || dx > panel.cols * 12 - 6 || dz > panel.rows * 12 - 6) return false
-  const i = Math.min(panel.cols - 1, Math.round(dx / 12)),
-    j = Math.min(panel.rows - 1, Math.round(dz / 12))
+  if (dx < -6 - eps || dz < -6 - eps || dx > panel.cols * 12 - 6 + eps || dz > panel.rows * 12 - 6 + eps)
+    return false
+  const i = Math.min(panel.cols - 1, Math.round((dx + eps) / 12)),
+    j = Math.min(panel.rows - 1, Math.round((dz + eps) / 12))
   return !missing(panel).has(j * panel.cols + i)
 }
 function footprint(p: Part) {
@@ -155,7 +156,8 @@ export function panelBounds(p: Part) {
 export function panelsOverlap(a: Part, b: Part): boolean {
   const pa = panelOf(a),
     pb = panelOf(b)
-  if (a.y + 1 <= b.y - (pb.faces === 2 ? 3 : 2) || b.y + 1 <= a.y - (pa.faces === 2 ? 3 : 2)) return false
+  if (a.y + 1 - eps <= b.y - (pb.faces === 2 ? 3 : 2) || b.y + 1 - eps <= a.y - (pa.faces === 2 ? 3 : 2))
+    return false
   const first = footprint(a),
     second = footprint(b)
   const t = first.angle - second.angle,
@@ -163,8 +165,7 @@ export function panelsOverlap(a: Part, b: Part): boolean {
     s = Math.abs(Math.sin(t))
   // Separating axes for both panels. Touching edges are legal.
   const dx = first.x - second.x,
-    dz = first.z - second.z,
-    eps = 1e-7
+    dz = first.z - second.z
   const [u, v] = spin(dx, dz, -first.angle),
     [r, q] = spin(dx, dz, -second.angle)
   if (

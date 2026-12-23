@@ -4,19 +4,23 @@ import { groupPlacement, transform, type Placement } from './construction'
 import { initialPlate, hasPost, panelOf, panelOrigin, quarter, spin } from './panels'
 import { faceMatrix } from './panelPose'
 import { previewScene } from './pivotDrag'
-import { heading, wrapYaw, type StudJoint } from './studTypes'
+import {
+  heading,
+  wrapYaw,
+  type StudJoint,
+  captureRadius as reach,
+  placementEpsilon as eps,
+} from './studTypes'
 import type { Board, Part } from './types'
 import { poseOf } from './worldModel'
 
 const pitch = 12,
-  reach = 3,
   tolerance = (Math.PI * 8) / 180,
-  vertical = Math.cos((Math.PI * 4) / 180),
-  eps = 1e-6
+  vertical = Math.cos((Math.PI * 4) / 180)
 type Pose = { x: number; y: number; z: number; angle: number }
 type Site = { part: Part; pin: number; point: Vector3; under?: true; locked?: StudJoint }
 type Match = { site: Site; u: number; v: number }
-type Candidate = { pose: Pose; matches: Match[]; error: number }
+type Candidate = { pose: Pose; matches: Match[]; error: number; furthest: number }
 
 // A face has a design lattice and an independent world pose. Keep wiring and
 // copies on that lattice even for a panel placed at a fractional coordinate.
@@ -128,7 +132,8 @@ function secondAngles(panel: Part, first: Match, second: Site, angle: number, ad
     for (const k of j ? [j, -j] : [0]) {
       if (first.v / pitch + k < 0 || first.v / pitch + k >= rows) continue
       const a = wrapYaw(Math.atan2(k, i) - Math.atan2(dz, dx))
-      if (Math.abs(wrapYaw(a - angle)) <= tolerance + eps) add(a)
+      const delta = Math.abs(wrapYaw(a - angle))
+      if (delta <= tolerance + eps && 2 * radius * pitch * Math.sin(delta / 2) <= reach + eps) add(a)
     }
   }
 }
@@ -195,23 +200,36 @@ export function alignPanel(
   const sites = suppress ? locked : all
   const candidates: Candidate[] = []
   const seen = new Set<string>()
-  function offer(next: Pose, error: number) {
+  function offer(next: Pose, error: number, edge = false) {
     if ((shape.fixed && Math.abs(next.y) > eps) || next.y < (shape.faces === 2 ? 1 : 0) - eps) return
     if (Math.abs(next.y) < eps) next.y = 0
     const key = [next.x, next.z, next.y, wrapYaw(next.angle)].map((n) => n.toFixed(7)).join('/')
     if (seen.has(key)) return
-    seen.add(key)
     const matches: Match[] = []
+    let closest = Infinity,
+      furthest = 0
     for (const site of sites) {
       const m = nearest(panel, site, next, 0)
-      if (m && Math.abs(height(site) - next.y) < eps && distance(next, seat(m, next.angle)) < eps)
+      if (m && Math.abs(height(site) - next.y) < eps && distance(next, seat(m, next.angle)) < eps) {
+        if (!site.locked) {
+          const [dx, dz] = spin(m.u, m.v, pose.angle)
+          const gap = Math.hypot(pose.x + dx - site.point.x, pose.z + dz - site.point.z, pose.y - next.y)
+          if (!locked.length && gap > reach + eps) continue
+          closest = Math.min(closest, gap)
+          furthest = Math.max(furthest, gap)
+        }
         matches.push(m)
-      else if (site.locked) return
+      } else if (site.locked) return
     }
+    if (!edge && !matches.length) return
+    seen.add(key)
     candidates.push({
       pose: next,
       matches,
-      error: error + Math.abs(wrapYaw(next.angle - pose.angle)) * pitch + Math.abs(next.y - pose.y),
+      error: Number.isFinite(closest)
+        ? closest
+        : error + Math.abs(wrapYaw(next.angle - pose.angle)) * pitch + Math.abs(next.y - pose.y),
+      furthest,
     })
   }
   for (const site of locked.length ? locked.slice(0, 1) : sites) {
@@ -231,9 +249,16 @@ export function alignPanel(
       secondAngles(panel, first, second, angle, (a) => offer(seat(first, a), error))
     }
   }
-  if (!suppress && !locked.length) alignEdges(board, parts, pose, offer)
-  candidates.sort((a, b) => b.matches.length - a.matches.length || a.error - b.error)
-  if (!locked.length) candidates.push({ pose, matches: [], error: 0 })
+  if (!suppress && !locked.length)
+    alignEdges(board, parts, pose, (target, error) => offer(target, error, true))
+  candidates.sort(
+    (a, b) =>
+      Number(b.matches.length > locked.length) - Number(a.matches.length > locked.length) ||
+      (Math.abs(a.error - b.error) > eps ? a.error - b.error : 0) ||
+      b.matches.length - a.matches.length ||
+      a.furthest - b.furthest,
+  )
+  if (!locked.length) candidates.push({ pose, matches: [], error: 0, furthest: 0 })
   let invalid: Placement | undefined
   for (const candidate of candidates) {
     const result = commitPose(board, parts, turn, candidate)

@@ -738,8 +738,10 @@ export class Session {
     try {
       if (board.mode === '3d' && group !== 'grab') {
         board = settleMounts(board, this.s.board)
-        if (blockedEdit({ ...board, runtime: this.s.runtime }, this.s.board))
-          throw Error('This space is occupied')
+        // Test the same pose that the solver will receive. A moved hinge
+        // can still have a runtime body at its previous position.
+        const runtime = this.s.runtime && reconcile(board, this.s.runtime, this.s.board)
+        if (blockedEdit({ ...board, runtime }, this.s.board)) throw Error('This space is occupied')
       }
       validate(board)
     } catch (e) {

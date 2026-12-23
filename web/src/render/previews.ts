@@ -351,7 +351,7 @@ export class Previews {
     this.lastBoard = board
     this.lastGroup = group
     this.last = p
-    this.tint.set(1, valid ? 1 : 0.45, valid ? 1 : 0.4, this.motion.opacity)
+    this.tint.set(1, valid ? 1 : 0.18, valid ? 1 : 0.15, this.motion.opacity * (valid ? 1 : 1.4))
     // Draw the translucent shell last so lower layers remain visible
     // through the old part or another plate.
     this.gl.clearDepth()

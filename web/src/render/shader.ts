@@ -67,7 +67,9 @@ varying vec2 faceUV;
 uniform sampler2D atlas;
 uniform vec4 tint;
 void main() {
-  gl_FragColor = texture2D(atlas,faceUV)*tint;
+  vec4 texel = texture2D(atlas,faceUV);
+  // Blend toward red so dark and blue parts also read as blocked.
+  gl_FragColor = vec4(mix(texel.rgb,vec3(1.,.08,.06),1.-tint.g),texel.a*tint.a);
 }
 `
 

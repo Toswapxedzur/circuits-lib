@@ -999,8 +999,8 @@ export function Editor({
             {!flat && (
               <p>
                 {t(
-                  'Drag a placement preview to turn around the blue stud. Aim at a post on either board or scroll through matching angles. Green marks a connection and a hollow ring marks a free end. Hold Alt while turning to skip alignment.',
-                  '拖动放置预览，绕蓝色接点旋转。对准任一底板上的凸柱，或滚动选择可连接的角度。绿色表示已连接，空心圆表示未连接。旋转时按住 Alt 可关闭辅助对齐。',
+                  'Drag a placement preview to turn around the blue stud. Aim near a second post to connect it, or release elsewhere to keep one pivot. Scroll to turn by 10°. Red means blocked. Green marks a connection and a hollow ring marks a free end. Hold Alt while turning to skip alignment.',
+                  '拖动放置预览，绕蓝色接点旋转。靠近第二个接点即可连接，在其他空位松开可保留单个转轴。滚轮每次旋转 10°。红色表示有阻挡。绿色表示已连接，空心圆表示未连接。旋转时按住 Alt 可关闭辅助对齐。',
                 )}
               </p>
             )}

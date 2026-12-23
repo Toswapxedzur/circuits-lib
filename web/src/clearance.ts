@@ -1,6 +1,7 @@
 import { Box3, Matrix3, Matrix4, Vector3 } from 'three'
 import { OBB } from 'three/examples/jsm/math/OBB.js'
 import { mountedCablePieces, flexible } from './cables'
+import { placementEpsilon as eps } from './studTypes'
 import { colliders, skin } from './geometry/colliders'
 import { carriedMount, descendants, mountIndex, sealedCell } from './mounts'
 import { modelOf } from './partState'
@@ -20,7 +21,7 @@ function plainBoxes(name: string, pose: Matrix4) {
 function shape(board: Board, p: Part) {
   const boxes = flexible(p)
     ? mountedCablePieces(board, p).flatMap((piece) => plainBoxes(piece.name, piece.pose))
-    : poseBoxes(board, p).map((q) => q.box)
+    : poseBoxes(board, p, 0).map((q) => q.box)
   const cell = cellPose(board, p)
   if (cell) boxes.push(...plainBoxes('battery_cell', cell))
   const bounds = new Box3()
@@ -34,8 +35,9 @@ function shape(board: Board, p: Part) {
     )
     const b = new Box3(box.center.clone().sub(extent), box.center.clone().add(extent))
     bounds.union(b)
-    // Bullet gives sheets a contact skin. Exact face contact is valid for placement.
-    for (const k of ['x', 'y', 'z'] as const) v[k] = Math.max(0.001, v[k] - skin)
+    // Only sheets have synthetic thickness. Keep real solid dimensions
+    // and use open interiors for contact, including rotated faces.
+    for (const k of ['x', 'y', 'z'] as const) v[k] = v[k] <= skin ? 0 : v[k] - eps
     return b
   })
   return { boxes, bounds, spans }

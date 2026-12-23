@@ -139,6 +139,13 @@ test('left drag sweeps a placement shadow to a 3–4–5 pair without rotating t
   near(heading(placed), Math.atan2(3, 4))
   near(heading(placed), shadowHeading)
   anchorPoints(placed).forEach((coord, i) => near(coord, [24, 60, 72, 24][i]))
+  // A distant pointer on the same ray supplies an angle, not a joint.
+  at('pointermove', 24, 60)
+  at('pointerdown', 24, 60)
+  at('pointermove', 105, 57)
+  at('pointerup', 105, 57)
+  near(heading(placed), Math.atan2(3, 81))
+  assert.equal(placed.studs?.length, 1)
   // Alt keeps a deliberately unsnapped angle beside that exact pair.
   const alt = (on: boolean) =>
     root.dispatchEvent(
@@ -167,16 +174,29 @@ test('left drag sweeps a placement shadow to a 3–4–5 pair without rotating t
   )
   props.board = board
   tick()
-  // A wheel notch from horizontal visits the next legal diagonal.
+  // A wheel notch rotates freely without seeking a distant post.
   at('pointermove', 24, 60)
   canvas.dispatchEvent(Object.assign(new Event('wheel'), { deltaY: 100 }))
   tick()
   assert.ok(shadow)
-  near(heading(shadow), Math.atan2(3, 4))
+  near(heading(shadow), Math.PI / 18)
+  assert.equal((shadow as Part).studs?.length, 1)
   at('pointerdown', 24, 60)
   at('pointerup', 24, 60)
-  near(heading(placed), Math.atan2(3, 4))
+  near(heading(placed), Math.PI / 18)
   assert.deepEqual(view.capture(), start)
+  // Multi-root groups keep their quarter-turn path.
+  props.carry = { move: false, parts: [wire, { ...wire, id: 'other', z: 84 }] }
+  let spun = -1
+  props.spin = (turn) => {
+    spun = turn
+  }
+  tick()
+  canvas.dispatchEvent(Object.assign(new Event('wheel'), { deltaY: 100 }))
+  tick()
+  assert.equal(spun, 1)
+  props.carry = undefined
+  tick()
   // With no support under the pointer the ghost disappears and dragging
   // can look around while the same wire is still equipped.
   at('pointermove', -30, 60)

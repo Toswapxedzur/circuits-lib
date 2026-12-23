@@ -5,6 +5,7 @@ import { anchorPoints, devices, invalidPlacementIndex, rotateSnap } from '../src
 import { placeAlongRay } from '../src/placementRay'
 import { defaultPanel } from '../src/panels'
 import { heading } from '../src/studTypes'
+import { obstruction } from '../src/clearance'
 import { drop } from '../src/construction'
 import { world, imported, exported } from '../src/worlds'
 import type { Board, Part } from '../src/types'
@@ -65,7 +66,7 @@ test('a near miss previews a correction only on a movable board, subject to tilt
   assert.equal(ok.part.studs?.length, 2)
   assert.equal(ok.group?.[1].y, 0)
   assert.deepEqual(ok.group?.[1].panelOffset, [0, 0])
-  assert.equal(fit(3.01, 0).part.studs?.length, 1)
+  assert.equal(fit(6.01, 0).part.studs?.length, 1)
   assert.equal(fit(0, 2.01).part.studs?.length, 1)
   const short = { ...wire, model: 'wire_2' }
   const host = { ...plate, x: 48, loose: true, panel: { ...defaultPanel, fixed: false } }
@@ -81,7 +82,7 @@ test('a 3–4–5 diagonal fits at either end, and any angle remains available o
   const b = { ...board, cols: 14, rows: 15, parts: [] }
   const a = Math.atan2(3, 4)
   for (const pin of [0, 1]) {
-    const p = placeAlongRay(b, [{ ...wire, model: 'wire_6' }], ray(72, 72), 0, { pin, yaw: a + 0.12 })!.part
+    const p = placeAlongRay(b, [{ ...wire, model: 'wire_6' }], ray(72, 72), 0, { pin, yaw: a + 0.09 })!.part
     assert.ok(Math.abs(heading(p) - a) < 1e-6)
     assert.equal(p.studs?.length, 2)
     const pins = anchorPoints(p)
@@ -194,4 +195,76 @@ test('turn a placed link about its first socket and translate a group with pivot
     result.group!.map((q) => q.studs![0].x),
     [96, 72],
   )
+})
+
+test('snap uses both the raw terminal and the drag distance, including the half-pitch boundary', () => {
+  const b = { ...board, cols: 20, rows: 20, parts: [] }
+  const held = { pin: 0, x: 36, y: 0, z: 36 }
+  const place = (yaw: number, pointerRadius: number) =>
+    placeAlongRay(b, [{ ...wire, model: 'wire_6' }], ray(36, 36), 0, {
+      yaw,
+      pivotStud: held,
+      pointer: new V(pointerRadius, 0, 0).applyAxisAngle(new V(0, 1, 0), yaw),
+    })!
+  for (const radius of [1, 53.99, 66.01, 170]) {
+    const q = place(0.02, radius)
+    assert.ok(q.valid)
+    assert.deepEqual(q.part.studs, [held])
+    assert.ok(Math.abs(heading(q.part) - 0.02) < 1e-8)
+  }
+  assert.equal(place(0, 66).part.studs, undefined)
+  assert.equal(place(0, 66.00001).part.studs?.length, 1)
+  assert.equal(place(0.11, 60).part.studs?.length, 1)
+  assert.equal(place(0.09, 60).part.studs, undefined)
+})
+test('nearest socket wins even when another fit would not need a movable panel', () => {
+  const host: Part = {
+    ...plate,
+    x: 12,
+    z: -12,
+    panelOffset: [-0.62, -0.8],
+    panel: { ...defaultPanel, cols: 1, rows: 1, fixed: false },
+    loose: true,
+  }
+  const b = { ...board, cols: 3, rows: 1, parts: [host] }
+  const q = placeAlongRay(b, [{ ...wire, model: 'tee_blue' }], ray(0, 0), 0, { yaw: 0.05 })!
+  assert.ok(q.valid)
+  assert.equal(q.part.studs?.[1].pin, 2)
+  assert.equal(q.part.studs?.[1].boardId, host.id)
+  assert.equal(q.group?.[1].id, host.id)
+  assert.equal(invalidPlacementIndex(drop(b, q.group!)), -1)
+})
+test('a blocked sweep stays red until the free pose clears the neighbouring part', () => {
+  const obstacle: Part = { ...wire, model: 'wire_1', x: 72, z: 36, id: 'stop' }
+  const b = { ...board, cols: 20, rows: 20, parts: [obstacle] }
+  const swing = (yaw: number) =>
+    placeAlongRay(b, [wire], ray(36, 36), 0, { yaw, pivotStud: { pin: 0, x: 36, y: 0, z: 36 } })!
+  assert.equal(swing(0.03).valid, false)
+  assert.equal(swing(0.03).reason, 'This space is occupied')
+  assert.equal(swing(0.31).valid, true)
+  assert.equal(swing(0.31).part.studs?.length, 1)
+})
+test('aiming at one branch also seats the other coincident terminal', () => {
+  const b = { ...board, cols: 20, rows: 20, parts: [] }
+  const q = placeAlongRay(b, [{ ...wire, model: 'tee_blue' }], ray(36, 36), 0, {
+    pivotStud: { pin: 0, x: 36, y: 0, z: 36 },
+    pointer: new V(24, 0, 0),
+  })!
+  assert.ok(q.valid)
+  assert.equal(q.part.studs, undefined)
+  assert.deepEqual(anchorPoints(q.part), [36, 36, 60, 36, 48, 24])
+})
+test('rotated solid faces allow contact and roundoff but reject real penetration in both orders', () => {
+  for (const yaw of [0, 0.34, Math.PI / 2]) {
+    const a = { ...wire, model: 'wire_1', yaw }
+    for (const [overlap, blocked] of [
+      [0, false],
+      [1e-8, false],
+      [0.0001, true],
+    ] as const) {
+      const b = { ...a, id: 'b', x: (9 - overlap) * Math.cos(yaw), z: -(9 - overlap) * Math.sin(yaw) }
+      assert.equal(!!obstruction({ ...board, parts: [b] }, a), blocked)
+      assert.equal(!!obstruction({ ...board, parts: [a] }, b), blocked)
+    }
+  }
 })

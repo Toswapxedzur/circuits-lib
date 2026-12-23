@@ -1,4 +1,4 @@
-import { fitStuds, hasAnchor, type Aim } from './studFit'
+import { studFits, hasAnchor, type Aim } from './studFit'
 import { previewScene } from './pivotDrag'
 import { shaftSeat } from './interfaces'
 import { Matrix3, Ray, Vector3 } from 'three'
@@ -304,20 +304,28 @@ function seatPlacement(
   first: import('./types').StudJoint,
   options: Options,
 ): Placement {
-  const { part, shifts } = fitStuds(b, placed[0], first, options)
-  const group = [part, ...placed.slice(1)]
-  group.push(...shifts)
-  const board = previewScene(b, group)
-  if (group.length > 1) return groupPlacement(board, group)
-  const fits = validPlacement(board, part)
-  const stretched =
-    fits &&
-    board.parts.some((p) => p.lead?.ends.some((e) => e.target === part.id)) &&
-    validLeads(drop(board, group)) >= 0
-  return {
-    part,
-    valid: fits && !stretched,
-    reason: stretched ? 'Beyond cable length' : fits ? undefined : 'This space is occupied',
+  let blocked: Placement | undefined
+  for (const { part, shifts } of studFits(b, placed[0], first, options)) {
+    const result = check(part, shifts)
+    if (result.valid) return result
+    blocked = result
+  }
+  return blocked!
+  function check(part: Part, shifts: Part[]): Placement {
+    const group = [part, ...placed.slice(1)]
+    group.push(...shifts)
+    const board = previewScene(b, group)
+    if (group.length > 1) return groupPlacement(board, group)
+    const fits = validPlacement(board, part)
+    const stretched =
+      fits &&
+      board.parts.some((p) => p.lead?.ends.some((e) => e.target === part.id)) &&
+      validLeads(drop(board, group)) >= 0
+    return {
+      part,
+      valid: fits && !stretched,
+      reason: stretched ? 'Beyond cable length' : fits ? undefined : 'This space is occupied',
+    }
   }
 }
 

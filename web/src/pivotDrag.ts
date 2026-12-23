@@ -1,6 +1,6 @@
 import { Plane, Vector3, type Matrix4, type Ray } from 'three'
 import { anchorPoints } from './board'
-import { heading, wrapYaw, type StudJoint } from './studTypes'
+import { captureRadius, placementEpsilon, heading, wrapYaw, type StudJoint } from './studTypes'
 import type { Board, Part } from './types'
 
 // Compact single-face placements have implicit sockets. Keep the actual
@@ -24,6 +24,9 @@ export function firstPivot(part: Part, pin = 0): StudJoint {
 // aim the other socket directly at the pointer. For an off-centre grip,
 // preserve the initial angle between the handle and the pointer.
 export class PivotDrag {
+  pointer?: Vector3
+  outsideGrip = false
+  private readonly gripRadius?: number
   private start: number
   private delta = 0
   private readonly initial: number
@@ -55,7 +58,10 @@ export class PivotDrag {
       const j = (i + 2) % pins.length
       this.start = current + Math.atan2(pins[i + 1] - pins[j + 1], pins[j] - pins[i])
     }
-    if (grip) this.start = this.bearing(grip) ?? this.start
+    if (grip) {
+      this.start = this.bearing(grip) ?? this.start
+      this.gripRadius = Math.hypot(grip.x - this.axis.x, grip.z - this.axis.z)
+    }
   }
 
   private bearing(at: Vector3) {
@@ -68,6 +74,15 @@ export class PivotDrag {
     const ray = face ? world.clone().applyMatrix4(face.clone().invert()) : world
     if (Math.abs(ray.direction.y) < 1e-5) return
     const point = ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -this.axis.y), new Vector3())
+    // With a direct drag the pointer aims at a terminal. A grip on
+    // an existing part instead controls that specific point on its arm.
+    if (point && this.stud) {
+      const offset = point.clone().sub(this.axis)
+      this.pointer = this.gripRadius === undefined ? offset : undefined
+      this.outsideGrip =
+        this.gripRadius !== undefined &&
+        Math.abs(offset.length() - this.gripRadius) > captureRadius + placementEpsilon
+    }
     const bearing = point && this.bearing(point)
     if (bearing != null) this.delta = wrapYaw(bearing - this.start)
   }

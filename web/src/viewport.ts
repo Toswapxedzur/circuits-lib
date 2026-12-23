@@ -564,7 +564,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     dirty = true
     return true
   }
-  function previewAt(pos: Vector2, angleStep?: number): Placement | undefined {
+  function previewAt(pos: Vector2): Placement | undefined {
     guidance = undefined
     const s = props(),
       board = s.board,
@@ -579,7 +579,8 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     const rotation = {
       yaw: rotating?.yaw ?? g?.yaw ?? (g?.kind === 'move' ? undefined : toolYaw),
       pivotStud: rotating?.stud,
-      angleStep,
+      pointer: rotating?.pointer,
+      outsideGrip: rotating?.outsideGrip,
       suppress: altHeld(),
     }
     function facePoint(p: Part, y: number) {
@@ -658,10 +659,8 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         pin: rotating.stud.pin,
         ...rotation,
       })
-      // With time running, the hand and physical hinge already move the
-      // part. Only draw an additional shadow when a second post is in reach.
-      if (candidate && (!s.running || (candidate.part.studs?.length ?? 2) > 1)) return candidate
-      return
+      // Show the actual release pose even for a single joint or blocked sweep.
+      return candidate
     }
     if (g?.kind === 'grab' && g.moved && g.part && guided(g.part.model)) {
       project(pos)
@@ -1141,7 +1140,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       !(g.part?.model === 'audio' && g.hit.channel === 'end:1')
     )
   }
-  function cycleAngle(step: number) {
+  function scrollAngle(step: number) {
     const g = gesture
     if (
       !hover ||
@@ -1150,20 +1149,20 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       (g && g.kind !== 'place' && g.kind !== 'move' && !g.pivot)
     )
       return false
+    const roots = g?.drag ?? (externalItem ? externalParts : props().carry?.parts)
+    if (roots?.some((p, i) => i > 0 && !p.mount)) return false
     const shown = previewAt(hover)?.part
     if (!shown || shown.panel || guided(shown.model) || flexible(shown) || contacts(shown, false).length < 4)
       return false
-    const next = previewAt(hover, step)?.part
-    if (!next || Math.abs(wrapYaw(heading(next) - heading(shown))) < 1e-6) return false
-    const baseTurn = externalItem ? externalTurn : (g?.turn ?? g?.part?.turn ?? props().turn)
-    const yaw = wrapYaw(heading(next) - (baseTurn * Math.PI) / 2)
+    // Accumulate the free hand angle, never feed a snapped angle back.
+    const delta = (step * Math.PI) / 18
     if (g?.pivot) {
-      g.pivot.turnBy(yaw - g.pivot.yaw)
+      g.pivot.turnBy(delta)
       g.rotated = true
     } else if (g?.kind === 'move') {
-      g.yaw = yaw
+      g.yaw = wrapYaw((g.yaw ?? g.part?.yaw ?? 0) + delta)
       g.rotated = true
-    } else toolYaw = yaw
+    } else toolYaw = wrapYaw((toolYaw ?? roots?.[0]?.yaw ?? 0) + delta)
     dirty = true
     return true
   }
@@ -1486,7 +1485,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         lastWheel = now
         wheel += e.deltaY * (e.deltaMode ? 32 : 1)
         if (Math.abs(wheel) >= 36) {
-          if (!cycleAngle(Math.sign(wheel)) && !rotateDrag(Math.sign(wheel)) && props().tool)
+          if (!scrollAngle(Math.sign(wheel)) && !rotateDrag(Math.sign(wheel)) && props().tool)
             props().spin?.((props().turn + Math.sign(wheel) + 4) % 4)
           wheel = 0
         }

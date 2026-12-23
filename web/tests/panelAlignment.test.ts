@@ -39,9 +39,9 @@ test('two exposed sockets pick an exact orientation inside 8 degrees, one allows
   assert.ok(free.valid)
   assert.ok(Math.abs(free.part.yaw! - radians(9)) < 1e-8)
   assert.equal(free.group!.length, 2)
-  const far = put(board, 63.1, 0, 0)
+  const far = put(board, 66.1, 0, 0)
   assert.equal(far.group!.length, 1)
-  assert.ok(Math.abs(panelOrigin(far.part)[0] - 63.1) < 1e-6)
+  assert.ok(Math.abs(panelOrigin(far.part)[0] - 66.1) < 1e-6)
   const suppressed = put(board, 61, 0, 0, true)
   assert.equal(suppressed.group!.length, 1)
   assert.deepEqual(panelOrigin(suppressed.part), [61, 0])
@@ -216,4 +216,29 @@ test('only a small vertical error can be aligned before a second socket seats', 
   }
   assert.equal(fit(3.9).group!.length, 2)
   assert.equal(fit(4.1).group!.length, 1)
+})
+test('edges may touch within roundoff. Solid overlaps are rejected in either order', () => {
+  const free = { ...plate, loose: true, panel: { ...defaultPanel, fixed: false } }
+  for (const [amount, blocked] of [
+    [0, false],
+    [1e-8, false],
+    [0.001, true],
+  ] as const) {
+    for (const other of [
+      { ...free, y: 3 - amount },
+      { ...free, x: 48, panelOffset: [-amount, 0] as [number, number] },
+    ]) {
+      assert.equal(panelsOverlap(plate, other), blocked)
+      assert.equal(panelsOverlap(other, plate), blocked)
+    }
+  }
+})
+test('an out-of-range socket does not pull the panel into an unconnected pose', () => {
+  const board = { ...open, parts: [wire(0)] }
+  const p = { ...plate, y: 2, loose: true, panel: { ...defaultPanel, fixed: false } }
+  const placed = panelAlongRay(board, [p], down(65.9 + 18, 12), 0, undefined, 2)!
+  assert.ok(placed.valid)
+  assert.equal(placed.part.y, 2)
+  assert.ok(Math.abs(panelOrigin(placed.part)[0] - 65.9) < 1e-6)
+  assert.equal(placed.group!.length, 1)
 })

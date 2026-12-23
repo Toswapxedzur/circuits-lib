@@ -33,13 +33,13 @@ function localBox(piece: Piece) {
       box.halfSize.set(extent(x), extent(y), skin)
     }
   }
-  box.halfSize.max(new Vector3(skin, skin, skin)).addScalar(-0.001)
+  box.halfSize.max(new Vector3(skin, skin, skin))
   localBoxes.set(piece, box)
   return box
 }
 const axis = (p: Part) =>
   p.axis === 'x' ? new Vector3(1, 0, 0) : p.axis === 'z' ? new Vector3(0, 0, 1) : new Vector3(0, 1, 0)
-export function poseBoxes(board: Board, p: Part) {
+export function poseBoxes(board: Board, p: Part, inset = 0.001) {
   const root = poseOf(board, p),
     builtin = builtIn(p)
   const value = angleOf(board, p) ?? spinOf(board, p) ?? animate(0, p, undefined, 0)
@@ -58,6 +58,7 @@ export function poseBoxes(board: Board, p: Part) {
       pose = head
     }
     const box = localBox(piece).clone()
+    box.halfSize.addScalar(-inset)
     box.center.applyMatrix4(pose)
     box.rotation.premultiply(new Matrix3().setFromMatrix4(new Matrix4().extractRotation(pose)))
     if (m?.bindingType === 'scale') box.halfSize.multiplyScalar(1 + value)

@@ -1,4 +1,5 @@
 import { mapStudNodes, planeOf } from './contactPlane'
+import { placementEpsilon as eps } from './studTypes'
 import { fitStuds, validJoints } from './studFit'
 import { defaultPanel, fitsPanel, hasPost, panelBounds } from './panels'
 import { mountIndex } from './mounts'
@@ -167,12 +168,12 @@ export const mountHeight = (p: Part) => specs.get(p.model)!.collision[4]
 function overlap(a: number[], b: number[]) {
   // BoardGeometry allows touching faces and the 1-unit under-stud interlock.
   return (
-    a[0] < b[3] - 0.5 &&
-    a[3] > b[0] + 0.5 &&
-    a[1] < b[4] - 1.5 &&
-    a[4] > b[1] + 1.5 &&
-    a[2] < b[5] - 0.5 &&
-    a[5] > b[2] + 0.5
+    a[0] < b[3] - 0.5 - eps &&
+    a[3] > b[0] + 0.5 + eps &&
+    a[1] < b[4] - 1.5 - eps &&
+    a[4] > b[1] + 1.5 + eps &&
+    a[2] < b[5] - 0.5 - eps &&
+    a[5] > b[2] + 0.5 + eps
   )
 }
 
@@ -202,13 +203,18 @@ function blockedBy(p: Part, q: Part) {
   const s = sweep(p)
   if (!s) return false
   const b = bounds(q, 'visual')
-  if (s.low >= b[4] || s.high <= b[1]) return false
+  if (s.low >= b[4] - eps || s.high <= b[1] + eps) return false
   const t = sweep(q)
-  if (t && s.low < t.high && t.low < s.high && Math.hypot(s.x - t.x, s.z - t.z) < s.radius + t.radius)
+  if (
+    t &&
+    s.low < t.high - eps &&
+    t.low < s.high - eps &&
+    Math.hypot(s.x - t.x, s.z - t.z) < s.radius + t.radius - eps
+  )
     return true
   const dx = Math.max(0, b[0] - s.x, s.x - b[3])
   const dz = Math.max(0, b[2] - s.z, s.z - b[5])
-  return dx * dx + dz * dz < s.radius * s.radius
+  return Math.hypot(dx, dz) < s.radius - eps
 }
 
 function obstacle(board: Board, p: Part): string | undefined {
@@ -293,7 +299,7 @@ export function invalidPlacementIndex(board: Board, mode: 'validate' | 'restore'
   const buckets = new Map<string, Part[]>()
   const groups = board.parts.map((p) => {
     if (p.model === 'baseboard') return []
-    const box = p.mount ? fittedBounds(board, p) : visualBounds(p)
+    const box = p.mount || p.boardId || p.studs || p.loose ? fittedBounds(board, p) : visualBounds(p)
     const nearby: Part[][] = []
     // Include the 1.6 unit support tolerance on bucket boundaries.
     const cell = (v: number) => Math.floor(v / (2 * pitch))
