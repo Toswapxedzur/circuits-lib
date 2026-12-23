@@ -16,15 +16,21 @@ vec2 cloudBank(vec2 p, float top, float strength, float sunward) {
 
 vec3 addClouds(vec3 sky, vec2 uv, float amount, float mood, vec2 sun) {
     if (amount <= 0. || uv.y < .065 || uv.y > .285) return sky;
-    vec2 p = floor(uv / .004) + .5;
-    float side = sign(sun.x - uv.x);
+    float band=uv.x*5./TAU;
+    float phase=floor(band+.5);
+    float local=fract(band+.5)-.5;
+    float reverse=abs(phase)==1.?-1.:1.;
+    float stretch=1.+.21*sin(phase*2.4);
+    vec2 p=floor(vec2(local*reverse*466.,uv.y*250.*stretch)
+                -vec2(24.*sin(phase*3.7),8.+7.*sin(phase*TAU/5.)))+.5;
+    float side=reverse*clamp(6.*sin(sun.x-uv.x),-1.,1.);
 
     // Sunlit western shelf, with a trailing wisp above the sun.
     vec2 q = p - vec2(-144., 37.);
     float top = max(cloudCrest(q.x, -2., 38., 5.), cloudCrest(q.x, -9., 18., 15.));
     top = max(top, cloudCrest(q.x, 8., 13., 10.));
     top = max(top, cloudCrest(q.x, 20., 9., 6.));
-    vec2 bank = cloudBank(q, top, .92, side);
+    vec2 bank = cloudBank(q, top, abs(phase)==2.?.23:.92, side);
 
     // A lower bank opposite the sun. The broad base reaches toward the board.
     q = p - vec2(106., 32.);
@@ -32,7 +38,7 @@ vec3 addClouds(vec3 sky, vec2 uv, float amount, float mood, vec2 sun) {
     top = max(top, cloudCrest(q.x, -6., 14., 12.));
     top = max(top, cloudCrest(q.x, 8., 15., 17.));
     top = max(top, cloudCrest(q.x, 23., 11., 8.));
-    bank += cloudBank(q, top, 1., side);
+    bank += cloudBank(q, top, phase==1.?.08:1., side);
 
     // Thinner, more distant fragments leave the central sky open.
     q = p - vec2(-56., 21.);

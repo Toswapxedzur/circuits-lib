@@ -6,9 +6,10 @@ uniform vec3 forward, right, up, eye;
 uniform vec2 origin, sun;
 uniform float opacity, mood, clouds;
 uniform int pass, showBoard, proof;
+uniform int panorama;
 
-#include "clouds.glsl"
 #include "islands.glsl"
+#include "clouds.glsl"
 #include "weather.glsl"
 
 vec3 palette(vec3 clear, vec3 dusk, vec3 mist) {
@@ -19,7 +20,7 @@ vec3 palette(vec3 clear, vec3 dusk, vec3 mist) {
 const vec2 across=vec2(.8772685,-.48);
 const vec2 ahead=vec2(-.48,-.8772685);
 vec2 view(vec3 d){
-    return vec2(dot(d.xz,across),d.y)/max(.01,dot(d.xz,ahead));
+    return vec2(atan(dot(d.xz,across),dot(d.xz,ahead)),asin(clamp(d.y,-1.,1.)));
 }
 
 float shine(){
@@ -64,7 +65,7 @@ vec3 ocean(vec2 uv,vec4 film) {
     float offset=(film.r-.612)*min(opacity,1.);
     float band=floor(y*324.);
     vec2 mirror=vec2(uv.x+offset*.043+.006*sin(.83*band),y*.97+.002*cos(.66*band));
-    sea=mix(sea,addIslands(sea,mirror,mood,sun),.5*(1.-smoothstep(0.,.11,y)));
+    sea=mix(sea,addIslands(sea,mirror,mood,sun),.52*(1.-smoothstep(0.,.20,y)));
     float lane=abs(uv.x-sun.x+offset*.105);
     float width=.063+.24*y;
     if(mood==3.)width*=.47;
@@ -86,6 +87,13 @@ float rect(vec2 point, vec2 halfSize,float feather){
 void main(){
     vec3 ray=normalize(forward+right*pos.x+up*pos.y);
     vec2 uv=view(ray);
+    if(panorama==1){
+        float row=(1.-pos.y)*1.5;
+        uv=vec2((pos.x*.5+floor(row))*TAU/3.,(.63-fract(row))*TAU/15.);
+        ray=vec3(0.,sin(uv.y),0.);
+        ray.xz=cos(uv.y)*(cos(uv.x)*ahead+sin(uv.x)*across);
+        uv.x=mod(uv.x+TAU*.5,TAU)-TAU*.5;
+    }
     float t=eye.y/max(.00001,-ray.y);
     vec4 surface=texture(field,(ray.xz*t+origin+.5)/vec2(textureSize(field,0)));
     float distanceFade=smoothstep(145.,710.,t);
@@ -109,7 +117,7 @@ void main(){
     if(mood==4.)surface.rgb*=vec3(.72,.85,.88);
     vec2 p=eye.xz+ray.xz*t;
     surface.a*=opacity*smoothstep(0.,.065,-ray.y);
-    vec2 shadowDir=-(ahead+sun.x*across);
+    vec2 shadowDir=-(cos(sun.x)*ahead+sin(sun.x)*across);
     float shade=(.11+.18*shine())*rect(p-shadowDir*2.4,vec2(42.,30.),1.35)
                +.19*rect(p,vec2(42.,30.),3.);
     shade*=float(showBoard)*min(opacity,1.);

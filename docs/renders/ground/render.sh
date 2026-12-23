@@ -11,6 +11,7 @@ mkdir -p "$out/assets" display/build/collection
   "$src/Glass.java" "$src/Ground.java"
 "$JAVA_HOME/bin/java" -cp "$out:$lib" Stock
 python3 -B "$src/board.py"
+python3 -B "$src/landscape.py"
 "$JAVA_HOME/bin/javac" -cp "$out:$lib" -d "$out" "$out/InstancedShader.java" "$out/EngineRenderer.java"
 "$JAVA_HOME/bin/java" -Xmx2g -XstartOnFirstThread -Djava.awt.headless=true \
   -cp "$out:$out/assets:$lib" com.minecart.display.render.engine.Ground "$@"

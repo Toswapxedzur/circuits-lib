@@ -13,7 +13,7 @@ vec3 midnight(vec2 uv){
         vec2(61,53),vec2(85,44),vec2(110,65),vec2(122,60),
         vec2(134,36),vec2(154,69),vec2(181,54),vec2(195,43)
     );
-    vec2 p=floor(uv/.003);
+    vec2 p=floor(vec2((fract(uv.x*5./TAU+.5)-.5)*420.,uv.y/.003));
     for(int i=0;i<24;i++){
         vec2 d=abs(p-stars[i]);
         if(max(d.x,d.y)<.5)sky+=vec3(.89,.94,1.)*(.41+.18*mod(float(i),3.));
@@ -33,7 +33,7 @@ vec3 weatherSky(vec2 uv){
         vec3 sky=mix(vec3(.76,.897,.898),vec3(.22,.34,.48),high);
         // A low, wide underside with only a few stepped changes in height.
         vec2 p=floor(uv/.004);
-        float h=37.+floor(5.*sin(.04*p.x)+2.*cos(.08*p.x)+.022*p.x);
+        float h=42.+floor(5.*sin(10.*uv.x)+2.*cos(20.*uv.x)+3.*sin(2.*uv.x));
         float shelf=smoothstep(h-1.,h+12.,p.y)*.28+step(h,p.y)*.17;
         return mix(sky,vec3(.18,.28,.41),shelf*clouds)+vec3(.14,.15,.136)*glow;
     }
