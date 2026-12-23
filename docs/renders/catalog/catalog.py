@@ -466,7 +466,8 @@ folders = {
    ('optics','Optical studies 25–32'),('stands','Earlier servo stands'),('square','Square glass and lenses'),
    ('fibre','Optical cable and adapters'),('baseboard','Joinable baseboards')],
  'Mechanics and transport': [
-   ('motion','Colour key and early wheels'),('motion/grounded','Current cars and trains'),('motion/octagon','Wheels and shafts'),
+   ('motion','Colour key and early wheels'),('motion/grounded','Current cars and trains'),
+   ('motion/platform','Shaft-driven platform'),('motion/octagon','Wheels and shafts'),
    ('motion/frame','Structural mounts'),('motion/railway','Tracks and supports'),
    ('motion/field','Environmental sensors and servos'),('motion/transmission','Gears, pulleys and belts'),
    ('motion/shaft','Shaft hardware'),('motion/linkage','Linkage'),('motion/steering','Steering'),
