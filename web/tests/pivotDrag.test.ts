@@ -113,7 +113,7 @@ test('left drag sweeps a placement shadow to a 3–4–5 pair without rotating t
     terminal: 0,
     select() {},
     change(b: Board) {
-      placed = b.parts.find((p) => p.model === wire.model)
+      placed = b.parts.find((p) => p.model === (props.tool || wire.model))
     },
     notice() {},
   } as unknown as SceneProps
@@ -130,7 +130,7 @@ test('left drag sweeps a placement shadow to a 3–4–5 pair without rotating t
       return pick
     },
   } as unknown as Renderer
-  const view = viewport(canvas, renderer, () => props)
+  const view = viewport(canvas, renderer, () => ({ ...props }))
   release = () => view.dispose()
   let now = performance.now()
   const tick = () => frame((now += 20))
@@ -152,13 +152,13 @@ test('left drag sweeps a placement shadow to a 3–4–5 pair without rotating t
   near(heading(placed), Math.atan2(3, 4))
   near(heading(placed), shadowHeading)
   anchorPoints(placed).forEach((coord, i) => near(coord, [24, 60, 72, 24][i]))
-  // A distant pointer on the same ray supplies an angle, not a joint.
+  // A near terminal still snaps when the pointer goes past its stud.
   at('pointermove', 24, 60)
   at('pointerdown', 24, 60)
   at('pointermove', 105, 57)
   at('pointerup', 105, 57)
-  near(heading(placed), Math.atan2(3, 81))
-  assert.equal(placed.studs?.length, 1)
+  near(heading(placed), 0)
+  assert.equal((placed as Part).studs, undefined)
   // Alt keeps a deliberately unsnapped angle beside that exact pair.
   const alt = (on: boolean) =>
     root.dispatchEvent(
@@ -187,7 +187,7 @@ test('left drag sweeps a placement shadow to a 3–4–5 pair without rotating t
   )
   props.board = board
   tick()
-  // Even individual sub-pixel wheel deltas turn freely beside an exact pair.
+  // Wheel input accumulates independently of the snapped preview.
   at('pointermove', 24, 60)
   const wheel = (deltaY: number) => {
     canvas.dispatchEvent(Object.assign(new Event('wheel'), { deltaY }))
@@ -195,15 +195,47 @@ test('left drag sweeps a placement shadow to a 3–4–5 pair without rotating t
     assert.ok(shadow)
     return heading(shadow)
   }
-  near(wheel(0.5), Math.PI / 9000)
-  near(wheel(4.25), (4.75 * Math.PI) / 4500)
-  near(wheel(-1), (3.75 * Math.PI) / 4500)
-  near(wheel(96.25), Math.PI / 45)
+  near(wheel(-1.2 / 0.18), 0)
+  assert.equal((shadow as Part).studs, undefined)
+  near(wheel(1.2 / 0.18 + 100), Math.PI / 10)
+  assert.equal((shadow as Part).studs?.length, 1)
+  near(wheel(100), Math.atan2(3, 4))
+  assert.equal((shadow as Part).studs?.length, 2)
+  at('pointerdown', 24, 60)
+  at('pointerup', 24, 60)
+  near(heading(placed), Math.atan2(3, 4))
+  assert.equal(placed.studs?.length, 2)
+  near(wheel(-200), 0)
+  // Starting a drag cannot reset the underlying wheel angle to the snapped one.
+  props.tool = 'wire_3'
+  props.terminal = 1
+  tick()
+  at('pointermove', 60, 60)
+  near(wheel(70), 0)
+  at('pointerdown', 60, 60)
+  near(wheel(30), Math.PI / 10)
+  assert.equal((shadow as Part).studs?.[0].pin, 1)
+  at('pointerup', 60, 60)
+  near(heading(placed), Math.PI / 10)
+  assert.deepEqual(placed.studs, [{ pin: 1, x: 60, y: 0, z: 60, boardId: undefined, under: undefined }])
+  props.tool = wire.model
+  props.terminal = 0
+  tick()
+  at('pointermove', 24, 60)
+  props.rotation = { speed: 2, snap: false }
+  near(wheel(100), Math.PI / 5)
+  near(wheel(-100), 0)
+  props.rotation = { speed: 0.25, snap: false }
+  near(wheel(0.5), Math.PI / 8000)
+  near(wheel(4.25), (4.75 * Math.PI) / 4000)
+  near(wheel(-1), (3.75 * Math.PI) / 4000)
+  near(wheel(96.25), Math.PI / 40)
   assert.equal((shadow as Part).studs?.length, 1)
   at('pointerdown', 24, 60)
   at('pointerup', 24, 60)
-  near(heading(placed), Math.PI / 45)
+  near(heading(placed), Math.PI / 40)
   assert.deepEqual(view.capture(), start)
+  props.rotation = undefined
   // Multi-root groups keep their quarter-turn path.
   props.carry = { move: false, parts: [wire, { ...wire, id: 'other', z: 84 }] }
   let spun = -1

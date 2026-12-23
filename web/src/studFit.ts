@@ -13,7 +13,6 @@ export type Aim = {
   pivotStud?: StudJoint
   suppress?: boolean
   pointer?: V
-  outsideGrip?: boolean
 }
 type Address = Pick<StudJoint, 'boardId' | 'under'>
 const pitch = 12
@@ -138,14 +137,12 @@ export function* studFits(board: Board, part: Part, first: StudJoint, aim: Aim):
         }
     }
   }
-  if (!aim.outsideGrip) {
-    if (!board.noBase) visit()
-    for (const h of board.parts)
-      if (h.panel) {
-        visit(h)
-        if (h.panel.faces === 2) visit(h, true)
-      }
-  }
+  if (!board.noBase) visit()
+  for (const h of board.parts)
+    if (h.panel) {
+      visit(h)
+      if (h.panel.faces === 2) visit(h, true)
+    }
   candidates.sort(
     (a, b) =>
       a.distance - b.distance ||
@@ -154,7 +151,6 @@ export function* studFits(board: Board, part: Part, first: StudJoint, aim: Aim):
       (a.joint.boardId ?? '').localeCompare(b.joint.boardId ?? ''),
   )
   for (const chosen of candidates) {
-    if (chosen.pointerGap > reach) continue
     const fit = trialStuds(board, part, [first, chosen.joint])
     if (!fit) continue
     const next = fit.part,

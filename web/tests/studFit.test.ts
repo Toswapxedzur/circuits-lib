@@ -199,7 +199,7 @@ test('turn a placed link about its first socket and translate a group with pivot
   )
 })
 
-test('snap uses both the raw terminal and the drag distance, including the half-pitch boundary', () => {
+test('only terminal distance gates capture, regardless of pointer radius', () => {
   const b = { ...board, cols: 20, rows: 20, parts: [] }
   const held = { pin: 0, x: 36, y: 0, z: 36 }
   const place = (yaw: number, pointerRadius: number) =>
@@ -211,11 +211,13 @@ test('snap uses both the raw terminal and the drag distance, including the half-
   for (const radius of [1, 53.99, 66.01, 170]) {
     const q = place(0.02, radius)
     assert.ok(q.valid)
-    assert.deepEqual(q.part.studs, [held])
-    assert.ok(Math.abs(heading(q.part) - 0.02) < 1e-8)
+    assert.equal(q.part.studs, undefined)
+    assert.equal(heading(q.part), 0)
   }
   assert.equal(place(0, 66).part.studs, undefined)
-  assert.equal(place(0, 66.00001).part.studs?.length, 1)
+  const boundary = 2 * Math.asin(6 / 120)
+  assert.equal(place(boundary, 170).part.studs, undefined)
+  assert.equal(place(boundary + 0.00001, 60).part.studs?.length, 1)
   assert.equal(place(0.11, 60).part.studs?.length, 1)
   assert.equal(place(0.09, 60).part.studs, undefined)
 })
@@ -268,5 +270,21 @@ test('rotated solid faces allow contact and roundoff but reject real penetration
       assert.equal(!!obstruction({ ...board, parts: [b] }, a), blocked)
       assert.equal(!!obstruction({ ...board, parts: [a] }, b), blocked)
     }
+  }
+})
+
+test('358.8 degrees on a three-stud wire seats both ends from either pivot', () => {
+  const b = { ...board, cols: 12, rows: 8, parts: [] }
+  const yaw = (-1.2 * Math.PI) / 180
+  for (const pin of [0, 1]) {
+    const part = { ...wire, model: 'wire_3' }
+    const aligned = placeAlongRay(b, [part], ray(60, 36), 0, { pin, yaw })!
+    assert.ok(aligned.valid)
+    assert.equal(heading(aligned.part), 0)
+    assert.deepEqual(anchorPoints(aligned.part), pin ? [36, 36, 60, 36] : [60, 36, 84, 36])
+    assert.equal(aligned.part.studs, undefined)
+    const free = placeAlongRay(b, [part], ray(60, 36), 0, { pin, yaw, suppress: true })!
+    assert.equal(free.part.studs?.length, 1)
+    assert.ok(Math.abs(heading(free.part) - yaw) < 1e-8)
   }
 })

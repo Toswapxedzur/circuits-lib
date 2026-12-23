@@ -118,7 +118,9 @@ test('the second socket of a 3-4-5 diagonal only clears the second post when sea
   }
   const ray = new Ray(new Vector3(36, 100, 36), new Vector3(0, -1, 0))
   const aim = { pivotStud: first, yaw: single.yaw }
-  assert.equal(placeAlongRay(b, [single], ray, 0, { ...aim, outsideGrip: true })?.valid, false)
+  const distant = placeAlongRay(b, [single], ray, 0, { ...aim, pointer: new Vector3(96, 0, 72) })
+  assert.ok(distant?.valid)
+  assert.deepEqual(distant.part.studs, [first, second])
   assert.equal(placeAlongRay(b, [single], ray, 0, aim)?.valid, true)
   assert.equal(obstruction(b, single)?.id, far.id)
   assert.equal(matedPosts(drop(b, [single]), far), '')

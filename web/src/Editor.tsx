@@ -26,6 +26,7 @@ import { History } from './BranchPanel'
 import { Environment } from './Environment'
 import { Instruments } from './Instruments'
 import { PublicationBar } from './Community'
+import { readRotation, saveRotation, rotationSpeeds } from './rotationSettings'
 import { Shortcuts, readKeys } from './Shortcuts'
 import './editor.css'
 
@@ -63,6 +64,15 @@ export function Editor({
   const twoFingerTap = useRef(0)
   const lockRequested = useRef(false)
   const [keys, bind] = useState(readKeys)
+  const [rotation, setRotation] = useState(readRotation)
+  function adjustRotation(next: typeof rotation) {
+    setRotation(next)
+    try {
+      saveRotation(next)
+    } catch {
+      notice(t('Browser storage unavailable', '浏览器存储不可用'))
+    }
+  }
   const storage = doc.copy.record.owner
     ? doc.copy.record.dirty
       ? t('Waiting to sync', '等待同步')
@@ -421,6 +431,7 @@ export function Editor({
       }
     },
     rotateKey: keys.rotate,
+    rotation,
     perspective,
     skin,
     hideHints: present || hidden,
@@ -978,6 +989,35 @@ export function Editor({
         )}
         {menu === 'help' && (
           <Panel title={t('Controls', '操作说明')} side="right" close={back}>
+            {!flat && mayEdit && (
+              <>
+                <div className="shortcut">
+                  {t('Rotation speed', '旋转速度')}
+                  <div className="row" role="group" aria-label={t('Rotation speed', '旋转速度')}>
+                    {rotationSpeeds.map((speed) => (
+                      <button
+                        key={speed}
+                        aria-pressed={rotation.speed === speed}
+                        onClick={() => adjustRotation({ ...rotation, speed })}
+                      >
+                        {speed}×
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="shortcut">
+                  {t('Automatic snap', '自动吸附')}
+                  <button
+                    type="button"
+                    role="switch"
+                    className="tiny-toggle"
+                    aria-label={t('Automatic snap', '自动吸附')}
+                    aria-checked={rotation.snap}
+                    onClick={() => adjustRotation({ ...rotation, snap: !rotation.snap })}
+                  />
+                </div>
+              </>
+            )}
             <p>
               {flat
                 ? t(
@@ -1000,8 +1040,8 @@ export function Editor({
             {!flat && (
               <p>
                 {t(
-                  'Drag the preview around the blue stud or scroll to turn freely. Hold Alt while dragging to skip alignment. Select a part, then click a terminal and a stud to connect them. Green means connected, hollow means open, amber shows an adjustment and red means blocked. Esc cancels.',
-                  '拖动预览可绕蓝色接点旋转，也可用滚轮自由旋转。按住 Alt 拖动可关闭辅助对齐。选中元件后，依次点击接线端和接点即可连接。绿色表示已连接，空心表示未连接，橙色表示需调整，红色表示有阻挡。按 Esc 取消。',
+                  'Drag or scroll to rotate around the blue stud. With automatic snap on, nearby terminals align with studs. Hold Alt during a drag to skip alignment. Select a part, then click a terminal and a stud to connect them. Green means connected, hollow means open, amber shows an adjustment and red means blocked. Esc cancels.',
+                  '拖动或滚动滚轮可绕蓝色接点旋转。开启自动吸附后，接线端会吸附到附近的接点。拖动时按住 Alt 可暂时关闭吸附。选中元件后，依次点击接线端和接点即可连接。绿色表示已连接，空心表示未连接，橙色表示需调整，红色表示有阻挡。按 Esc 取消。',
                 )}
               </p>
             )}

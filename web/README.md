@@ -12,11 +12,11 @@ Click a plate with the cursor to edit it, or choose **Parts → Baseboard** to p
 
 Choose an ordinary part and drag its preview around the blue stud. Aim the other end toward a post on either board. A green marker shows a seated terminal. A hollow ring shows an open terminal. With one post connected the part can swing. A second post on the same board fixes its angle. On separate boards each post remains a pivot, so a free board can turn while a glued board stays put.
 
-Automatic alignment looks within **6 scene units** in 3D, half the spacing between studs. Aim the moving end near the target. The nearest fit that preserves existing connections wins. A movable board can turn around an earlier wire to accept a second one. Amber markers preview an adjustment. If the second end cannot fit, you can keep just the first pivot wherever the part clears its neighbors.
+Automatic alignment looks within **6 scene units** in 3D, half the spacing between studs. The distance is measured from the moving terminal, even when the pointer is farther away. The nearest fit that preserves existing connections wins. A movable board can turn around an earlier wire to accept a second one. Amber markers preview an adjustment. If the second end cannot fit, you can keep just the first pivot wherever the part clears its neighbors.
 
 With the cursor (**0**), select a component and click a terminal marker. Click a stud within **one stud spacing** to connect or retarget it, choose **Disconnect** to release that terminal, or press **Esc** to cancel. Releasing the last terminal leaves a loose part. Select it again to reconnect. Long wires have mounting sockets at the ends and extra top posts for stacking.
 
-Scroll for continuous fine rotation. Drag around the pivot for a larger sweep. Hold **Alt/Option** while turning to skip assistance. Use **M** while dragging to reposition a board or lift a part for a new placement. You can also bring a board up to an open terminal.
+Scroll to rotate continuously or drag around the pivot. Both snap near compatible studs. Open **Esc → Controls** to change wheel and trackpad rotation speed or turn off **Automatic snap**. These settings stay in this browser. Hold **Alt/Option** during a drag to skip assistance. Use **M** while dragging to reposition a board or lift a part for a new placement. You can also bring a board up to an open terminal.
 
 ## Placement settings
 

@@ -39,6 +39,7 @@ import { studAtRay } from './studRay'
 import { connectTerminal, disconnectTerminal, terminalSeats } from './terminalEdit'
 import { faceMatrix } from './panelPose'
 import { bottomSocket, firstPivot, PivotDrag, previewScene } from './pivotDrag'
+import type { RotationSettings } from './rotationSettings'
 import { isPivotBody, heading, wrapYaw } from './studTypes'
 import { network } from './net'
 import { contacts, devices } from './board'
@@ -79,6 +80,7 @@ export interface SceneProps extends EditorProps {
   crank?: (id: string, rate: number) => void
   dragging?: (active: boolean) => void
   rotateKey?: string
+  rotation?: RotationSettings
   spin?: (turn: number) => void
   carry?: Carry
   source?: Part
@@ -106,7 +108,6 @@ interface Gesture {
   drag?: Part[]
   turn?: number
   rotated?: boolean
-  wheelAngle?: boolean
   mountOffset?: Vector3
   hand?: ReturnType<typeof beginGrab>
   sent?: number
@@ -772,11 +773,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       yaw: rotating?.yaw ?? g?.yaw ?? (g?.kind === 'move' ? undefined : toolYaw),
       pivotStud: rotating?.stud,
       pointer: rotating?.pointer,
-      outsideGrip: rotating?.outsideGrip,
-      // A wheel is precise angular input. Do not pull small changes back
-      // to the previous stud. Pointer sweeps resume normal alignment.
-      suppress:
-        altHeld() || (g?.wheelAngle ?? (!rotating && (g?.kind === 'move' ? g.yaw : toolYaw) !== undefined)),
+      suppress: altHeld() || s.rotation?.snap === false,
     }
     function facePoint(p: Part, y: number) {
       const frame = attachmentFrame(live, p)
@@ -1215,7 +1212,15 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
           (shadow.panel ||
             ((!s.carry || s.carry.parts.every((q, i) => !i || q.mount)) && contacts(shadow, false).length))
         ) {
-          g.pivot = new PivotDrag(shadow, shadow.panel ? undefined : firstPivot(shadow, s.terminal), s.turn)
+          // Pressing the mouse midway through a scroll keeps the hand angle,
+          // even when the displayed part has snapped to a nearby post.
+          g.pivot = new PivotDrag(
+            shadow,
+            shadow.panel ? undefined : firstPivot(shadow, s.terminal),
+            s.turn,
+            undefined,
+            toolYaw === undefined ? heading(shadow) : (s.turn * Math.PI) / 2 + toolYaw,
+          )
         } else if (shadow && wire) {
           g.wire = {
             origin: shadow,
@@ -1368,8 +1373,8 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     )
       return false
     // Accumulate the free hand angle, never feed a snapped angle back.
-    const delta = MathUtils.degToRad(pixels / 25)
-    if (g) g.wheelAngle = true
+    // 100 CSS pixels turn the hand 18 degrees at the normal speed.
+    const delta = MathUtils.degToRad(pixels * 0.18 * (props().rotation?.speed ?? 1))
     if (g?.pivot) {
       g.pivot.turnBy(delta)
       if (g.kind === 'grab') g.moved = true
@@ -1466,7 +1471,6 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     if (g.pivot) {
       const { board, runtime } = props()
       project(pos)
-      g.wheelAngle = false
       g.pivot.update(ray.ray, attachmentFrame({ ...board, runtime: runtime ?? board.runtime }, g.pivot.part))
     }
     if (g.kind === 'toggle') g.kind = 'box'
@@ -1842,6 +1846,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         layer = undefined
         depthIndex = 0
       }
+      if (prev?.rotation?.snap !== s.rotation?.snap) dirty = true
       const reset =
         prev?.resetView !== s.resetView || scene?.cols !== s.board.cols || scene?.rows !== s.board.rows
       if (reset) {
