@@ -1,4 +1,5 @@
 import { studFits, hasAnchor, type Aim } from './studFit'
+import { topSeat } from './contactPlane'
 import { obstruction } from './clearance'
 import { previewScene } from './pivotDrag'
 import { shaftSeat } from './interfaces'
@@ -191,22 +192,36 @@ function placeOnFace(
     })
     const reach = feet.reduce((r, f) => Math.max(r, Math.hypot(f.x, f.y, f.z)), 0) + pitch * 1.05
     for (const host of board.parts) {
-      if (
-        host.model === 'baseboard' ||
-        host.boardId !== boardId ||
-        host.under !== under ||
-        moving.has(host.id) ||
-        host.loose ||
-        host.mount ||
-        flexible(host)
-      )
+      if (host.model === 'baseboard' || moving.has(host.id) || host.loose || host.mount || flexible(host))
         continue
-      if (host.model === 'slowmotor')
+      if (host.model === 'slowmotor' && host.boardId === boardId && host.under === under)
         for (const part of template) {
           const seat = shaftSeat(host, part)
           if (seat !== undefined && (options.layer === undefined || seat - part.y === options.layer))
             add(host.x - part.x, seat - part.y, host.z - part.z)
         }
+      // A spanning part has posts on more than one face. The far end
+      // may be nowhere near a grid point in the primary face's frame.
+      if (host.studs) {
+        const top = contacts(host, true)
+        for (let i = 0; i < top.length; i += 2) {
+          const seat = topSeat(board, host, i / 2, 0)
+          if (!seat || seat.boardId !== boardId || seat.under !== under) continue
+          for (const f of feet) {
+            const y = seat.y - f.y
+            if (!f.bottom || (options.layer !== undefined && y !== options.layer)) continue
+            add(seat.x - f.x, y, seat.z - f.z)
+          }
+        }
+        for (const s of host.studs) {
+          if (s.boardId !== boardId || s.under !== under) continue
+          for (const f of feet)
+            if (!f.bottom && (options.layer === undefined || s.y - f.y === options.layer))
+              add(s.x - f.x, s.y - f.y, s.z - f.z)
+        }
+        continue
+      }
+      if (host.boardId !== boardId || host.under !== under) continue
       const tops = contacts(host, true),
         bottoms = anchorPoints(host)
       let radius = 0

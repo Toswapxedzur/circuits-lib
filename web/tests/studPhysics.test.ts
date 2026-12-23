@@ -257,3 +257,27 @@ test('the solved second wire stays seated alongside the first while the simulate
     physics.dispose()
   }
 })
+
+test('an upper socket pivots freely over a component post under torque', () => {
+  const lower: Part = { id: 'post', model: 'wire_1', x: 36, y: 0, z: 36, turn: 0 }
+  const upper: Part = { ...wire, boardId: undefined, y: 5, z: 36, studs: [{ pin: 0, x: 36, y: 5, z: 36 }] }
+  const board = { ...scene(lower, upper), noBase: undefined }
+  const sim = new BoardPhysics(bullet)
+  try {
+    let runtime = reconcile(board)
+    let worst = 0
+    for (let i = 0; i < 90; i++) {
+      runtime = {
+        ...runtime,
+        bodies: sim.advance({ ...board, runtime }, 1 / 60, {
+          link: { force: [0, 0, 0], torque: [0, 900, 0] },
+        }),
+      }
+      worst = Math.max(worst, error({ ...board, runtime }, upper))
+    }
+    assert.ok(worst < 1e-5, 'gap ' + worst)
+    assert.ok(Math.abs(runtime.bodies.link.position[2] - 36) > 1, JSON.stringify(runtime.bodies.link))
+  } finally {
+    sim.dispose()
+  }
+})

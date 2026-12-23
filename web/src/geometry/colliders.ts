@@ -21,12 +21,53 @@ export function bindings(model: string, empty = false) {
   const all = models[model].movable
   return empty ? all.filter((m) => m.channel !== 'standInsert') : all
 }
+// Identify the standard mating surfaces from the baked solids, including
+// alternate states of the same part. A decorative box cannot become a
+// socket unless all four walls and the contact sheet are present.
+export interface StudSurface {
+  kind: 'post' | 'rim'
+  center: T.Vector3
+}
 interface Piece {
+  stud?: StudSurface
   center: T.Vector3
   half: T.Vector3
   volume: number
   points?: T.Vector3[]
   binding?: Binding
+}
+function identifyStuds(pieces: Piece[]) {
+  const key = (x: number, y: number, z: number, dx: number, dy: number, dz: number) =>
+    [x, y, z, dx, dy, dz].join(',')
+  const boxes = new Map<string, Piece>()
+  for (const piece of pieces) {
+    if (piece.points || piece.binding) continue
+    const { center: c, half: h } = piece
+    if (c.y === 4.5 && h.x === 1.5 && h.y === 0.5 && h.z === 1.5) piece.stud = { kind: 'post', center: c }
+    if (c.y === -0.5 && h.y === 0.5) boxes.set(key(c.x, c.y, c.z, h.x, h.y, h.z), piece)
+  }
+  if (!boxes.size) return
+  for (const piece of pieces) {
+    const { center: c, half: h } = piece
+    if (c.y !== 0 || h.y !== skin || h.x !== 1.5 || h.z !== 1.5 || piece.binding || piece.points) continue
+    const walls = [
+      boxes.get(key(c.x - 2, -0.5, c.z, 0.5, 0.5, 2.5)),
+      boxes.get(key(c.x + 2, -0.5, c.z, 0.5, 0.5, 2.5)),
+      boxes.get(key(c.x, -0.5, c.z - 2, 1.5, 0.5, 0.5)),
+      boxes.get(key(c.x, -0.5, c.z + 2, 1.5, 0.5, 0.5)),
+    ]
+    if (walls.some((q) => !q)) continue
+    const stud: StudSurface = { kind: 'rim', center: new T.Vector3(c.x, -0.5, c.z) }
+    for (const wall of walls) wall!.stud = stud
+  }
+}
+// Resolve the component's declared posts and sockets even when a switch or holder
+// is displaying an alternate set of solids.
+export function surfacePin(model: string, { kind, center: c }: StudSurface) {
+  const data = specs.get(model)
+  const pins = kind === 'post' ? (data?.studs ?? data?.pins) : data?.pins
+  if (pins) for (let i = 0; i < pins.length; i += 2) if (pins[i] === c.x && pins[i + 1] === c.z) return i / 2
+  return -1
 }
 const pieces = new Map<string, Piece[]>()
 const shapeKey = (model: string, empty: boolean) => (empty ? model + ':empty' : model)
@@ -88,6 +129,7 @@ export function colliders(model: string, empty = false, panel: Panel = defaultPa
     }
   }
   add(models[model])
+  identifyStuds(result)
   for (const m of bindings(model, empty)) add(models[m.part], m)
   pieces.set(key, result)
   return result

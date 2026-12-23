@@ -1,3 +1,4 @@
+import { placementEpsilon } from './studTypes'
 import { Vector3 } from 'three'
 import { contacts, mountHeight } from './board'
 import { studPins } from './cables'
@@ -85,6 +86,59 @@ export function topSeat(board: Board, host: Part, top: number, pin: number): Stu
   if (!face || !hasAnchor(board, face, x, z)) return
   const { boardId, under } = face
   return { pin, x, y: face.y + mountHeight(host), z, ...(boardId && { boardId }), ...(under && { under }) }
+}
+
+// A socket deliberately left open (e.g. dragging past the second post)
+// has no mating clearance, even if it passes exactly over a stud.
+export function seatKey(s: StudJoint) {
+  return [planeOf(s), s.x, s.y, s.z].join('|')
+}
+export function socketKey(p: Part, pin: number, pts?: number[]) {
+  if (p.loose || p.panel || p.mount || p.lead) return
+  if (p.studs) {
+    const s = p.studs.find((s) => s.pin === pin)
+    return s && seatKey(s)
+  }
+  pts ??= contacts(p, false)
+  const x = Math.round(pts[pin * 2]),
+    z = Math.round(pts[pin * 2 + 1])
+  if (Math.hypot(pts[pin * 2] - x, pts[pin * 2 + 1] - z) <= placementEpsilon)
+    return seatKey({ pin, x, y: p.y, z, boardId: p.boardId, under: p.under })
+}
+
+// Index occupied top posts once per immutable layout. Only these posts
+// need rotational clearance in Bullet. Unoccupied posts stay square.
+const matedCache = new WeakMap<Part[], Map<string, string>>()
+export function matedPosts(board: Board, p: Part) {
+  let matches = matedCache.get(board.parts)
+  if (!matches) {
+    matches = new Map()
+    const seats = new Set<string>()
+    const placed = board.parts.filter((q) => !q.loose && !q.panel && !q.mount && !q.lead)
+    for (const q of placed) {
+      if (q.studs) {
+        for (const s of q.studs) if (s.y > 0) seats.add(seatKey(s))
+      } else if (q.y > 0) {
+        const pts = contacts(q, false)
+        for (let i = 0; i < pts.length; i += 2) {
+          const key = socketKey(q, i / 2, pts)
+          if (key) seats.add(key)
+        }
+      }
+    }
+    if (seats.size)
+      for (const q of placed) {
+        const pins = contacts({ ...q, x: 0, z: 0, turn: 0, yaw: 0 }, true)
+        let mask = ''
+        for (let i = 0; i < pins.length; i += 2) {
+          const s = topSeat(board, q, i / 2, 0)
+          if (s && seats.has(seatKey(s))) mask += '|' + pins[i] + ',' + pins[i + 1] + '|'
+        }
+        if (mask) matches.set(q.id, mask)
+      }
+    matedCache.set(board.parts, matches)
+  }
+  return matches.get(p.id) ?? ''
 }
 
 // A module's mechanical neighborhood also includes each stud clip.

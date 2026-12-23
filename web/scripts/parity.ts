@@ -124,7 +124,28 @@ assert.ok(fit.valid && fit.adjusted)
 const solved = drop(swung, fit.group!)
 const released = disconnectTerminal(drop(paired, [open.part]), open.part, 0)
 assert.ok(released.valid)
+const yaw = 0.61
+const stacked: Board = {
+  title: 'Angled switch',
+  mode: '3d',
+  cols: 9,
+  rows: 8,
+  parts: [
+    { id: 'post', model: 'wire_1', x: 36, y: 0, z: 36, turn: 0 },
+    {
+      id: 'upper',
+      model: 'switch',
+      turn: 0,
+      x: 36 + 12 * Math.cos(yaw),
+      y: 5,
+      z: 36 - 12 * Math.sin(yaw),
+      yaw,
+      studs: [{ pin: 0, x: 36, y: 5, z: 36 }],
+    },
+  ],
+}
 const cases: [Board, number][] = [
+  [stacked, 8],
   [solved, 12],
   [{ ...drop(paired, [released.part]), title: 'Detached wire' }, 4],
   [twoPanels(), 8],

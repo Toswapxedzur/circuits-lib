@@ -1,3 +1,4 @@
+import { matedPosts } from '../contactPlane'
 import { crossLead, flexible, mountedCablePieces } from '../cables'
 import type Ammo from 'ammojs3'
 import * as T from 'three'
@@ -133,9 +134,10 @@ export function createEntityWorld(a: Bullet) {
   function compound(
     model: string,
     value?: Drive,
-    fittings: ReturnType<typeof localFittings> = [],
+    fittings: Fittings = [],
     panel?: Panel,
     center?: V3,
+    mated = '',
   ) {
     const shape = new a.btCompoundShape()
     const children: Ammo.btCollisionShape[] = []
@@ -158,14 +160,22 @@ export function createEntityWorld(a: Bullet) {
     }
     // A fitting carried by a free tool belongs to that same collision body.
     // A separate fixed collider here would push its own host away every tick.
-    function addPiece(piece: (typeof pieces)[number], frame?: T.Matrix4) {
+    function addPiece(piece: (typeof pieces)[number], frame?: T.Matrix4, mask = mated) {
       const { half, points, binding } = piece
       if (binding && (value === undefined || frame)) return
       const scale = binding?.bindingType === 'scale' && typeof value === 'number' ? 1 + value : 1
       let child: Ammo.btCollisionShape
       const post = panel && !frame && piece.volume === 9
       if (post && stud) child = stud
-      else if (points) {
+      else if (
+        piece.stud?.kind === 'post' &&
+        mask.includes('|' + piece.center.x + ',' + piece.center.z + '|')
+      ) {
+        // The receiver has a 3-unit aperture and a thin contact sheet.
+        // Keep a solid pivot core, with clearance for Bullet's contact skin.
+        vector.setValue(half.x - skin, half.y - 2 * skin, half.z - skin)
+        child = new a.btCylinderShape(vector)
+      } else if (points) {
         const hull = new a.btConvexHullShape()
         hull.setMargin(skin)
         for (const point of points) {
@@ -193,7 +203,7 @@ export function createEntityWorld(a: Bullet) {
     const attached = fittings.map((fitting) => {
       const begin = children.length
       const pieces = colliders(fitting.model).filter((piece) => !piece.binding)
-      for (const piece of pieces) addPiece(piece, fitting.pose)
+      for (const piece of pieces) addPiece(piece, fitting.pose, fitting.mated ?? '')
       return { begin, pieces, pose: fitting.pose }
     })
     return {
@@ -235,13 +245,14 @@ export function createEntityWorld(a: Bullet) {
 
   // The immutable, mounted geometry is shared across copies of a model.
   const fixed = new Map<string, ReturnType<typeof compound>>()
-  function mount(model: string, pose: T.Matrix4, moving: boolean, panel?: Panel) {
+  function mount(model: string, pose: T.Matrix4, moving: boolean, panel?: Panel, mated = '') {
     if (panel) {
       const { shape, release } = compound('baseboard', undefined, [], panel)
       return add(shape, pose, 0, release)
     }
-    if (!fixed.has(model)) fixed.set(model, compound(model))
-    return add(fixed.get(model)!.shape, pose, 0, () => {}, undefined, moving)
+    const key = model + mated
+    if (!fixed.has(key)) fixed.set(key, compound(model, undefined, [], undefined, undefined, mated))
+    return add(fixed.get(key)!.shape, pose, 0, () => {}, undefined, moving)
   }
   function move(body: Body, pose: T.Matrix4) {
     body.motion.setWorldTransform(transform(pose))
@@ -298,9 +309,10 @@ export function createEntityWorld(a: Bullet) {
     mass: number,
     value: Drive,
     state: BodyState,
-    fittings: ReturnType<typeof localFittings>,
+    fittings: Fittings,
     panel?: Panel,
     props = massProp(model, emptyStand(value), panel),
+    mated = '',
   ) {
     const inertia = props.inertia.map((v) => (v * mass) / props.mass) as V3
     const { shape, release, articulate, moveAttachments } = compound(
@@ -309,6 +321,7 @@ export function createEntityWorld(a: Bullet) {
       fittings,
       panel,
       props.center,
+      mated,
     )
     const body = add(
       shape,
@@ -459,7 +472,9 @@ export function createEntityWorld(a: Bullet) {
   }
 }
 
+type Fittings = (ReturnType<typeof localFittings>[number] & { mated?: string })[]
 interface Loose {
+  mated: string
   mounts?: string
   model: string
   base: string
@@ -474,6 +489,7 @@ interface Loose {
   cell: boolean
 }
 interface Mounted {
+  mated: string
   model: string
   body: Body
   pose: T.Matrix4
@@ -518,7 +534,7 @@ function cableFittings(board: Board, p: Part) {
 }
 
 function panelFittings(board: Board, host: Part) {
-  const result: ReturnType<typeof localFittings> = []
+  const result: Fittings = []
   const inverse = poseOf(board, host).invert()
   for (const p of carriedParts(board).payload.get(host.id) ?? []) {
     if (flexible(p)) {
@@ -528,7 +544,7 @@ function panelFittings(board: Board, host: Part) {
     }
     const model = adapterModel(board, p) ?? modelOf(board, p)
     const root = poseOf(board, p).premultiply(inverse)
-    result.push({ model, pose: root })
+    result.push({ model, pose: root, mated: matedPosts(board, p) })
     const value = angleOf(board, p) ?? spinOf(board, p) ?? animate(0, p, undefined, 0)
     for (const m of bindings(model, p.empty)) {
       const pose = standBinding(m.channel)
@@ -593,10 +609,11 @@ export class BoardPhysics {
     const entries = this.fixed.get(p.id) ?? []
     const mount = (index: number, name: string, pose: T.Matrix4, moving: boolean) => {
       let entry = entries[index]
-      if (!entry || entry.model !== name || entry.moving !== moving) {
+      const mated = index === 0 ? matedPosts(board, p) : ''
+      if (!entry || entry.model !== name || entry.moving !== moving || entry.mated !== mated) {
         if (entry) this.world.remove(entry.body)
-        const body = this.world.mount(name, pose, moving, p.panel)
-        entry = entries[index] = { body, pose, model: name, moving }
+        const body = this.world.mount(name, pose, moving, p.panel, mated)
+        entry = entries[index] = { body, pose, model: name, moving, mated }
         changed = true
       } else if (!entry.pose.equals(pose)) {
         this.world.move(entry.body, pose)
@@ -650,8 +667,9 @@ export class BoardPhysics {
     const saved = board.runtime?.bodies[p.id]
     const children = mountIndex(board).children.get(p.id)
     const fittings = assembly ? panelFittings(board, p) : undefined
+    const mated = cell ? '' : matedPosts(board, p)
     const mounts = fittings
-      ? JSON.stringify([p.panel, props.center, props.inertia, fittings.map((f) => f.model)])
+      ? JSON.stringify([p.panel, props.center, props.inertia, fittings.map((f) => f.model + (f.mated ?? ''))])
       : children && !cell
         ? JSON.stringify(children.map((q) => [q.model, q.mount]))
         : undefined
@@ -662,6 +680,7 @@ export class BoardPhysics {
     if (
       !entry ||
       entry.mounts !== mounts ||
+      entry.mated !== mated ||
       entry.model !== name ||
       emptyStand(entry.value) !== emptyStand(value) ||
       entry.mass !== mass ||
@@ -684,9 +703,11 @@ export class BoardPhysics {
         fittings ?? (mounts ? localFittings(board, p) : []),
         p.panel,
         props,
+        mated,
       )
       const toModel = new T.Matrix4().makeTranslation(...props.center).invert()
       entry = {
+        mated,
         mounts,
         model: name,
         base: p.model,

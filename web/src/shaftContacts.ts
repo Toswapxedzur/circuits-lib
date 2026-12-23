@@ -67,7 +67,7 @@ export function poseBoxes(board: Board, p: Part, inset = 0.001) {
     pivot.applyMatrix4(root)
     const normal = (builtin && m?.axis ? new Vector3(...m.axis) : axis(p)).transformDirection(root)
     const factor = builtin && m ? m.degPerUnit / (servo(p) ? 1 : 360) : 1
-    return { box, moving, pivot, normal, factor }
+    return { box, moving, pivot, normal, factor, stud: piece.stud }
   })
 }
 type Shape = ReturnType<typeof poseBoxes>[number]

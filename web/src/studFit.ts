@@ -83,7 +83,7 @@ function stackLevels(board: Board, face: Address, x: number, z: number) {
   if (!levels) {
     levels = new Map()
     for (const q of board.parts) {
-      if (q.loose || q.mount || q.panel || q.lead || q.ejected) continue
+      if (q.loose || q.mount || q.panel || q.lead) continue
       const pts = contacts(q, true)
       for (let i = 0; i < pts.length; i += 2) {
         const s = topSeat(board, q, i / 2, 0)

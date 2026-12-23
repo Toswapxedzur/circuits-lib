@@ -2,11 +2,12 @@ import { Box3, Matrix3, Matrix4, Vector3 } from 'three'
 import { OBB } from 'three/examples/jsm/math/OBB.js'
 import { mountedCablePieces, flexible } from './cables'
 import { placementEpsilon as eps } from './studTypes'
-import { colliders, skin } from './geometry/colliders'
+import { socketKey, seatKey, topSeat } from './contactPlane'
+import { colliders, skin, surfacePin, type StudSurface } from './geometry/colliders'
 import { carriedMount, descendants, mountIndex, sealedCell } from './mounts'
 import { modelOf } from './partState'
 import { poseBoxes } from './shaftContacts'
-import { cellPose } from './worldModel'
+import { cellPose, poseOf } from './worldModel'
 import type { Board, Part } from './types'
 
 // Use the same local solids and articulated poses as the shaft solver.
@@ -19,9 +20,19 @@ function plainBoxes(name: string, pose: Matrix4) {
   )
 }
 function shape(board: Board, p: Part) {
-  const boxes = flexible(p)
-    ? mountedCablePieces(board, p).flatMap((piece) => plainBoxes(piece.name, piece.pose))
-    : poseBoxes(board, p, 0).map((q) => q.box)
+  const pieces = flexible(p) ? undefined : poseBoxes(board, p, 0)
+  const boxes = pieces
+    ? pieces.map((q) => q.box)
+    : mountedCablePieces(board, p).flatMap((piece) => plainBoxes(piece.name, piece.pose))
+  const contacts = new Map<number, StudSurface & { pin: number }>()
+  let root: Matrix4 | undefined
+  pieces?.forEach(({ stud }, i) => {
+    if (!stud) return
+    const pin = surfacePin(p.model, stud)
+    if (pin < 0) return
+    root ??= poseOf(board, p)
+    contacts.set(i, { pin, kind: stud.kind, center: stud.center.clone().applyMatrix4(root) })
+  })
   const cell = cellPose(board, p)
   if (cell) boxes.push(...plainBoxes('battery_cell', cell))
   const bounds = new Box3()
@@ -40,7 +51,7 @@ function shape(board: Board, p: Part) {
     for (const k of ['x', 'y', 'z'] as const) v[k] = v[k] <= skin ? 0 : v[k] - eps
     return b
   })
-  return { boxes, bounds, spans }
+  return { part: p, boxes, bounds, spans, contacts }
 }
 type Solid = ReturnType<typeof shape>
 const cached = new WeakMap<Part, Solid>()
@@ -65,12 +76,29 @@ export function fittedBounds(board: Board, p: Part) {
   const { min, max } = solid(board, p).bounds
   return [...min.toArray(), ...max.toArray()]
 }
-function overlaps(a: Solid, b: Solid) {
+// A post can turn inside its own socket. Compare their actual world
+// centers and axes, never waive an entire pair of component bodies.
+function matingSurfaces(board: Board, a: Solid, i: number, b: Solid, j: number) {
+  const u = a.contacts.get(i),
+    v = b.contacts.get(j)
+  if (!u || !v || u.kind === v.kind || u.center.distanceToSquared(v.center) > eps * eps) return false
+  const x = a.boxes[i].rotation.elements,
+    y = b.boxes[j].rotation.elements
+  if (Math.hypot(x[3] - y[3], x[4] - y[4], x[5] - y[5]) > eps) return false
+  const post = u.kind === 'post' ? topSeat(board, a.part, u.pin, 0) : topSeat(board, b.part, v.pin, 0)
+  return !!post && seatKey(post) === (u.kind === 'rim' ? socketKey(a.part, u.pin) : socketKey(b.part, v.pin))
+}
+function overlaps(board: Board, a: Solid, b: Solid) {
   if (!a.bounds.intersectsBox(b.bounds)) return false
   for (let i = 0; i < a.boxes.length; i++) {
     if (!a.spans[i].intersectsBox(b.bounds)) continue
     for (let j = 0; j < b.boxes.length; j++)
-      if (a.spans[i].intersectsBox(b.spans[j]) && a.boxes[i].intersectsOBB(b.boxes[j])) return true
+      if (
+        a.spans[i].intersectsBox(b.spans[j]) &&
+        a.boxes[i].intersectsOBB(b.boxes[j]) &&
+        !matingSurfaces(board, a, i, b, j)
+      )
+        return true
   }
   return false
 }
@@ -124,7 +152,7 @@ export function obstruction(
       const k = pack.turn % 2 ? 'z' : 'x'
       if (b.min[k] >= pack[k] + 7.49 || b.max[k] <= pack[k] - 7.49) continue
     }
-    if (overlaps(a, solid(board, q))) return q
+    if (overlaps(board, a, solid(board, q))) return q
   }
 }
 // Recheck the changed subtree as a unit. Unrelated edits remain possible
