@@ -2,6 +2,8 @@
 
 **Recommended scope · 60 placeable part types plus board and simulation features.** Players build mechanisms, programmed cars and trains from the same parts. Cargo handling is planned for a separate design. This list describes the proposed addition. The [art catalog](../catalog/README.md) also contains experiments and retired parts.
 
+[All 60 parts in one image](../catalog/physics.png) · [Structure and transmission](../catalog/physics-1.png) · [Mechanisms and vehicles](../catalog/physics-2.png) · [Railways and sensors](../catalog/physics-3.png)
+
 ## Parts
 
 Each named entry counts once. Sizes, finishes, handedness and poses are settings. Compact and heavy-duty servos count as two models. The 60 exclude existing circuit parts, earlier servo variants and the baseboard itself.
