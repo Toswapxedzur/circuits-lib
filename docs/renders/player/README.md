@@ -1,5 +1,20 @@
 # Player proportions
 
+## D torso study
+
+The owner chose D as the starting shape and requested a slightly larger torso. [Compare D with three revisions](torso.png). All retain the 10 px cube head and 4 × 10 × 5 limbs. Dimensions below are width × height × depth in model pixels.
+
+| Model | Torso | Shoulder span | Standing height |
+| --- | --- | --- | --- |
+| [D](D.glb) | 8 × 10 × 5 | 16 | 30 |
+| [D1](D1.glb) | 9 × 10 × 5 | 17 | 30 |
+| [D2](D2.glb) | 8 × 11 × 5 | 16 | 31 |
+| [D3](D3.glb) | 9 × 11 × 5 | 17 | 31 |
+
+Widening the torso moves each arm out by half a pixel. Increasing its height raises the head and arms by one pixel. The feet stay on the same baseline. The revised proportions are open for selection.
+
+## First comparison
+
 [Three-quarter comparison](shapes.png) · [Front and side](orthographic.png) · [Stride study](stride.png)
 
 Each figure has six independent cuboids. Dimensions are width × height × depth in model pixels. The arm and leg measurements are for one limb. Each row of the comparison sheets uses a shared orthographic camera and scale.
@@ -17,6 +32,6 @@ The stride is a static check of the silhouettes. For this pose the arms swing 22
 
 ## Editing
 
-Edit the four entries in [player.py](player.py) and run `python3 docs/renders/player/player.py` from the design checkout with Pillow, clang++ and the macOS Avenir Next font available. On Mini2 the Python interpreter at `~/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3` includes Pillow. [studio.cpp](studio.cpp) renders the same dimensions using a soft upper-left light. Temporary files stay in `display/build/player/`.
+Edit `shapes` or `revisions` in [player.py](player.py) and run `python3 docs/renders/player/player.py` from the design checkout with Pillow, clang++ and the macOS Avenir Next font available. On Mini2 the Python interpreter at `~/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3` includes Pillow. [studio.cpp](studio.cpp) renders the same dimensions using a soft upper-left light. Temporary files stay in `display/build/player/`.
 
 This is a shape proposal. Character appearance, locomotion, gameplay scale and integration remain open.

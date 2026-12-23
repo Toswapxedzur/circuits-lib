@@ -1,6 +1,6 @@
-"""Four block silhouettes. One definition feeds both the clay studies and glTF."""
+"""Block silhouettes. One definition feeds both the clay studies and glTF."""
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 from math import radians, sin, cos
 from pathlib import Path
@@ -21,6 +21,7 @@ class Shape:
     leg:int
     width:int=4  # arm width
     depth:int=4  # body and limb depth
+    chest:int=8  # torso width, centred on the legs
 
     @property
     def height(self):
@@ -29,9 +30,9 @@ class Shape:
     def parts(self):
         y=self.leg+self.torso
         yield 'Head',(0,y,0),(0,self.head[1]/2,0),self.head
-        yield 'Torso',(0,self.leg,0),(0,self.torso/2,0),(8,self.torso,self.depth)
+        yield 'Torso',(0,self.leg,0),(0,self.torso/2,0),(self.chest,self.torso,self.depth)
         for side,sign in [('Left',1),('Right',-1)]:
-            yield side+' arm',(sign*(4+self.width/2),y-2,0),(0,2-self.arm/2,0),(self.width,self.arm,self.depth)
+            yield side+' arm',(sign*(self.chest+self.width)/2,y-2,0),(0,2-self.arm/2,0),(self.width,self.arm,self.depth)
             yield side+' leg',(sign*2,self.leg,0),(0,-self.leg/2,0),(4,self.leg,self.depth)
 
 shapes=[
@@ -40,6 +41,10 @@ shapes=[
     Shape('C',(10,9,9),10,10,11,3),
     Shape('D',(10,10,10),10,10,10,4,5)
 ]
+base=shapes[-1]
+revisions=[base,replace(base,letter='D1',chest=9),
+           replace(base,letter='D2',torso=11),
+           replace(base,letter='D3',chest=9,torso=11)]
 
 def model(shape):
     # Local coordinates carry each pivot. No material, skin, UV or colour data.
@@ -144,7 +149,7 @@ def sheet(renders,main):
             text(d,mid,40,shape.letter,30,0,anchor='mm')
             d.line((x,446,x+388,446),fill=174)
             d.line((x,881,x+388,881),fill=174)
-            text(d,mid,938,f'Shoulders  {8+2*shape.width} px',22,anchor='mm')
+            text(d,mid,938,f'Shoulders  {shape.chest+2*shape.width} px',22,anchor='mm')
             text(d,mid,975,f'Body depth  {shape.depth} px',21,5,80,'mm')
     image.save(out/('shapes.png' if main else 'orthographic.png'))
 
@@ -158,13 +163,29 @@ def walking(renders):
     d.line((36,525,1564,525),fill=177)
     image.save(out/'stride.png')
 
+def torso_sheet(renders):
+    image=Image.new('L',(1600,1192),241)
+    d=ImageDraw.Draw(image)
+    for i,(shape,label) in enumerate(zip(revisions,('Original','Wider','Taller','Wider and taller'))):
+        x=24+i*388
+        mid=x+194
+        image.paste(renders[shape,'clay'],(x,72))
+        image.paste(renders[shape,'front'],(x,757))
+        text(d,mid,53,shape.letter,36,0,anchor='mm')
+        text(d,mid,681,label,26,2,anchor='mm')
+        text(d,mid,720,f'Torso  {shape.chest} × {shape.torso} × {shape.depth}',22,5,83,'mm')
+        d.line((x,1143,x+387,1143),fill=174)
+    image.save(out/'torso.png')
+
 if __name__=='__main__':
     subprocess.run(['clang++','-std=c++17','-O3',str(out/'studio.cpp'),'-o',str(work/'studio')],check=True)
-    for s in shapes:model(s)
+    for s in shapes+revisions[1:]:model(s)
     tasks=[(s,v) for v in views for s in shapes]
+    tasks.extend((s,v) for s in revisions[1:] for v in ('clay','front'))
     with ThreadPoolExecutor(3) as pool:
         renders=dict(zip(tasks,pool.map(render,tasks)))
     sheet(renders,True)
     sheet(renders,False)
     walking(renders)
-    print('Four six-part GLBs and three grayscale sheets.')
+    torso_sheet(renders)
+    print('Seven six-part GLBs and four grayscale sheets.')
