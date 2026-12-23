@@ -424,6 +424,7 @@ export function Editor({
     perspective,
     skin,
     hideHints: present || hidden,
+    editTerminals: mayEdit && !present && !hidden && !free,
     players:
       s.mode === 'shared'
         ? Object.fromEntries(s.collaborators.flatMap((q) => (q.player ? [[q.id, q.player]] : [])))
@@ -999,8 +1000,8 @@ export function Editor({
             {!flat && (
               <p>
                 {t(
-                  'Drag a placement preview to turn around the blue stud. Aim near a second post to connect it, or release elsewhere to keep one pivot. Scroll to turn by 10°. Red means blocked. Green marks a connection and a hollow ring marks a free end. Hold Alt while turning to skip alignment.',
-                  '拖动放置预览，绕蓝色接点旋转。靠近第二个接点即可连接，在其他空位松开可保留单个转轴。滚轮每次旋转 10°。红色表示有阻挡。绿色表示已连接，空心圆表示未连接。旋转时按住 Alt 可关闭辅助对齐。',
+                  'Drag the preview around the blue stud or scroll to turn freely. Hold Alt while dragging to skip alignment. Select a part, then click a terminal and a stud to connect them. Green means connected, hollow means open, amber shows an adjustment and red means blocked. Esc cancels.',
+                  '拖动预览可绕蓝色接点旋转，也可用滚轮自由旋转。按住 Alt 拖动可关闭辅助对齐。选中元件后，依次点击接线端和接点即可连接。绿色表示已连接，空心表示未连接，橙色表示需调整，红色表示有阻挡。按 Esc 取消。',
                 )}
               </p>
             )}

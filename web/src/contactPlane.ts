@@ -1,10 +1,10 @@
 import { Vector3 } from 'three'
-import { contacts } from './board'
+import { contacts, mountHeight } from './board'
 import { studPins } from './cables'
 import { mountIndex } from './mounts'
 import { hasAnchor } from './studFit'
 import { faceMatrix } from './panelPose'
-import type { Board, Device, Part } from './types'
+import type { Board, Device, Part, StudJoint } from './types'
 
 // Stacked studs share a node within a face. Coincident design coordinates
 // on another board or its reverse side have no electrical contact.
@@ -68,6 +68,23 @@ function keysFor(p: Part, board: Board | undefined, top: number[]) {
 
 export function topPinKey(p: Part, pin: number, board?: Board) {
   return keysFor(p, board, contacts(p, true))[pin]
+}
+
+// A wire's top contacts can belong to different boards. Resolve the same
+// face and lattice point as the circuit, excluding unseated, isolated ends.
+export function topSeat(board: Board, host: Part, top: number, pin: number): StudJoint | undefined {
+  const key = topPinKey(host, top, board)
+  const split = key.lastIndexOf('|')
+  if (split < 0 && key.startsWith('@')) return
+  const plane = split < 0 ? '' : key.slice(0, split)
+  const face = (host.studs ?? [host]).find((s) => planeOf(s) === plane)
+  const [x, z] = key
+    .slice(split + 1)
+    .split(',')
+    .map(Number)
+  if (!face || !hasAnchor(board, face, x, z)) return
+  const { boardId, under } = face
+  return { pin, x, y: face.y + mountHeight(host), z, ...(boardId && { boardId }), ...(under && { under }) }
 }
 
 // A module's mechanical neighborhood also includes each stud clip.

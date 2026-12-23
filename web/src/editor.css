@@ -256,8 +256,58 @@ main:has(.hotbar) .bottom.end .zoom-view {
   width: 11px;
   height: 11px;
   padding: 0;
-  background: #92ffda;
-  box-shadow: 0 0 8px #45ffbc;
+  --post: #72f5b1;
+  background: var(--post);
+  box-shadow: 0 0 0 2px #103544b8, 0 0 8px var(--post);
+}
+.board-hints .socket {
+  width: 15px;
+  height: 15px;
+}
+.board-hints .open {
+  --post: #f1f6ff;
+  background: transparent;
+  box-shadow: inset 0 0 0 3px var(--post), 0 0 0 2px #103544b8;
+}
+.board-hints .seated {
+  --post: #72f5b1;
+}
+.board-hints .chosen {
+  --post: #5db8ff;
+}
+.board-hints .adjusted {
+  --post: #ffc05d;
+}
+.board-hints .blocked {
+  --post: #ff786c;
+}
+.board-hints :is(.blocked, .adjusted):not(.post)::before {
+  content: '';
+  display: inline-block;
+  margin-right: 6px;
+  width: 8px;
+  height: 8px;
+  background: var(--post);
+  border-radius: 50%;
+}
+.choosing-stud canvas {
+  cursor: crosshair;
+}
+.choosing-stud .part-context,
+.disconnect-terminal[hidden] {
+  display: none;
+}
+.disconnect-terminal {
+  position: absolute;
+  translate: -50% -50%;
+  background: #333845fa;
+  box-shadow: var(--shadow);
+  height: 30px;
+  font-size: 13px;
+  font-weight: 750;
+}
+.disconnect-terminal:hover {
+  background: #475166;
 }
 @media (max-width: 1000px) {
   .hotbar {

@@ -25,7 +25,7 @@ function put(board: Board, x: number, z: number, angle: number, suppress = false
   const [dx, dz] = spin(18, 12, angle)
   return panelAlongRay(board, [p], down(x + dx, z + dz), 0, undefined, undefined, angle, suppress)!
 }
-test('two exposed sockets pick an exact orientation inside 8 degrees, one allows free rotation', () => {
+test('two exposed sockets pick an exact orientation within reach, one allows free rotation', () => {
   const board = { ...open, parts: [wire(0), wire(24)] }
   const fitted = put(board, 62, 1, radians(7))
   assert.ok(fitted.valid)
@@ -35,9 +35,13 @@ test('two exposed sockets pick an exact orientation inside 8 degrees, one allows
     fitted.group!.slice(1).map((p) => p.studs![1]),
     [0, 24].map((z) => ({ pin: 1, boardId: 'P', x: 60, y: 0, z })),
   )
-  const free = put(board, 60, 0, radians(9))
+  assert.equal(put(board, 60, 0, radians(9)).group!.length, 3)
+  const a = radians(20)
+  const centered = put(board, 60 - 12 * Math.sin(a), 12 - 12 * Math.cos(a), a)
+  assert.equal(centered.group!.length, 3)
+  const free = put(board, 60, 0, radians(16))
   assert.ok(free.valid)
-  assert.ok(Math.abs(free.part.yaw! - radians(9)) < 1e-8)
+  assert.ok(Math.abs(free.part.yaw! - radians(16)) < 1e-8)
   assert.equal(free.group!.length, 2)
   const far = put(board, 66.1, 0, 0)
   assert.equal(far.group!.length, 1)
@@ -192,7 +196,7 @@ test('moving a plate moves a remote lead by post index, and cannot overstretch i
   assert.deepEqual(proposal.group![1].lead!.ends[1].face, { x: 60, z: 0, boardId: 'P' })
   assert.equal(put(board, 96, 0, 0, true, q).valid, false)
 })
-test('only a small vertical error can be aligned before a second socket seats', () => {
+test('roll alone cannot disqualify a nearby socket', () => {
   const p = wire(0)
   function fit(tilt: number) {
     const a = radians(tilt)
@@ -215,7 +219,7 @@ test('only a small vertical error can be aligned before a second socket seats', 
     return put(b, 61, 0, 0)
   }
   assert.equal(fit(3.9).group!.length, 2)
-  assert.equal(fit(4.1).group!.length, 1)
+  assert.equal(fit(4.1).group!.length, 2)
 })
 test('edges may touch within roundoff. Solid overlaps are rejected in either order', () => {
   const free = { ...plate, loose: true, panel: { ...defaultPanel, fixed: false } }

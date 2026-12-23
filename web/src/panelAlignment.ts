@@ -70,7 +70,6 @@ function panelSites(board: Board, parts: Part[], proposed: Pose) {
     if (pins.length <= 2 * part.studs.length) continue
     let matrix = poseOf(board, part)
     const normal = new Vector3(0, 1, 0).transformDirection(matrix)
-    if (Math.abs(normal.y) < vertical) continue
     const under = normal.y < 0 ? true : undefined
     if (under && fn.faces !== 2) continue
     const current = liveSwing(board, part, pins, matrix)
@@ -78,7 +77,7 @@ function panelSites(board: Board, parts: Part[], proposed: Pose) {
     for (let pin = 0; pin * 2 < pins.length; pin++) {
       if (part.studs.some((j) => j.pin === pin)) continue
       const point = new Vector3(pins[2 * pin], 0, pins[2 * pin + 1]).applyMatrix4(matrix)
-      if (Math.abs(point.y - proposed.y + (under ? 2 : 0)) > 2 + eps) continue
+      if (Math.abs(point.y - proposed.y + (under ? 2 : 0)) > reach + eps) continue
       if (
         Math.hypot(point.x - proposed.x, point.z - proposed.z) >
         Math.hypot(fn.cols - 1, fn.rows - 1) * pitch + reach
@@ -115,7 +114,7 @@ function distance(a: Pose, b: Pose) {
   return Math.hypot(a.x - b.x, a.z - b.z)
 }
 // Look along the exact circle swept by the second socket. Only lattice
-// vectors of that length can mate, even when an angle is within tolerance.
+// vectors of that length can mate, even when a nearby post is within reach.
 function secondAngles(panel: Part, first: Match, second: Site, angle: number, add: (a: number) => void) {
   const { cols, rows } = panelOf(panel)
   const dx = second.point.x - first.site.point.x,
@@ -123,7 +122,9 @@ function secondAngles(panel: Part, first: Match, second: Site, angle: number, ad
   const radius = Math.hypot(dx, dz) / pitch
   if (radius < eps || radius > Math.hypot(cols - 1, rows - 1) + eps) return
   const [start] = spin(dx / pitch, dz / pitch, -angle)
-  const spread = radius * 2 * Math.sin(tolerance / 2)
+  // When both posts can move, their initial errors may point in opposite directions.
+  const correction = first.site.locked ? reach : 2 * reach
+  const spread = correction / pitch
   const min = Math.max(-first.u / pitch, Math.ceil(start - spread - eps))
   const max = Math.min(cols - 1 - first.u / pitch, Math.floor(start + spread + eps))
   for (let i = min; i <= max; i++) {
@@ -133,7 +134,7 @@ function secondAngles(panel: Part, first: Match, second: Site, angle: number, ad
       if (first.v / pitch + k < 0 || first.v / pitch + k >= rows) continue
       const a = wrapYaw(Math.atan2(k, i) - Math.atan2(dz, dx))
       const delta = Math.abs(wrapYaw(a - angle))
-      if (delta <= tolerance + eps && 2 * radius * pitch * Math.sin(delta / 2) <= reach + eps) add(a)
+      if (2 * radius * pitch * Math.sin(delta / 2) <= correction + eps) add(a)
     }
   }
 }
@@ -214,7 +215,7 @@ export function alignPanel(
         if (!site.locked) {
           const [dx, dz] = spin(m.u, m.v, pose.angle)
           const gap = Math.hypot(pose.x + dx - site.point.x, pose.z + dz - site.point.z, pose.y - next.y)
-          if (!locked.length && gap > reach + eps) continue
+          if (gap > reach + eps) continue
           closest = Math.min(closest, gap)
           furthest = Math.max(furthest, gap)
         }

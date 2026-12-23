@@ -41,16 +41,16 @@ test('no anchor means no ghost, including the complete wire over empty ground', 
     1,
   )
 })
-test('angular gate acts on the secondary socket, fixed plates are never nudged', () => {
+test('distance alone identifies the secondary socket, fixed plates are never nudged', () => {
   const angle = (8 * Math.PI) / 180
   assert.equal(aim(36, 12, angle)!.part.studs!.length, 2)
-  assert.equal(aim(36, 12, angle + 0.001)!.part.studs!.length, 1)
+  assert.equal(aim(36, 12, angle + 0.001)!.part.studs!.length, 2)
   const shifted = { ...plate, panelOffset: [2, 0] as [number, number] }
   const result = aim(36, 12, 0, { ...board, parts: [shifted] })!
   assert.equal(result.part.studs?.length, 1)
   assert.equal(result.group, undefined)
 })
-test('a near miss previews a correction only on a movable board, subject to tilt and distance', () => {
+test('a near miss previews a correction only on a movable board, within 3D distance', () => {
   function fit(dx: number, y: number) {
     const host = {
       ...plate,
@@ -67,12 +67,14 @@ test('a near miss previews a correction only on a movable board, subject to tilt
   assert.equal(ok.group?.[1].y, 0)
   assert.deepEqual(ok.group?.[1].panelOffset, [0, 0])
   assert.equal(fit(6.01, 0).part.studs?.length, 1)
-  assert.equal(fit(0, 2.01).part.studs?.length, 1)
+  assert.equal(fit(0, 2.01).part.studs?.length, 2)
   const short = { ...wire, model: 'wire_2' }
   const host = { ...plate, x: 48, loose: true, panel: { ...defaultPanel, fixed: false } }
   for (const [angle, count] of [
     [3.99, 2],
-    [4.01, 1],
+    [4.01, 2],
+    [25, 2],
+    [27, 1],
   ]) {
     const b = { ...board, parts: [{ ...host, y: 12 * Math.tan((angle * Math.PI) / 180) }] }
     assert.equal(placeAlongRay(b, [short], ray(36, 12), 0)?.part.studs?.length, count)

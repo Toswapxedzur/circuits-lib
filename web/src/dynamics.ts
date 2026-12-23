@@ -27,6 +27,7 @@ export interface PhysicalPart {
   caseCells?: boolean
   mount?: { host: string; port: string; u?: number; v?: number; w?: number; twist?: number }
   free?: boolean
+  releaseRotation?: BodyState['rotation']
   grab?: { local: V3; target: V3; turn: number }
   pan?: number
   tilt?: number

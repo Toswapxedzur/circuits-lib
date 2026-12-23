@@ -85,10 +85,48 @@ export function spinOf(board: Board, p: Part) {
   if (rotor && builtIn(p)) return rotor.angle / (2 * Math.PI)
 }
 
+// A new cross-board constraint can bring a moving assembly exactly back
+// to its authored pose. Comparing serialized poses alone would keep the old
+// runtime position until the next tick (or indefinitely while paused).
+function newlySeated(board: Board, old?: Map<string, Part>) {
+  const affected = new Set<string>()
+  if (!old) return affected
+  const index = mountIndex(board)
+  const links = new Map<string, Part[]>()
+  for (const q of board.parts) {
+    if (!q.studs?.some((s) => s.boardId !== q.boardId)) continue
+    const prior = old.get(q.id)
+    const added = q.studs.some(
+      (s) =>
+        !prior?.studs?.some(
+          (t) =>
+            t.pin === s.pin &&
+            t.boardId === s.boardId &&
+            t.under === s.under &&
+            t.x === s.x &&
+            t.y === s.y &&
+            t.z === s.z,
+        ),
+    )
+    for (const s of q.studs) {
+      if (!s.boardId || !index.byId.get(s.boardId)?.loose) continue
+      if (!links.has(s.boardId)) links.set(s.boardId, [])
+      links.get(s.boardId)!.push(q)
+      if (added) affected.add(s.boardId)
+    }
+  }
+  for (const id of affected)
+    for (const q of links.get(id) ?? []) {
+      affected.add(q.id)
+      for (const s of q.studs!) if (s.boardId && links.has(s.boardId)) affected.add(s.boardId)
+    }
+  return affected
+}
 export function reconcile(board: Board, runtime?: PhysicalState, previous?: Board): PhysicalState {
   const next: PhysicalState = { bodies: {}, rotors: {}, reeds: {} }
   const old = previous && new Map(previous.parts.map((p) => [p.id, p]))
   const rig = interfaces(board.parts)
+  const seated = newlySeated(board, old)
   for (const p of board.parts) {
     const q = old?.get(p.id)
     const same =
@@ -100,6 +138,7 @@ export function reconcile(board: Board, runtime?: PhysicalState, previous?: Boar
         p.z === q.z &&
         p.turn === q.turn &&
         p.yaw === q.yaw &&
+        JSON.stringify(p.releaseRotation) === JSON.stringify(q.releaseRotation) &&
         p.boardId === q.boardId &&
         p.under === q.under &&
         JSON.stringify(p.panelOffset) === JSON.stringify(q.panelOffset))
@@ -132,12 +171,18 @@ export function reconcile(board: Board, runtime?: PhysicalState, previous?: Boar
         !old ||
         (p.ejected
           ? q?.ejected
-          : same && (hinged ? !shifted && JSON.stringify(q?.studs) === JSON.stringify(p.studs) : q?.loose))
+          : !seated.has(p.id) &&
+            same &&
+            (hinged ? !shifted && JSON.stringify(q?.studs) === JSON.stringify(p.studs) : q?.loose))
       const body = (next.bodies[p.id] = (keep && runtime?.bodies[p.id]) || initialBody(board, p))
       // Detached parts reserve their original post but launch from its current frame.
       if (p.boardId && (!keep || !runtime?.bodies[p.id])) {
         if (host?.panel) {
-          const frame = faceMatrix({ ...board, runtime: shifted ? undefined : runtime }, host, p.under)
+          const frame = faceMatrix(
+            { ...board, runtime: shifted || seated.has(host.id) ? undefined : runtime },
+            host,
+            p.under,
+          )
           const rot = new Quaternion().setFromRotationMatrix(frame)
           body.position = new Vector3(...body.position).applyMatrix4(frame).toArray()
           body.rotation = new Quaternion(...body.rotation).premultiply(rot).normalize().toArray()
@@ -235,6 +280,14 @@ export function validateDynamics(board: Board) {
   for (const p of board.parts) {
     if (p.yaw !== undefined)
       check(snap && typeof p.yaw === 'number' && Math.abs(p.yaw) <= Math.PI && !p.mount && !p.lead, 'yaw')
+    if (p.releaseRotation !== undefined)
+      check(
+        snap &&
+          !!p.free &&
+          vector(p.releaseRotation, [-1.001, 1.001], 4) &&
+          Math.abs(Math.hypot(...p.releaseRotation) - 1) <= 0.0001,
+        'release rotation',
+      )
     if (p.panelOffset !== undefined)
       check(
         snap && !!p.panel && vector(p.panelOffset, p.loose ? [-100000, 100000] : [-12, 12], 2),

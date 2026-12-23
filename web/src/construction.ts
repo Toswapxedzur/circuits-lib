@@ -15,6 +15,8 @@ export type Placement = {
   pivot?: import('three').Vector3
   part: Part
   valid: boolean
+  adjusted?: boolean
+  conflict?: string
   reason?: string
   group?: Part[]
 }

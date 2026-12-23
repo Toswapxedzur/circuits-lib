@@ -361,8 +361,16 @@ final class WebCircuit {
             }
             case "caseCells" -> require(bool(part, key)
                     && Set.of("battery", "battery_3v").contains(string(part, "model")));
+            case "releaseRotation" -> {
+                require(bool(part, "free"));
+                double norm = 0;
+                for (double v : vector(part, key, 4, 1.001)) norm += v * v;
+                require(Math.abs(Math.sqrt(norm) - 1) <= 0.0001);
+            }
             case "free" -> require(bool(part, key) && loose(part)
-                    && Set.of("probe", "hooks", "magnet", "rotor", "battery_cell").contains(string(part, "model")));
+                    && !part.has("boardId") && !part.has("lead") && !part.has("mount")
+                    && (Set.of("probe", "hooks", "magnet", "rotor", "battery_cell").contains(string(part, "model"))
+                        || CATALOG.get(string(part, "model")).pins.length > 0));
             case "mount" -> {
                 JsonObject mount = object(part, key);
                 require(!loose(part) && !part.has("driver") && !part.has("joint"));

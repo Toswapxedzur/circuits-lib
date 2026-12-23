@@ -12,7 +12,11 @@ Click a plate with the cursor to edit it, or choose **Parts → Baseboard** to p
 
 Choose an ordinary part and drag its preview around the blue stud. Aim the other end toward a post on either board. A green marker shows a seated terminal. A hollow ring shows an open terminal. With one post connected the part can swing. A second post on the same board fixes its angle. On separate boards each post remains a pivot, so a free board can turn while a glued board stays put.
 
-Alignment can correct up to 8° horizontally and 4° vertically. A second stud must be within 6 scene units of the moving socket. When dragging a new part, point near the target stud to connect it. A nearby free board can move up to 6 scene units, with 2 units of vertical correction at most. One stud spacing is 12 units. Hold **Alt/Option** while turning to skip assistance. Use **M** while dragging to reposition a board or lift a part for a new placement. You can also bring a board up to an open terminal.
+Automatic alignment looks within **6 scene units** in 3D, half the spacing between studs. Aim the moving end near the target. The nearest fit that preserves existing connections wins. A movable board can turn around an earlier wire to accept a second one. Amber markers preview an adjustment. If the second end cannot fit, you can keep just the first pivot wherever the part clears its neighbors.
+
+With the cursor (**0**), select a component and click a terminal marker. Click a stud within **one stud spacing** to connect or retarget it, choose **Disconnect** to release that terminal, or press **Esc** to cancel. Releasing the last terminal leaves a loose part. Select it again to reconnect. Long wires have mounting sockets at the ends and extra top posts for stacking.
+
+Scroll for continuous fine rotation. Drag around the pivot for a larger sweep. Hold **Alt/Option** while turning to skip assistance. Use **M** while dragging to reposition a board or lift a part for a new placement. You can also bring a board up to an open terminal.
 
 ## Placement settings
 
@@ -100,7 +104,7 @@ The first offline cache contains about 28 MB of raw files, including the embedde
 | Action | Mouse, touch or keyboard |
 | --- | --- |
 | Inventory | **E** opens Parts. Search and press **Enter** to equip the first result. Hover over a part and press **1–9** to assign a slot. **0** returns to the cursor. Hold **Q** for a temporary cursor. |
-| Place | Click a stud. Scroll in 10° increments or press **R** for a quarter turn and use **[** or **]** to change the anchored terminal. While placing or dragging, **R** or the wheel turns the part, group or cable end. **Tab** cycles available depths and Alt-scroll changes layers. Hold **M** and drag a straight wire to draw a run. |
+| Place | Click a stud. Scroll for fine rotation or press **R** for a quarter turn and use **[** or **]** to change the anchored terminal. While placing or dragging, **R** or the wheel turns the part, group or cable end. **Tab** cycles available depths and Alt-scroll changes layers. Hold **M** and drag a straight wire to draw a run. |
 | Edit | Drag a part to move it or a cable end to reconnect it. With an empty hand, Option/Alt-click picks a part and Option/Alt-drag copies it. With a part in hand, Option/Alt-click replaces a compatible part. |
 | Select | Command/Ctrl-click toggles a part. Command/Ctrl-drag selects every part the box touches. Delete removes selected parts. Undo with Command/Ctrl + Z and redo with Command/Ctrl + Y. Group with Command/Ctrl + G and ungroup with Command/Ctrl + U. |
 | Navigate | Left-drag empty space to look around in place and Alt-drag empty space to pan. The editor has a 50° vertical field of view. **WASD** moves horizontally. **Space** rises and **Shift** descends. Pinch or Ctrl-scroll to zoom. **F** focuses the selection or fits the board. **T** switches to top view. |

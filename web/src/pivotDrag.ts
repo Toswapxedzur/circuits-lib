@@ -1,7 +1,17 @@
 import { Plane, Vector3, type Matrix4, type Ray } from 'three'
-import { anchorPoints } from './board'
+import { anchorPoints, contacts } from './board'
 import { captureRadius, placementEpsilon, heading, wrapYaw, type StudJoint } from './studTypes'
 import type { Board, Part } from './types'
+
+// Top-only posts in a long wire can carry a stack, but do not provide
+// sockets underneath. Always map the picked contact by its local position.
+export function bottomSocket(part: Part, topPin: number) {
+  const top = contacts(part, true),
+    bottom = contacts(part, false)
+  for (let i = 0; i < bottom.length; i += 2)
+    if (bottom[i] === top[2 * topPin] && bottom[i + 1] === top[2 * topPin + 1]) return i / 2
+  return -1
+}
 
 // Compact single-face placements have implicit sockets. Keep the actual
 // selected socket even when the next ray passes over a different board.

@@ -1,4 +1,5 @@
 import { studFits, hasAnchor, type Aim } from './studFit'
+import { obstruction } from './clearance'
 import { previewScene } from './pivotDrag'
 import { shaftSeat } from './interfaces'
 import { Matrix3, Ray, Vector3 } from 'three'
@@ -307,7 +308,11 @@ function seatPlacement(
   let blocked: Placement | undefined
   for (const { part, shifts } of studFits(b, placed[0], first, options)) {
     const result = check(part, shifts)
-    if (result.valid) return result
+    if (result.valid) {
+      result.adjusted = shifts.length > 0
+      return result
+    }
+    result.conflict = obstruction(previewScene(b, [part, ...shifts]), part)?.id
     blocked = result
   }
   return blocked!

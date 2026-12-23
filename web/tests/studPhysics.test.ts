@@ -226,3 +226,34 @@ test('two links form a four-bar mechanism and hold the far panel parallel', asyn
     sim.dispose()
   }
 })
+
+test('the solved second wire stays seated alongside the first while the simulated assembly moves', async () => {
+  const { connectTerminal } = await import('../src/terminalEdit')
+  const { drop } = await import('../src/construction')
+  const a = 0.08
+  const right = {
+    ...mobile,
+    yaw: a,
+    panelOffset: [-12 * Math.sin(a), 12 * (1 - Math.cos(a))] as [number, number],
+  }
+  const extra = { ...wire, id: 'second', z: 24, studs: [{ ...wire.studs![0], z: 24 }] }
+  const before = scene(plate, wire, right, extra)
+  const fit = connectTerminal(before, extra, 1, { ...wire.studs![1], z: 24 })
+  assert.ok(fit.valid && fit.adjusted)
+  const b = drop(before, fit.group!)
+  const physics = new BoardPhysics(bullet)
+  try {
+    let runtime = reconcile(b, reconcile(before), before)
+    let worst = 0
+    for (let i = 0; i < 90; i++) {
+      runtime = {
+        ...runtime,
+        bodies: physics.advance({ ...b, runtime }, 1 / 60, { b: { force: [0, 0, 5], torque: [0, 1, 0] } }),
+      }
+      for (const p of b.parts) if (p.studs) worst = Math.max(worst, error({ ...b, runtime }, p))
+    }
+    assert.ok(worst < 0.001, 'worst gap ' + worst)
+  } finally {
+    physics.dispose()
+  }
+})

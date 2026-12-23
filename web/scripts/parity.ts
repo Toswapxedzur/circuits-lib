@@ -1,3 +1,5 @@
+import { connectTerminal, disconnectTerminal } from '../src/terminalEdit'
+import { drop } from '../src/construction'
 import { twoPanels } from '../tests/studFixture'
 import { readFileSync } from 'node:fs'
 import { PhysicalWorld } from '../src/sim/physicalWorld'
@@ -107,7 +109,24 @@ impact.parts.push({
   z: 48,
   impulse: [-12, -4, 0],
 })
+const paired = twoPanels()
+const second = paired.parts.at(-1)!
+const open = disconnectTerminal(paired, second, 1)
+assert.ok(open.valid)
+const angle = 0.08
+const plate = paired.parts[1]
+const swung = drop(paired, [
+  open.part,
+  { ...plate, yaw: angle, panelOffset: [-12 * Math.sin(angle), 12 * (1 - Math.cos(angle))] },
+])
+const fit = connectTerminal(swung, open.part, 1, second.studs![1])
+assert.ok(fit.valid && fit.adjusted)
+const solved = drop(swung, fit.group!)
+const released = disconnectTerminal(drop(paired, [open.part]), open.part, 0)
+assert.ok(released.valid)
 const cases: [Board, number][] = [
+  [solved, 12],
+  [{ ...drop(paired, [released.part]), title: 'Detached wire' }, 4],
   [twoPanels(), 8],
   [placementPlanesFixture(), 3],
   [protectedSensor, 3],

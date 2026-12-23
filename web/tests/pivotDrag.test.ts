@@ -4,7 +4,7 @@ import { Matrix4, PerspectiveCamera, Ray, Vector3 } from 'three'
 import { anchorPoints } from '../src/board'
 import { defaultPanel, panelOrigin } from '../src/panels'
 import { reconcile } from '../src/worldModel'
-import { firstPivot, PivotDrag, previewScene } from '../src/pivotDrag'
+import { bottomSocket, firstPivot, PivotDrag, previewScene } from '../src/pivotDrag'
 import { heading } from '../src/studTypes'
 import { viewport, type SceneProps } from '../src/viewport'
 import type { Renderer } from '../src/render'
@@ -14,6 +14,14 @@ const wire: Part = { id: 'rod', model: 'wire_6', x: 54, y: 5, z: 60, turn: 0 }
 const down = (x: number, z: number) => new Ray(new Vector3(x, 90, z), new Vector3(0, -1, 0))
 const near = (actual: number, expected: number) =>
   assert.ok(Math.abs(actual - expected) < 1e-6, actual + ' vs ' + expected)
+
+test('on a rotated long wire only the first and last top contacts have bottom sockets', () => {
+  const part = { ...wire, turn: 3, yaw: 0.412 }
+  assert.deepEqual(
+    [0, 1, 2, 3, 4, 5].map((pin) => bottomSocket(part, pin)),
+    [0, -1, -1, -1, -1, 1],
+  )
+})
 
 test('a long wire sweeps about either socket on an arbitrarily tilted underside', () => {
   const face = new Matrix4()
@@ -84,8 +92,13 @@ test('left drag sweeps a placement shadow to a 3–4–5 pair without rotating t
       else Reflect.deleteProperty(globalThis, key)
     })
   }
+  const overlays: HTMLElement[] = []
   const canvas = Object.assign(new EventTarget(), {
-    parentElement: { append() {} },
+    parentElement: {
+      append(el: HTMLElement) {
+        overlays.push(el)
+      },
+    },
     setPointerCapture() {},
     clientWidth: 800,
     clientHeight: 600,
@@ -174,16 +187,22 @@ test('left drag sweeps a placement shadow to a 3–4–5 pair without rotating t
   )
   props.board = board
   tick()
-  // A wheel notch rotates freely without seeking a distant post.
+  // Even individual sub-pixel wheel deltas turn freely beside an exact pair.
   at('pointermove', 24, 60)
-  canvas.dispatchEvent(Object.assign(new Event('wheel'), { deltaY: 100 }))
-  tick()
-  assert.ok(shadow)
-  near(heading(shadow), Math.PI / 18)
+  const wheel = (deltaY: number) => {
+    canvas.dispatchEvent(Object.assign(new Event('wheel'), { deltaY }))
+    tick()
+    assert.ok(shadow)
+    return heading(shadow)
+  }
+  near(wheel(0.5), Math.PI / 9000)
+  near(wheel(4.25), (4.75 * Math.PI) / 4500)
+  near(wheel(-1), (3.75 * Math.PI) / 4500)
+  near(wheel(96.25), Math.PI / 45)
   assert.equal((shadow as Part).studs?.length, 1)
   at('pointerdown', 24, 60)
   at('pointerup', 24, 60)
-  near(heading(placed), Math.PI / 18)
+  near(heading(placed), Math.PI / 45)
   assert.deepEqual(view.capture(), start)
   // Multi-root groups keep their quarter-turn path.
   props.carry = { move: false, parts: [wire, { ...wire, id: 'other', z: 84 }] }
@@ -219,6 +238,85 @@ test('left drag sweeps a placement shadow to a 3–4–5 pair without rotating t
   near(heading(placed), Math.atan2(3, 4))
   assert.equal(placed.studs?.length, 2)
   assert.equal(placed.grab, undefined)
+  // Explicit edits address bottom pin 1 on the six-post wire, even though
+  // the visible contact at this end has top index 5.
+  props.selected = wire.id
+  const yaw = 0.54
+  const tilted = {
+    ...beam,
+    x: 24 + 30 * Math.cos(yaw),
+    z: 60 - 30 * Math.sin(yaw),
+    yaw,
+    studs: [firstPivot(beam)],
+  }
+  props.board = { ...board, parts: [tilted] }
+  const [, , freeX, freeZ] = anchorPoints(tilted)
+  const edits: Board[] = []
+  props.change = (next) => {
+    edits.push(next)
+    props.board = next
+  }
+  const click = (x: number, z: number) => {
+    at('pointerdown', x, z)
+    at('pointerup', x, z)
+  }
+  const disconnect = overlays.find((el) => el.className === 'disconnect-terminal')!
+  const end = () => {
+    pick = { id: wire.id, point: new Vector3(freeX, 5, freeZ) }
+    click(freeX, freeZ)
+    pick = null
+  }
+  end()
+  assert.equal(disconnect.hidden, true)
+  at('pointermove', 72, 24)
+  assert.ok(shadow)
+  near(heading(shadow), Math.atan2(3, 4))
+  const escape = Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' })
+  root.dispatchEvent(escape)
+  tick()
+  assert.ok(escape.defaultPrevented)
+  assert.equal(shadow, null)
+  assert.equal(edits.length, 0)
+  end()
+  click(120, 96)
+  assert.equal(edits.length, 0)
+  at('pointermove', 72, 24)
+  const proposal = shadow
+  click(72, 24)
+  assert.equal(edits.length, 1)
+  assert.deepEqual(edits[0].parts[0], proposal)
+  pick = { id: wire.id, point: new Vector3(72, 5, 24) }
+  click(72, 24)
+  assert.equal(disconnect.hidden, false)
+  disconnect.onclick!(new Event('click') as PointerEvent)
+  tick()
+  assert.equal(edits.length, 2)
+  assert.deepEqual(
+    edits[1].parts[0].studs?.map((s) => s.pin),
+    [0],
+  )
+  pick = { id: wire.id, point: new Vector3(24, 5, 60) }
+  click(24, 60)
+  assert.equal(disconnect.hidden, false)
+  disconnect.onclick!(new Event('click') as PointerEvent)
+  tick()
+  assert.equal(edits[2].parts[0].loose, true)
+  assert.equal(edits[2].parts[0].free, true)
+  click(24, 60)
+  pick = null
+  click(24, 60)
+  assert.equal(edits[3].parts[0].studs?.[0].pin, 0)
+  assert.ok(!edits[3].parts[0].loose && !edits[3].parts[0].free)
+  // Dragging a selected socket still draws wire without starting a socket edit.
+  props.board = { ...board, parts: [{ ...beam, model: 'resistor', x: 36 }] }
+  pick = { id: wire.id, point: new Vector3(24, 5, 60) }
+  at('pointerdown', 24, 60)
+  pick = null
+  at('pointermove', 24, 96)
+  at('pointerup', 24, 96)
+  assert.ok(edits[4].parts.some((p) => p.model.startsWith('wire_')))
+  assert.equal(disconnect.hidden, true)
+  props.selected = null
   // M moves an already displaced loose board without losing its local grip.
   const loose = { ...panel, loose: true, panel: { ...defaultPanel, fixed: false } }
   props.board = { ...board, noBase: true, parts: [loose] }

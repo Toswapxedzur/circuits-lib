@@ -142,6 +142,7 @@ const up = new T.Vector3(0, 1, 0)
 export function initialBody(board: Board, p: Part): BodyState {
   const rotation = new T.Quaternion().setFromAxisAngle(up, (p.turn * Math.PI) / 2 + (p.yaw ?? 0))
   const position = new T.Vector3(p.x + (p.panelOffset?.[0] ?? 0), p.y, p.z + (p.panelOffset?.[1] ?? 0))
+  if (p.free && p.releaseRotation) rotation.fromArray(p.releaseRotation).normalize()
   let velocity: V3 = p.impulse ?? [0, 0, 0]
   if (p.ejected) {
     // Start clear of the open bay and launch along the tray toward the board.

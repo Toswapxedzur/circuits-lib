@@ -1,3 +1,4 @@
+import { contacts } from './board'
 import { isPivotBody } from './studTypes'
 import { ledModels } from './ledColors'
 import { Matrix4, Ray, Vector3 } from 'three'
@@ -277,7 +278,15 @@ export function validateMounts(board: Board) {
     )
       throw Error('Invalid battery case')
     const g = p.grab
-    if (p.free !== undefined && (!p.loose || p.free !== true || !physicalTools.has(p.model)))
+    if (
+      p.free !== undefined &&
+      (!p.loose ||
+        p.free !== true ||
+        p.boardId ||
+        p.lead ||
+        p.mount ||
+        (!physicalTools.has(p.model) && (needsMount(p.model) || !contacts(p, false).length)))
+    )
       throw Error('Invalid free body')
     if (
       g !== undefined &&

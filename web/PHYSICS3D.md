@@ -6,6 +6,8 @@ The same [stepping code](src/sim/physicalWorld.ts) drives local, Cloud and Live 
 
 [Placement](src/studFit.ts) matches local sockets to face addresses. A single attachment or a part spanning several boards creates a dynamic body. Bullet hinges hold the socket center and normal while leaving yaw free. [Joint projection](src/studPhysics.ts) closes small solver errors. With multiple posts on the same face the fitted part travels with its board. The solver disables collision within a hinge pair, including payload rigidly carried by the host panel.
 
+[Connection trials](src/studTrial.ts) use current 3D socket distances, then solve the mounting constraints of the affected assembly in a temporary copy. Each panel can translate and turn in the saved board format. Each spanning part keeps its length and pivots. A damped least-squares solve closes the post gaps before solid and cable checks. A failed trial leaves the running world unchanged. This is a positional solve, with Bullet stepping the accepted assembly during play. The final release stores the full orientation for tilted and underside parts.
+
 [Cable limits](src/cableLimits.ts) use the live socket positions. Slack permits relative motion. A taut cable pulls on free boards and applies a turning force to parts on a single stud. The saved route and live route must both fit the cable length.
 
 ## Controls

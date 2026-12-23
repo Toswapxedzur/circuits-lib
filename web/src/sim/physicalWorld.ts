@@ -17,6 +17,8 @@ const dt = 1 / 60
 // collision world. The same stepping code runs in a browser worker and Node.
 export class PhysicalWorld {
   private physics?: BoardPhysics
+  private layout?: Part[]
+  private joints?: string
   constructor(private readonly bullet: () => ReturnType<typeof loadBullet> = loadBullet) {}
 
   async advance(board: Board, state: PhysicalState, readings: Readings, paused = false) {
@@ -50,6 +52,16 @@ export class PhysicalWorld {
     const rotary = Object.keys(state.rotors).length > 0
     const switches = board.parts.some((p) => p.model === 'reed')
     if (!mobile && (paused || (!rotary && !switches))) return state
+    if (mobile && this.layout !== board.parts) {
+      // Bullet keeps contact manifolds and hinge impulses between steps.
+      // A released wire must not inherit the old hinge's collision history.
+      const joints = JSON.stringify(
+        board.parts.filter((p) => p.studs || p.free).map((p) => [p.id, p.studs, p.free]),
+      )
+      if (this.joints !== joints) this.dispose()
+      this.layout = board.parts
+      this.joints = joints
+    }
     if (mobile) this.physics ??= new BoardPhysics(await this.bullet())
     const rig = interfaces(board.parts)
     let runtime = state
@@ -82,5 +94,7 @@ export class PhysicalWorld {
   dispose() {
     this.physics?.dispose()
     this.physics = undefined
+    this.layout = undefined
+    this.joints = undefined
   }
 }

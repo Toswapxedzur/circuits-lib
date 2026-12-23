@@ -3,6 +3,10 @@ import { language } from './i18n'
 // Translate protocol and validation messages only at the presentation boundary.
 // Keep diagnostics and serialized projects independent of the viewer's language.
 const chinese: Record<string, string> = {
+  'Cannot align without breaking a connection': '无法在保留现有连接的情况下对齐',
+  'Stud out of reach': '接点太远',
+  'No connection here': '此处没有连接',
+  'Beyond cable length': '超过线长',
   'Invalid physical board finish': '底板材质或颜色无效',
   'Invalid physical part': '元件无效',
   'Place loose accessories on the board': '请将独立配件放在拼装板上',
