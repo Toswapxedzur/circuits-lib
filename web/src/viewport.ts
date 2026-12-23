@@ -56,7 +56,7 @@ import type { Board, EditorProps, Part, StudJoint } from './types'
 import { loadGraphics, type CameraPosition, type Graphics } from './viewSettings'
 
 import { framePlayer, playerPose, type Perspective, type PlayerPose } from './player'
-export type View = 'horizon' | 'focus' | 'fit' | 'top' | 'closer' | 'farther'
+export type View = 'horizon' | 'focus' | 'fit' | 'top'
 export interface SceneProps extends EditorProps {
   perspective?: Perspective
   skin?: number
@@ -80,6 +80,8 @@ export interface SceneProps extends EditorProps {
   crank?: (id: string, rate: number) => void
   dragging?: (active: boolean) => void
   rotateKey?: string
+  zoomKey?: string
+  zoomPreview?: boolean
   rotation?: RotationSettings
   spin?: (turn: number) => void
   carry?: Carry
@@ -157,6 +159,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     distance = 0,
     width = 0,
     height = 0
+  let zoomCode: string | undefined
   const altHeld = () => keys.has('AltLeft') || keys.has('AltRight')
   const shiftHeld = () => keys.has('ShiftLeft') || keys.has('ShiftRight')
   let gesture: Gesture | undefined, hover: Vector2 | undefined
@@ -628,6 +631,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       elevation = (8.6 * Math.PI) / 180
     }
     camera.clearViewOffset()
+    camera.zoom = 1
     camera.fov = 50
     camera.near = 0.25
     camera.far = 300000
@@ -667,12 +671,20 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     camera.setViewOffset(width, height, (width * centerX) / 2, (-height * offsetY) / 2, width, height)
     framePlayer(camera, eye, yaw, elevation, perspective())
   }
-  let zoomTarget: number | undefined
-  function zoom(ratio: number) {
-    zoomTarget = clamp((zoomTarget ?? distance) * ratio, 22, 190000)
+  // Keep fit and bookmarks at 1×. Scaling the off-axis offset as well
+  // as the focal length keeps the centre pixel on the same world ray.
+  function magnify(zoom: number) {
+    if (camera.zoom === zoom) return
+    const view = camera.view
+    if (view?.enabled) {
+      view.offsetX *= zoom / camera.zoom
+      view.offsetY *= zoom / camera.zoom
+    }
+    camera.zoom = zoom
+    camera.updateProjectionMatrix()
+    dirty = true
   }
   function view(v: View) {
-    if (v === 'focus' || v === 'top' || v === 'fit' || v === 'horizon') zoomTarget = undefined
     if (v === 'focus') {
       travel.reset()
       const { board, selected, selection } = props()
@@ -685,25 +697,26 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       camera.clearViewOffset()
       camera.updateProjectionMatrix()
       position()
-    } else if (v === 'fit' || v === 'top' || v === 'horizon') fit(v === 'top', v === 'horizon')
-    else zoom(v === 'closer' ? 0.81 : 1 / 0.81)
+    } else fit(v === 'top', v === 'horizon')
   }
   function capture(): CameraPosition | undefined {
     if (!width || !height || !distance || props().board.mode !== '3d') return
     const v = camera.view
     return {
       target: target.toArray(),
-      distance: zoomTarget ?? distance,
+      distance,
       yaw,
       elevation,
       // Preserve the off-axis projection used by fit, even after resizing.
-      offset: v?.enabled ? [v.offsetX / v.fullWidth, v.offsetY / v.fullHeight] : [0, 0],
+      offset: v?.enabled
+        ? [v.offsetX / v.fullWidth / camera.zoom, v.offsetY / v.fullHeight / camera.zoom]
+        : [0, 0],
     }
   }
   function restore(saved: CameraPosition) {
     if (!width || !height || props().board.mode !== '3d') return
-    zoomTarget = undefined
     travel.reset()
+    magnify(1)
     target.fromArray(saved.target)
     yaw = saved.yaw
     elevation = saved.elevation
@@ -1331,14 +1344,13 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     dirty = true
   }
   function pan(dx: number, dy: number) {
-    const scale = (2 * distance * Math.tan((camera.fov * Math.PI) / 360)) / height
+    const scale = (2 * distance * Math.tan((camera.fov * Math.PI) / 360)) / (height * camera.zoom)
     target.add(new Vector3(-dx, dy, 0).applyQuaternion(camera.quaternion).multiplyScalar(scale))
     position()
   }
   function look(dx: number, dy: number) {
     // Rotate the view in place, including across either pole. Keep the
     // orbit-style bookmark format by deriving its target from this eye.
-    zoomTarget = undefined
     yaw -= dx * 0.005
     elevation += dy * 0.005
     target.copy(eye).sub(new Vector3().setFromSphericalCoords(distance, Math.PI / 2 - elevation, yaw))
@@ -1447,7 +1459,6 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       const [a, b] = pointers.values()
       pointers.set(e.pointerId, pos)
       const [c, d] = pointers.values()
-      zoom(a.distanceTo(b) / Math.max(1, c.distanceTo(d)))
       pan((c.x + d.x - a.x - b.x) / 2, (c.y + d.y - a.y - b.y) / 2)
       return
     }
@@ -1744,7 +1755,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
             props().spin?.((props().turn + Math.sign(wheel) + 4) % 4)
           wheel = 0
         }
-      } else if (!props().flying) zoom(Math.exp(clamp(e.deltaY * (e.deltaMode ? 0.04 : 0.0015), -1, 1)))
+      }
     },
     { ...options, passive: false },
   )
@@ -1790,6 +1801,13 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         if (e.target instanceof Element && e.target.closest('button,summary,[role=button]')) return
         e.preventDefault()
       }
+      // Match the painted letter across keyboard layouts. Track the physical
+      // key for release even if modifiers or the input language change.
+      if (e.key?.toLowerCase() === (props().zoomKey ?? 'z')) {
+        if (!e.repeat) zoomCode = e.code
+        e.preventDefault()
+        return
+      }
       keys.add(e.code)
       dirty = true
     },
@@ -1800,6 +1818,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     (e) => {
       if (gesture?.sweep && e.code === 'Key' + (props().rotateKey ?? 'r').toUpperCase())
         gesture.sweep.resume = gesture.prev
+      if (e.code === zoomCode) zoomCode = undefined
       keys.delete(e.code)
       dirty = true
     },
@@ -1809,6 +1828,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     'blur',
     () => {
       keys.clear()
+      zoomCode = undefined
       travel.reset()
       pointers.clear()
       cancel()
@@ -1858,20 +1878,12 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         framePlayer(camera, eye, yaw, elevation, perspective())
         dirty = true
       }
-      if (reset) zoomTarget = undefined
-      if (zoomTarget !== undefined) {
-        const factor = !reduced || reduced.matches ? 1 : 1 - Math.exp(-dt * 25)
-        distance += (zoomTarget - distance) * factor
-        if (Math.abs(zoomTarget - distance) < 0.05) {
-          distance = zoomTarget
-          zoomTarget = undefined
-        }
-        position()
-      }
       if (s.blocked || document.activeElement?.matches('input,textarea,select,[contenteditable]')) {
         keys.clear()
+        zoomCode = undefined
         travel.reset()
       }
+      magnify(s.zoomPreview || zoomCode !== undefined ? 2 : 1)
       if (prev?.flying !== s.flying) travel.reset()
       const space = keys.has('Space')
       const vertical = Number(space) - Number(shiftHeld())

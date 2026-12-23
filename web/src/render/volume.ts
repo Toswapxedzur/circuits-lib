@@ -1,6 +1,6 @@
 import * as T from 'three'
 import type { airOf } from '../illumination'
-import { exposure, type RadiantSource } from './lights'
+import { emittedExposure, exposure, type RadiantSource } from './lights'
 
 // Reconstruct the measured flux, never a new beam. One additive strip per
 // free flight and one surface kernel per impact. Width is the sampling
@@ -102,7 +102,7 @@ void main(){
   }
 }`
 
-type Sources = Pick<RadiantSource, 'gain' | 'segments'>[]
+type Sources = (Pick<RadiantSource, 'gain' | 'segments'> & { daylight?: boolean })[]
 export const stride = 23
 
 // The worker writes the exact vertex attributes used by both optical passes.
@@ -114,11 +114,12 @@ export function packVolume(sources: Sources) {
   const local = new T.Vector3()
   let offset = 0
   for (const source of sources) {
+    const scale = source.gain * (source.daylight ? exposure : emittedExposure)
     for (const s of source.segments) {
       if (s.pencil && !s.normal) continue
       s.origin.toArray(a, offset)
       s.point.toArray(a, offset + 3)
-      const power = s.startPower * source.gain * exposure
+      const power = s.startPower * scale
       for (let c = 0; c < 3; c++) a[offset + 6 + c] = power * s.color[c]
       a[offset + 9] = 2 * Math.sqrt(s.solidAngle)
       a[offset + 10] = s.travelled

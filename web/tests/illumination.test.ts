@@ -5,7 +5,8 @@ import { invalidPlacementIndex, devices } from '../src/board'
 import { airOf } from '../src/illumination'
 import { paths, beamWidth } from '../src/lightPaths'
 import { activeSources } from '../src/render/lights'
-import { Volume } from '../src/render/volume'
+import { LightingEncoder } from '../src/render/lightingFrame'
+import { stride, Volume } from '../src/render/volume'
 import { detectorColor } from '../src/render/optics'
 import { createSolver } from '../src/sim/spice'
 import { validate } from '../src/worlds'
@@ -189,6 +190,26 @@ test('voltage changes actual ray energy, sensor reading and display by component
   near(drive('lamp_6v', { voltage: -3, current: -0.05 }), 0.25)
   near(drive('rgb', { voltage: -3, current: -0.01 }), 0)
   near(drive('laser', { voltage: 0.88, current: 0.004 }), 0)
+})
+
+test('only powered rays get the extra display exposure, even with reflected daylight', () => {
+  const readings = { lamp: { voltage: 5, current: 0.1 } }
+  const samples = [0, 0.5, 1].map((ambient) => {
+    const b = { ...sunFixture('photo'), ambient }
+    b.parts = [...b.parts, { ...lamp, x: 0 }]
+    const [lit] = activeSources(b, readings)
+    const frame = new LightingEncoder().encode(b, readings)!
+    const offset = lit.segments.length * stride
+    const sky = ambient ? paths(b).daylight() : []
+    if (ambient) assert.ok(sky.length > 0)
+    assert.equal(frame.volume.length, offset + sky.length * stride)
+    near(frame.volume[6], Math.fround(lit.segments[0].startPower * lit.gain * lit.segments[0].color[0] * 3.2))
+    for (const [i, ray] of sky.entries())
+      near(frame.volume[offset + i * stride + 6], Math.fround(ray.startPower * ray.color[0] * ambient * 1.6))
+    return frame.volume.slice(0, offset)
+  })
+  assert.deepEqual(samples[0], samples[1])
+  assert.deepEqual(samples[1], samples[2])
 })
 
 test('a shaded solar panel receives redirected daylight only when sunlight reaches the mirror', () => {

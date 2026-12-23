@@ -2,7 +2,10 @@ import type { Board, Readings } from '../types'
 import { drive } from '../emitterPower'
 import { brightness, emission, lightSourceId, paths, type Light, type Segment } from '../lightPaths'
 
+// Display exposure only. Electrical drive, ray power and detector readings
+// stay in simulation units, including after reflections and fibre transport.
 export const exposure = 1.6
+export const emittedExposure = 2 * exposure
 export const ambientResponse = 0.47
 export type RadiantSource = Light & { gain: number; segments: Segment[] }
 

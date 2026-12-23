@@ -62,7 +62,7 @@ export class LightingEncoder {
     const active = activeSources(board, readings)
     const gain = board.ambient ?? 1
     const sky = gain && board.parts.length ? paths(board).daylight() : []
-    const sources = sky.length ? [...active, { gain, segments: sky }] : active
+    const sources = sky.length ? [...active, { gain, segments: sky, daylight: true }] : active
     const last = this.last
     if (
       !force &&

@@ -88,6 +88,9 @@ test('laser rays carry their own RGB and power, and a dark source leaves no halo
   const readings = { laser: { ...power, current: 0.01 } }
   optics.update(b, readings)
   const beams = scene.children.find((m) => m instanceof T.InstancedMesh && m.count === 2) as T.InstancedMesh
+  const material = beams.material as T.ShaderMaterial
+  assert.equal(material.blendSrc, T.OneFactor)
+  assert.equal(material.blendDst, T.OneFactor)
   close(beams.instanceColor!.getZ(1), 0.5 * 0.92 * drive('laser', readings.laser))
   close(beams.instanceColor!.getX(1), 0)
   assert.equal(overlay(b, readings, 'light').length, 2)

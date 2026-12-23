@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 
-import { Trash2, Copy, Aperture, Box, Focus, Layers, Minus, Plus, Sun, MousePointer2, X } from 'lucide-react'
+import { Trash2, Copy, Aperture, Box, Focus, Layers, ZoomIn, Sun, MousePointer2, X } from 'lucide-react'
 import { invalidPlacementIndex, rotateSnap, terminals } from './board'
 
 import { displaySun } from './viewSettings'
@@ -64,6 +64,7 @@ export function Editor({
   const twoFingerTap = useRef(0)
   const lockRequested = useRef(false)
   const [keys, bind] = useState(readKeys)
+  const [previewZoom, setPreviewZoom] = useState(false)
   const [rotation, setRotation] = useState(readRotation)
   function adjustRotation(next: typeof rotation) {
     setRotation(next)
@@ -293,7 +294,7 @@ export function Editor({
   function view(type: View) {
     if (flat) fit((v) => v + 1)
     else {
-      if (!['closer', 'farther'].includes(type)) setPerspective('first')
+      setPerspective('first')
       controls.current?.view(type)
     }
   }
@@ -431,6 +432,8 @@ export function Editor({
       }
     },
     rotateKey: keys.rotate,
+    zoomKey: keys.zoom,
+    zoomPreview: menu === 'view' && previewZoom,
     rotation,
     perspective,
     skin,
@@ -528,7 +531,10 @@ export function Editor({
       if (e.key.toLowerCase() === keys.cursor || e.code === 'Key' + keys.cursor.toUpperCase())
         temporary(false)
     }
-    const blur = () => temporary(false)
+    const blur = () => {
+      temporary(false)
+      setPreviewZoom(false)
+    }
     window.addEventListener('keyup', release)
     window.addEventListener('blur', blur)
     return () => {
@@ -536,6 +542,9 @@ export function Editor({
       window.removeEventListener('blur', blur)
     }
   }, [keys.cursor])
+  useEffect(() => {
+    if (menu !== 'view') setPreviewZoom(false)
+  }, [menu])
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.isComposing || e.keyCode === 229) return
@@ -664,7 +673,7 @@ export function Editor({
     <main
       data-theme="dark"
       onTouchStartCapture={(e) => {
-        // Wait for a tap to finish so pinch zoom and two-finger pans keep working.
+        // Wait for a tap to finish so two-finger pans keep working.
         twoFingerTap.current =
           !menu && e.touches.length === 2 && e.target instanceof Element && !e.target.closest('.editorUi')
             ? performance.now()
@@ -743,7 +752,11 @@ export function Editor({
             </div>
           )
         })}
-      <div hidden={present} className="editorUi">
+      <div
+        hidden={present}
+        className="editorUi"
+        style={menu === 'view' && previewZoom ? { opacity: 0 } : undefined}
+      >
         {menu && <div className="dismiss" onClick={close} />}
         {/* Lesson progress and audio stay active while playing. */}
         <GameMenu
@@ -913,26 +926,28 @@ export function Editor({
                 close()
               }}
             />
-            <div className="row">
-              <button
-                onClick={() => {
-                  view('closer')
-                  close()
-                }}
-              >
-                <Plus />
-                {t('Zoom in', '放大')}
-              </button>
-              <button
-                onClick={() => {
-                  view('farther')
-                  close()
-                }}
-              >
-                <Minus />
-                {t('Zoom out', '缩小')}
-              </button>
-            </div>
+            <button
+              className="entry"
+              style={{ touchAction: 'none' }}
+              onPointerDown={(event) => {
+                if (event.button !== 0 || !event.isPrimary) return
+                event.currentTarget.setPointerCapture(event.pointerId)
+                setPreviewZoom(true)
+              }}
+              onLostPointerCapture={() => setPreviewZoom(false)}
+              onKeyDown={(event) => {
+                if (event.key === ' ' || event.key === 'Enter') {
+                  event.preventDefault()
+                  setPreviewZoom(true)
+                }
+              }}
+              onKeyUp={() => setPreviewZoom(false)}
+              onBlur={() => setPreviewZoom(false)}
+            >
+              <ZoomIn />
+              {t('Hold to zoom 2×', '按住放大 2 倍')}
+              <kbd>{keys.zoom.toUpperCase()}</kbd>
+            </button>
             <button
               className="entry"
               onClick={() => {
@@ -1025,8 +1040,8 @@ export function Editor({
                     '拖动引脚即可接线，也可依次点击导线的起点和终点。按住 Shift 画斜线，按住 Alt 拖动可断开连接。选中元件可设置运动方式，选中导线可设置刚性。',
                   )
                 : t(
-                    'Left-drag empty space to look around, or Alt-drag there to pan. Move with WASD, rise with Space and descend with Shift. Double-click empty space to center. Pinch or Ctrl-scroll to zoom.',
-                    '在空白处按住左键拖动原地转向，Alt 拖动平移。WASD 移动，空格上升，Shift 下降。双击空白处居中，双指捏合或 Ctrl + 滚轮缩放。',
+                    'Left-drag empty space to look around, or Alt-drag there to pan. Move with WASD, rise with Space and descend with Shift. Double-click empty space to center.',
+                    '在空白处按住左键拖动原地转向，Alt 拖动平移。WASD 移动，空格上升，Shift 下降。双击空白处居中。',
                   )}
             </p>
             {!flat && (
@@ -1096,6 +1111,7 @@ export function Editor({
                   ]),
               [t('Rotate', '旋转'), keys.rotate.toUpperCase()],
               [t('Change pin', '切换引脚'), '[ ]'],
+              ...(!flat ? [[t('Hold to zoom 2×', '按住放大 2 倍'), keys.zoom.toUpperCase()]] : []),
               [t('Focus or fit', '聚焦或适应窗口'), keys.fit.toUpperCase()],
               [t('Instruments', '仪器'), keys.lab.toUpperCase()],
               [t('History', '历史记录'), keys.history.toUpperCase()],

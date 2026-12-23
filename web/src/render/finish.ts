@@ -9,8 +9,15 @@ uniform sampler2D colorMap;
 uniform sampler2D airMap;
 uniform bool hasAir;
 vec3 sceneColor(vec2 uv) {
-  vec3 base=texture2D(colorMap,uv).rgb;
-  if(hasAir) base+=(1.-base)*(1.-exp(-texture2D(airMap,uv).rgb));
+  // The main target also accumulates full-resolution laser cores.
+  vec3 base=min(texture2D(colorMap,uv).rgb,vec3(1.));
+  if(hasAir) {
+    // Unit slope at zero energy on any background. Only roll off as the
+    // sum approaches white, without darkening the ambient image.
+    vec3 room=1.-base;
+    vec3 energy=texture2D(airMap,uv).rgb;
+    base+=room*(1.-exp(-energy/max(room,vec3(.00001))));
+  }
   return base;
 }
 uniform highp sampler2D depthMap;

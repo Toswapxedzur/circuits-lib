@@ -1,6 +1,6 @@
 import { opticalResponse } from './surfaceAppearance'
 import { baseboardSurface } from './baseboard'
-import { exposure, ambientResponse } from './lights'
+import { emittedExposure, exposure, ambientResponse } from './lights'
 
 // Baked skylight already shades every texel. Apply sky and detector shading in
 // display RGB, intentionally bypassing Three's default PBR/tone mapping path.
@@ -162,7 +162,7 @@ void main() {
     #else
       vec3 carried = radiance*(.55+.45*step(aperture.x-.001,localPoint.x));
     #endif
-    vec3 glow = carried*${exposure};
+    vec3 glow = carried*${emittedExposure};
     float strength = 1.-exp(-max(glow.r,max(glow.g,glow.b)));
     surface = surface*(1.-.7*strength)+glow*(.36+.64*texel.rgb);
     texel.a = mix(texel.a,1.,strength);
@@ -172,7 +172,7 @@ void main() {
     vec2 edge=abs(windowFace?q.xy:q.xz);
     bool onFace=windowFace ? (front>.99 && abs(q.z)<.001) : q.y>=0.;
     bool exposed=onFace && max(edge.x,edge.y)<=aperture.w+.001;
-    if(exposed) surface+=(.36+.64*texel.rgb)*radiance*${exposure};
+    if(exposed) surface+=(.36+.64*texel.rgb)*radiance*${emittedExposure};
   #endif
   float peak=max(surface.r,max(surface.g,surface.b));
   if (peak>.78) surface*=(.78+.2*(1.-exp(-5.*(peak-.78))))/peak;

@@ -4,7 +4,7 @@ import { airOf, sourceSize } from '../illumination'
 import * as T from 'three'
 import type { Board, Part, Reading, Readings } from '../types'
 import { brightness, onDetector, paths } from '../lightPaths'
-import { activeSources, ambientResponse, exposure, type RadiantSource } from './lights'
+import { activeSources, ambientResponse, emittedExposure, type RadiantSource } from './lights'
 export { emission, sourcePose } from '../lightPaths'
 
 // Artwork frames use the measured magnitude, just like the strip in the
@@ -76,7 +76,7 @@ function material() {
     transparent: true,
     depthWrite: false,
     blending: T.CustomBlending,
-    blendSrc: T.OneMinusDstColorFactor,
+    blendSrc: T.OneFactor,
     blendDst: T.OneFactor,
     vertexShader: `
       varying vec2 coord;
@@ -112,7 +112,11 @@ function material() {
         vec3 color = colorOut * (1. + .22 * (1. - smoothstep(0., .58, coord.y)));
         vec3 light = (color * core + colorOut * (scattering*70.) * exp(-5. * coord.x * coord.x))
           * fade * exp(-extinction*travel);
-        gl_FragColor = vec4(light * ${exposure}, 1.);
+        // Limit an overbright core before additive blending. Normalizing
+        // the combined image would dim the paint underneath a colored ray.
+        vec3 energy = light * ${emittedExposure};
+        float peak = max(energy.r, max(energy.g, energy.b));
+        gl_FragColor = vec4(energy / max(1., peak), 1.);
       }
     `,
   })

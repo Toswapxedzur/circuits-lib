@@ -122,6 +122,7 @@ test('local graphics and named camera recall preserve fit offset and project in 
   let frame: FrameRequestCallback
   const globals = {
     window: new EventTarget(),
+    Element: class {},
     document: { createElement: () => ({ remove() {} }) },
     requestAnimationFrame: (next: FrameRequestCallback) => {
       frame = next
@@ -158,7 +159,12 @@ test('local graphics and named camera recall preserve fit offset and project in 
     },
   } as unknown as Renderer
   let current = board
-  const viewport3D = viewport(canvas, renderer, () => ({ board: current, resetView: 0 }) as SceneProps)
+  let blocked = false
+  const viewport3D = viewport(
+    canvas,
+    renderer,
+    () => ({ board: current, resetView: 0, blocked }) as SceneProps,
+  )
   frame!(performance.now())
   const saved = viewport3D.capture()!
   const screen = viewport3D.projectPoint(54, 2, 42)!
@@ -179,9 +185,48 @@ test('local graphics and named camera recall preserve fit offset and project in 
   viewport3D.restore(loadBookmarks('a')[0])
   assert.deepEqual(viewport3D.capture(), saved)
   assert.deepEqual(viewport3D.projectPoint(54, 2, 42), screen)
+  const key = (type: string, modifiers = {}) => {
+    window.dispatchEvent(Object.assign(new Event(type), { code: 'KeyZ', key: 'z', ...modifiers }))
+    frame!(performance.now())
+  }
+  key('keydown', { metaKey: true })
+  key('keydown', { ctrlKey: true })
+  assert.equal(camera.zoom, 1)
+  key('keydown')
+  key('keydown', { repeat: true })
+  assert.equal(camera.zoom, 2)
+  const magnified = viewport3D.projectPoint(54, 2, 42)!
+  assert.ok(Math.abs(magnified[0] - 420 - 2 * (screen[0] - 420)) < 1e-6)
+  assert.ok(Math.abs(magnified[1] - 340 - 2 * (screen[1] - 340)) < 1e-6)
+  for (const ctrlKey of [true, false]) {
+    canvas.dispatchEvent(Object.assign(new Event('wheel'), { deltaY: -120, ctrlKey }))
+    frame!(performance.now())
+    assert.equal(camera.zoom, 2)
+    assert.deepEqual(viewport3D.capture(), saved)
+  }
+  key('keyup')
+  assert.equal(camera.zoom, 1)
+  assert.deepEqual(viewport3D.projectPoint(54, 2, 42), screen)
+  key('keydown', { key: 'y', code: 'KeyZ' })
+  assert.equal(camera.zoom, 1)
+  key('keyup', { key: 'y', code: 'KeyZ' })
+  key('keydown', { key: 'Z', code: 'KeyY' })
+  assert.equal(camera.zoom, 2)
+  key('keyup', { key: 'y', code: 'KeyY' })
+  assert.equal(camera.zoom, 1)
+  key('keydown')
+  key('blur')
+  assert.equal(camera.zoom, 1)
+  key('keydown')
+  blocked = true
+  frame!(performance.now())
+  blocked = false
+  frame!(performance.now())
+  assert.equal(camera.zoom, 1)
+  assert.deepEqual(viewport3D.capture(), saved)
   // A finish-only edit keeps the current camera. Resizing, including
   // undo and redo, fits the new plate even without an explicit reset.
-  viewport3D.view('closer')
+  viewport3D.view('top')
   const close = viewport3D.capture()
   current = { ...board, finish: 'red' }
   frame!(performance.now())
@@ -392,9 +437,13 @@ test('adding the temporary cursor preserves customized shortcut letters', async 
     if (old) Object.defineProperty(globalThis, 'localStorage', old)
     else Reflect.deleteProperty(globalThis, 'localStorage')
   })
-  const { cursor, ...other } = readKeys()
+  const { cursor, zoom, ...other } = readKeys()
+  assert.equal(zoom, 'z')
   assert.deepEqual(other, prior)
   assert.equal(cursor, 'v')
+  prior.rotate = 'z'
+  assert.equal(readKeys().rotate, 'z')
+  assert.equal(readKeys().zoom, 'c')
 })
 
 import { bayYaw, glassOrigin, presets, supportHeight, groundY } from '../src/scenery'

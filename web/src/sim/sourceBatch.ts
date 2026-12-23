@@ -62,7 +62,7 @@ export function batchFrame(board: Board, active: NonNullable<ReturnType<typeof b
   const guide = paths(board)
   const gain = board.ambient ?? 1
   const daylight = gain ? guide.daylight() : []
-  const sky = packVolume([{ segments: daylight, gain }])
+  const sky = packVolume([{ segments: daylight, gain, daylight: true }])
   const volume = new Float32Array(active.reduce((n, s) => n + s.volume.length, sky.length))
   let offset = 0
   for (const s of active) {
