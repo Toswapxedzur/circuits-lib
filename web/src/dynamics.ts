@@ -1,3 +1,4 @@
+import { isColorLed } from './ledColors'
 export type V3 = [number, number, number]
 export interface BodyState {
   position: V3
@@ -83,13 +84,12 @@ export interface PhysicalBoard {
 
 // Only emitters with a defined beam angle also accept a source half-width.
 export function beamWidthRange(model: string): readonly [number, number] | undefined {
+  if (isColorLed(model)) return [1, 180]
   switch (model) {
     case 'lamp':
     case 'lamp_3v':
     case 'lamp_6v':
       return [1, 360]
-    case 'led':
-    case 'led_green':
     case 'signal':
     case 'rgb':
       return [1, 180]

@@ -246,7 +246,8 @@ test('fixed-eye look and vertical controls keep placement, pan and selection sep
     getBoundingClientRect: () => ({ width: 800, height: 600, left: 0, top: 0 }),
   }) as unknown as HTMLCanvasElement
   let edits = 0,
-    boxes = 0
+    boxes = 0,
+    onHandle = false
   const props = {
     board,
     tool: '',
@@ -273,7 +274,7 @@ test('fixed-eye look and vertical controls keep placement, pan and selection sep
         return []
       },
       pick() {
-        return null
+        return onHandle ? { id: 'gen', channel: 'crank', point: new Vector3() } : null
       },
     } as unknown as Renderer,
     () => props,
@@ -352,7 +353,29 @@ test('fixed-eye look and vertical controls keep placement, pan and selection sep
   assert.equal(edits, 0)
   drag({}, false)
   assert.equal(edits, 1)
+
+  // Pressing the crank never enters move or camera drag mode. A cancelled
+  // pointer, loss of focus, and disposing the scene all release the drive.
+  const rates: number[] = []
+  props.tool = ''
+  props.board = { ...board, parts: [{ id: 'gen', model: 'generator', x: 36, z: 30, y: 0, turn: 0 }] }
+  props.crank = (_id, rate) => rates.push(rate)
+  const pointer = (type: string, clientX = 400) =>
+    canvas.dispatchEvent(Object.assign(new Event(type), { pointerId: 4, button: 0, clientX, clientY: 300 }))
+  const before = tick()
+  onHandle = true
+  pointer('pointerdown')
+  pointer('pointermove', 435)
+  assert.equal(tick().yaw, before.yaw)
+  pointer('pointercancel')
+  pointer('pointerdown')
+  root.dispatchEvent(new Event('blur'))
+  pointer('pointerdown')
+  pointer('lostpointercapture')
+  pointer('pointerdown')
   controller.dispose()
+  assert.deepEqual(rates, [0.75, 0, 0.75, 0, 0.75, 0, 0.75, 0])
+  assert.equal(edits, 1)
 })
 
 test('adding the temporary cursor preserves customized shortcut letters', async (t) => {

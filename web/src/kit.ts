@@ -1,4 +1,5 @@
-import type { Board } from './types'
+import { ledModels } from './ledColors'
+import type { Board, Part } from './types'
 import { catalog, terminals } from './board'
 import { isFibreSource, isFibreTarget } from './fibre'
 import { standWidths } from './stands'
@@ -8,10 +9,13 @@ const standRow = (model: string) => standWidths.map((width) => model + '_' + wid
 // Keep matching ratings and accessories together in the drawer.
 export const families = {
   Power: 'battery battery_3v battery_cell coin jack generator solar_panel transformer fuse breaker',
-  Light: 'laser spotlight led led_green rgb lamp lamp_3v lamp_6v signal',
-  Optics: 'collimator photodiode mirror splitter lens ' + standRow('tube'),
-  Panels: standWidths.map((w) => `panel_h_${w} panel_v_${w} panel_dual_${w}`).join(' '),
-  Motion: 'motor slowmotor fan servo_compact servo_heavy servo_b servo_f solenoid electromagnet gate pump winch',
+  Light: 'laser spotlight ' + ledModels.join(' ') + ' rgb lamp lamp_3v lamp_6v signal',
+  Optics:
+    'collimator photodiode mirror splitter lens optic_base mirror_insert lens_insert splitter_insert glass_insert tube_insert ' +
+    standRow('tube'),
+  Panels: 'baseboard ' + standWidths.map((w) => `panel_h_${w} panel_v_${w} panel_dual_${w}`).join(' '),
+  Motion:
+    'motor slowmotor fan servo_compact servo_heavy servo_b servo_f solenoid electromagnet gate pump winch',
   Instruments: 'voltmeter ammeter digit scope wave counter compass',
   Controls: 'switch press touch knife rocker limit selector relay varres_bar varres_clock varres_tee',
   Sensors: 'tilt vibration reed photo ir fork motion range wet color_sensor rangefinder anemometer barometer',
@@ -38,12 +42,13 @@ const shelves = [
   'recording music alarm space amp radio ic piezo transistor_npn transistor_pnp',
   'diode resistor resistor_1k resistor_5k1 resistor_10k resistor_100k film20 film100 capacitor_small capacitor_small_10',
   'capacitor_medium capacitor_medium_100 capacitor_big capacitor_big_470 wire_1 wire_2 wire_3 wire_4',
-  'wire_5 wire_6 wire_7 mirror splitter lens',
+  'wire_5 mirror wire_6 splitter wire_7 lens optic_base',
   'relay electromagnet solenoid transformer fuse breaker signal gate',
   'bell knife limit rocker selector coin jack inductor',
   'trim bridge crystal fork motion range wet collimator',
   'servo_b servo_f pump winch scope wave counter compass',
   'color_sensor rangefinder anemometer barometer servo_compact servo_heavy',
+  ledModels.filter((m) => m !== 'led' && m !== 'led_green').join(' '),
   standRow('panel_h'),
   standRow('panel_v'),
   standRow('panel_dual'),
@@ -51,7 +56,7 @@ const shelves = [
 ]
 
 export function collection(): Board {
-  const parts = shelves.flatMap((line, row) => {
+  const parts: Part[] = shelves.flatMap((line, row) => {
     const ids = line.split(' ')
     // The largest lens tube overhangs its base by more than one pitch.
     const depth = 2 + row * 3 + Number(row > 0) + Number(row === shelves.length - 1)
@@ -64,5 +69,25 @@ export function collection(): Board {
       return p
     })
   })
-  return { title: 'Complete kit', mode: '3d', cols: 43, rows: 59, parts }
+  for (const [model, host] of [
+    ['mirror_insert', 'optic_base'],
+    ['lens_insert', 'panel_dual_8'],
+    ['splitter_insert', 'panel_dual_12'],
+    ['glass_insert', 'panel_dual_16'],
+    ['tube_insert', 'tube_12'],
+  ]) {
+    const p = parts.find((q) => q.id === host)!
+    if (host !== 'optic_base') p.empty = true
+    parts.push({ id: model, model, mount: { host, port: 'insert' }, turn: 0, x: p.x, y: p.y, z: p.z })
+  }
+  parts.push({
+    id: 'baseboard',
+    model: 'baseboard',
+    x: -72,
+    y: 0,
+    z: 12,
+    turn: 0,
+    panel: { cols: 4, rows: 3, finish: 'clear', faces: 1, fixed: true },
+  } as import('./types').Part)
+  return { title: 'Complete kit', mode: '3d', cols: 43, rows: 62, parts }
 }

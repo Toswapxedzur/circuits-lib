@@ -1,4 +1,4 @@
-import { flexible, cablePieces } from './cables'
+import { flexible, mountedCablePieces } from './cables'
 import * as T from 'three'
 import type { Board, Part } from './types'
 import { animate, bind, type Binding } from './render/models'
@@ -6,6 +6,8 @@ import { cellPose, poseOf, spinOf } from './worldModel'
 import { modelOf, angleOf } from './partState'
 import { bindStand, standBinding } from './stands'
 import { plateSurface, solidSurface } from './opticalMaterials'
+import { initialPlate, panelOf } from './panels'
+import { OpticalPanel, opticalPanel } from './opticalPanel'
 import geometry from './geometry/optical.json'
 
 const vec = () => new T.Vector3()
@@ -45,6 +47,7 @@ type Body = {
   pose: T.Matrix4
   inverse: T.Matrix4
   shape: Solid
+  panel?: OpticalPanel
   aperture?: Aperture
 }
 export type Hit = {
@@ -151,23 +154,27 @@ export class LightGeometry {
   private probe = vec()
   private testPoint = vec()
   private bodies = new Grid<Body>()
+  private wide: Body[] = []
   private volumes = new Map<Part, Body[]>()
   readonly plate: ReturnType<typeof plateSurface>
-  private slab: T.Box3
+  private slab?: OpticalPanel
   readonly panes: Aperture[] = []
   readonly apertures = new Grid<Aperture>()
   readonly bounds: T.Box3
   constructor(board: Board) {
     this.plate = plateSurface(board)
-    this.slab = new T.Box3(vec().set(-6, -2, -6), vec().set(board.cols * 12 - 6, 0, board.rows * 12 - 6))
-    this.bounds = this.slab.clone()
-    this.bounds.max.y = 1
+    if (!board.noBase) this.slab = new OpticalPanel(panelOf(initialPlate(board)))
+    this.bounds = this.slab?.bounds.clone() ?? new T.Box3()
     for (const part of board.parts) {
+      if (part.model === 'baseboard') {
+        this.add(part, part.model, poseOf(board, part))
+        continue
+      }
       // Fitted optical caps are represented by the coupling in fibreRoute.
       // The legacy model is a pair of sleeves on a presentation tray.
       if (part.mount && part.model === 'adapters') continue
       if (flexible(part)) {
-        for (const { name, pose } of cablePieces(board, part)) this.add(part, name, pose)
+        for (const { name, pose } of mountedCablePieces(board, part)) this.add(part, name, pose)
         continue
       }
       const cell = cellPose(board, part)
@@ -224,7 +231,8 @@ export class LightGeometry {
     }
   }
   private add(part: Part, id: string, pose: T.Matrix4, sweep?: T.Box3) {
-    const shape = solid(id)
+    const panel = id === 'baseboard' ? opticalPanel(panelOf(part)) : undefined
+    const shape: Solid = panel ? { bounds: panel.bounds, boxes: [], panes: [], quads: [] } : solid(id)
     if (shape.bounds.isEmpty()) return
     const bounds = shape.bounds.clone().applyMatrix4(pose)
     this.bounds.union(bounds)
@@ -236,6 +244,7 @@ export class LightGeometry {
       pose,
       inverse: pose.clone().invert(),
       shape,
+      panel,
     }
     if (shape.panes.length) {
       const glass = new T.Box3()
@@ -249,7 +258,7 @@ export class LightGeometry {
         // still occupy a thickness when setting the shadow near plane.
         halfDepth: id.startsWith('tube_insert_')
           ? shape.bounds.max.z
-          : id === '$lens'
+          : id === '$lens' || id === 'lens_insert'
             ? 2.5
             : id === 'collimator'
               ? 3
@@ -266,24 +275,23 @@ export class LightGeometry {
       this.panes.push(body.aperture)
     }
     const region = sweep ?? bounds
-    this.bodies.insert(body, region.min, region.max)
+    // A long narrow plate rotating diagonally can cover millions of empty
+    // grid buckets. Check its world box once instead of indexing that area.
+    const dx = cell(region.max.x) - cell(region.min.x) + 1
+    const dz = cell(region.max.z) - cell(region.min.z) + 1
+    if (panel && dx * dz > 1024) this.wide.push(body)
+    else this.bodies.insert(body, region.min, region.max)
     if (!body.cell && solidSurface(part).opacity < 1) {
       if (!this.volumes.has(part)) this.volumes.set(part, [])
       this.volumes.get(part)!.push(body)
     }
   }
-  // The plate and all its studs form a single volume. The slab bounds
-  // also limit the nearest-grid-point test to posts on this board.
   inside(part: Part | undefined, point: T.Vector3) {
-    if (!part) {
-      if (point.y <= 0) return this.slab.containsPoint(point)
-      const onPost = (v: number, end: number) =>
-        v >= -1.5 && v <= end - 4.5 && Math.abs(v - 12 * Math.round(v / 12)) <= 1.5
-      return point.y <= 1 && onPost(point.x, this.slab.max.x) && onPost(point.z, this.slab.max.z)
-    }
+    if (!part) return this.slab?.contains(point) ?? false
     return (
       this.volumes.get(part)?.some((body) => {
         const local = point.clone().applyMatrix4(body.inverse)
+        if (body.panel) return body.panel.contains(local)
         return body.shape.boxes.some((box) => box.containsPoint(local))
       }) ?? false
     )
@@ -343,28 +351,13 @@ export class LightGeometry {
         result.normal = normal.dot(direction) > 0 ? normal.negate() : normal
       }
     }
-    if (ray.intersectBox(this.slab, hit)) record(this.slab)
-    if (Math.min(point.y, origin.y) <= 1 && Math.max(point.y, origin.y) >= 0) {
-      // Only inspect posts in the ray segment at slab height.
-      const t = direction.y ? T.MathUtils.clamp((1 - origin.y) / direction.y, 0, result.distance) : 0
-      const a = ray.at(t, this.probe)
-      const b = direction.y > 0 ? origin : point
-      const stud = this.stud
-      const x0 = Math.max(0, Math.ceil((Math.min(a.x, b.x) - 1.5) / 12))
-      const z0 = Math.max(0, Math.ceil((Math.min(a.z, b.z) - 1.5) / 12))
-      const x1 = Math.min(this.slab.max.x - 6, Math.max(a.x, b.x) + 1.5)
-      const z1 = Math.min(this.slab.max.z - 6, Math.max(a.z, b.z) + 1.5)
-      for (let x = 12 * x0; x <= x1; x += 12)
-        for (let z = 12 * z0; z <= z1; z += 12) {
-          stud.min.set(x - 1.5, 0, z - 1.5)
-          stud.max.set(x + 1.5, 1, z + 1.5)
-          if (ray.intersectBox(stud, hit)) record(stud)
-        }
-    }
+    this.slab?.visit(ray, result.distance, this.probe, this.stud, (box) => {
+      if (ray.intersectBox(box, hit)) record(box)
+    })
     // A body may span several grid cells. A stamp avoids allocating a
     // Set for every ray and is local to this synchronous nearest query.
     const serial = ++this.serial
-    this.bodies.along(ray, result, (b) => {
+    const visit = (b: Body) => {
       if (b.visited === serial) return
       b.visited = serial
       if (
@@ -387,6 +380,12 @@ export class LightGeometry {
       )
         return
       local.copy(ray).applyMatrix4(b.inverse)
+      if (b.panel) {
+        b.panel.visit(local, result.distance, this.probe, this.stud, (box) => {
+          if (local.intersectBox(box, hit)) record(box, b)
+        })
+        return
+      }
       for (const box of b.shape.boxes) if (local.intersectBox(box, hit)) record(box, b)
       if (b.aperture && Math.abs(local.direction.z) > 1e-8)
         for (const pane of b.shape.panes) if (local.intersectBox(pane, hit)) record(pane, b, b.aperture)
@@ -398,7 +397,9 @@ export class LightGeometry {
         )
           record(undefined, b, undefined, quad)
       }
-    })
+    }
+    for (const body of this.wide) visit(body)
+    this.bodies.along(ray, result, visit)
     return result
   }
 }

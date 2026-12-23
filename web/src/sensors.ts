@@ -15,7 +15,7 @@ function movingTargets(board: Board) {
     if (!moving && Math.abs(speed) < 0.1) continue
     const model = part.ejected ? 'battery_cell' : part.model
     const pose = cellPose(board, part) ?? poseOf(board, part)
-    const center = new Vector3(...massProp(model, part.empty).center).applyMatrix4(pose)
+    const center = new Vector3(...massProp(model, part.empty, part.panel).center).applyMatrix4(pose)
     targets.push({ part, center })
   }
   return targets

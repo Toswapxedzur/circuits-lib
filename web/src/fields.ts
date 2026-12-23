@@ -2,6 +2,7 @@ import { interfaces } from './interfaces'
 import { Matrix4, Vector3 } from 'three'
 import { massProp } from './geometry/colliders'
 import { inertia, inertiaScale, motorResistance } from './mechanics'
+import { carriedParts, panelMass } from './panelPayload'
 import { elevation } from './partState'
 import type { Board, Part, Readings, V3, Wrench } from './types'
 import { builtIn, cellPose, massOf, poseOf } from './worldModel'
@@ -17,8 +18,8 @@ interface Source {
 
 const origin: V3 = [0, 0, 0]
 const vec = (a: V3) => new Vector3(...a)
-const centerOf = (pose: Matrix4, model: string, empty?: boolean) =>
-  vec(massProp(model, empty).center).applyMatrix4(pose)
+const centerOf = (pose: Matrix4, model: string, empty?: boolean, panel?: Part['panel']) =>
+  vec(massProp(model, empty, panel).center).applyMatrix4(pose)
 const axisOf = (pose: Matrix4, axis: Part['axis'] = 'y') =>
   new Vector3().setFromMatrixColumn(pose, axis === 'x' ? 0 : axis === 'y' ? 1 : 2).normalize()
 
@@ -88,7 +89,7 @@ export function coilTurns(p: Part) {
 // so its positive pole faces local +Z at zero elevation.
 function dipole(board: Board, p: Part, strength: number): Source {
   const pose = cellPose(board, p) ?? poseOf(board, p)
-  const center = centerOf(pose, p.ejected ? 'battery_cell' : p.model, p.empty)
+  const center = centerOf(pose, p.ejected ? 'battery_cell' : p.model, p.empty, p.panel)
   const at = center.clone()
   const direction = new Vector3(1, 0, 0)
   switch (p.model) {
@@ -238,9 +239,9 @@ function fluidForces(
 ) {
   const state = board.runtime?.bodies[p.id]
   const model = p.ejected ? 'battery_cell' : p.model
-  const props = massProp(model, p.empty)
-  const mass = massOf(p.ejected ? { ...p, model, mass: undefined } : p)
-  const center = centerOf(pose, model, p.empty)
+  const props = p.panel ? panelMass(board, p) : massProp(model, p.empty)
+  const mass = p.panel ? props.mass : massOf(p.ejected ? { ...p, model, mass: undefined } : p)
+  const center = vec(props.center).applyMatrix4(pose)
   const velocity = vec(state?.velocity ?? origin)
   const axis = axisOf(pose, p.axis)
   const rotation = axis.clone().multiplyScalar(spin ?? 0)
@@ -309,7 +310,8 @@ function fanForces(board: Board, p: Part, pose: Matrix4, samples: Samples, speed
   // Signed slip permits windmilling. Calibration at 28 rad/s in still air
   // leaves about 1.5 mN m of nominal motor torque for bearing friction.
   const slip = (speed - axial / 3) / 28
-  const density = board.waterLevel !== undefined && at.y < board.waterLevel ? water : air * airDensityRatio(board)
+  const density =
+    board.waterLevel !== undefined && at.y < board.waterLevel ? water : air * airDensityRatio(board)
   // Thrust accelerates a free housing as the load slows the rotor. Bound
   // their combined impulse by the current slip so a light submerged fan
   // cannot reverse its slip and gain energy in a single explicit step.
@@ -354,7 +356,7 @@ export function fields(board: Board, readings: Readings) {
     if (!loose && !rotor && !target && model !== 'fan') continue
     const pose = p.ejected ? cellPose(board, p)! : poseOf(board, p)
     if (target) {
-      const at = centerOf(pose, p.ejected ? 'battery_cell' : model, p.empty).toArray()
+      const at = centerOf(pose, p.ejected ? 'battery_cell' : model, p.empty, p.panel).toArray()
       steel.push({ id, at, direction: origin, strength: 0 })
     }
     if (model === 'fan') loads[id] = fanForces(board, p, pose, samples, fanSpeed(board, p, readings), apply)
@@ -374,14 +376,17 @@ export function fields(board: Board, readings: Readings) {
 
   // Fixed magnets can pull movable steel and vice versa. Two anchored
   // sources need no constraint reaction in the rigid-body solver.
-  const active = samples.magnets.filter((m) => moving.has(m.id))
-  const fixed = samples.magnets.filter((m) => !moving.has(m.id))
+  const { host } = carriedParts(board)
+  const active = samples.magnets.filter((m) => moving.has(m.id) || host.has(m.id))
+  const fixed = samples.magnets.filter((m) => !moving.has(m.id) && !host.has(m.id))
   for (const [i, m] of active.entries()) {
-    for (let j = 0; j < i; j++) interact(m, active[j], apply)
+    for (let j = 0; j < i; j++)
+      if (!host.has(m.id) || host.get(m.id) !== host.get(active[j].id)) interact(m, active[j], apply)
     for (const other of fixed) interact(m, other, apply)
   }
   for (const target of steel) {
-    for (const m of moving.has(target.id) ? samples.magnets : active) interact(m, target, apply)
+    for (const m of moving.has(target.id) || host.has(target.id) ? samples.magnets : active)
+      if (!host.has(m.id) || host.get(m.id) !== host.get(target.id)) interact(m, target, apply)
   }
 
   // Shaft loads are in N m. A body supported off-center also transfers
@@ -390,9 +395,21 @@ export function fields(board: Board, readings: Readings) {
     const w = forces[p.id]
     if (!w || !moving.has(p.id) || p.loose || p.ejected) continue
     const pose = poseOf(board, p)
-    const arm = centerOf(pose, p.model, p.empty).sub(new Vector3().setFromMatrixPosition(pose))
+    const arm = centerOf(pose, p.model, p.empty, p.panel).sub(new Vector3().setFromMatrixPosition(pose))
     const torque = arm.cross(vec(w.force)).add(vec(w.torque))
     loads[p.id] = torque.dot(axisOf(pose, p.axis)) * inertiaScale
+  }
+  // Transfer propeller thrust and magnetic loads at their actual moment
+  // arms. A launched cell is a separate body, even if its tray is carried.
+  for (const [id, parts] of carriedParts(board).payload) {
+    for (const p of parts) {
+      const w = forces[p.id]
+      if (!w || p.ejected) continue
+      const panel = host.get(p.id)!
+      const center = vec(panelMass(board, panel).center).applyMatrix4(poseOf(board, panel))
+      const arm = centerOf(poseOf(board, p), p.model, p.empty).sub(center)
+      apply(id, vec(w.force), arm.cross(vec(w.force)).add(vec(w.torque)))
+    }
   }
   return { forces, loads, reeds }
 }

@@ -1,4 +1,5 @@
 import type { Part } from './types'
+import { isInsert } from './opticalParts'
 import { validate } from './worlds'
 import type { viewport } from './viewport'
 export type Templates = Record<number, Part[]>
@@ -9,8 +10,29 @@ export function templates(): Templates {
     const stored = JSON.parse(localStorage.getItem(key) ?? '{}')
     for (let i = 1; i <= 9; i++)
       if (stored[i]?.length) {
-        validate({ mode: '3d', cols: 1, rows: 1, title: 'Slot', parts: stored[i] })
-        result[i] = stored[i]
+        try {
+          const slot: Part[] = stored[i]
+          let parts = slot
+          // Inserts are only valid in a stand in saved worlds. Verify a bare
+          // insert template against a temporary compatible seat.
+          if (slot.length === 1 && isInsert(slot[0].model) && !slot[0].mount) {
+            const p = slot[0]
+            const host: Part = {
+              id: 'stand',
+              model: 'panel_dual_12',
+              empty: true,
+              x: p.x,
+              y: 0,
+              z: p.z,
+              turn: p.turn,
+            }
+            parts = [host, { ...p, mount: { host: host.id, port: 'insert' } }]
+          }
+          validate({ mode: '3d', cols: 1, rows: 1, title: 'Slot', parts })
+          result[i] = slot
+        } catch {
+          continue
+        }
       }
   } catch {}
   return result

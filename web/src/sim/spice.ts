@@ -1,3 +1,4 @@
+import { deviceKey } from '../contactPlane'
 import { drive } from '../emitterPower'
 import { Simulation } from 'eecircuit-engine'
 import type { Charges, Device, Readings } from '../types'
@@ -100,7 +101,7 @@ export function compile(input: Device[], temperature = 27) {
   const pins = devices.map((d) => {
     const keys: string[] = []
     for (let j = 0; j + 1 < d.xz.length; j += 2) {
-      keys.push(Math.round(d.xz[j] / 2) + ',' + Math.round(d.xz[j + 1] / 2))
+      keys.push(deviceKey(d, j))
     }
     if (d.kind === 'CONDUCTOR') for (const k of keys) wires.join(keys[0], k)
     return keys

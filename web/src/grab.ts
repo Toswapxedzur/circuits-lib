@@ -1,5 +1,6 @@
 import { Matrix3, Quaternion, Ray, Vector3 } from 'three'
 import { massProp } from './geometry/colliders'
+import { panelMass } from './panelPayload'
 import { modelOf } from './partState'
 import type { Board, Part, Wrench } from './types'
 import { cellPose, massOf, poseOf } from './worldModel'
@@ -36,8 +37,8 @@ export function grabForces(board: Board, forces: Record<string, Wrench>) {
     if (!grab || !body) continue
     const pose = cellPose(board, p) ?? poseOf(board, p)
     const model = p.ejected ? 'battery_cell' : modelOf(board, p)
-    const props = massProp(model, p.empty)
-    const mass = massOf(p.ejected ? { ...p, model, mass: undefined } : p)
+    const props = p.panel ? panelMass(board, p) : massProp(model, p.empty)
+    const mass = p.panel ? props.mass : massOf(p.ejected ? { ...p, model, mass: undefined } : p)
     const inertia = new Vector3(...props.inertia).multiplyScalar(mass / props.mass)
     const q = new Quaternion().setFromRotationMatrix(pose)
     const inv = q.clone().invert()

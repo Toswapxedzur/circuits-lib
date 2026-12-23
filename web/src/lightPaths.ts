@@ -1,3 +1,4 @@
+import { isColorLed, ledModels, ledRGB } from './ledColors'
 import * as T from 'three'
 import { drive } from './emitterPower'
 import type { Readings } from './types'
@@ -18,8 +19,7 @@ export type { Hit } from './lightGeometry'
 export const brightness = (p: Part) => p.brightness ?? 1
 
 const heights = new Map<string, number>([
-  ['led', 10],
-  ['led_green', 10],
+  ...ledModels.map((model) => [model, 10] as const),
   ['rgb', 10],
   ['lamp', 8],
   ['lamp_3v', 8],
@@ -63,8 +63,8 @@ export function emission(p: Part, board?: Board) {
   }
   if (p.tint) return primaries[p.tint]
   if (p.model === 'rgb') return new T.Color().setHSL(p.control ?? 0, 1, 0.55).toArray()
-  if (p.model === 'led_green') return [0.18, 1, 0.32]
-  if (p.model === 'laser' || p.model === 'led') return [1, 0.15, 0.1]
+  if (isColorLed(p.model)) return ledRGB(p.model)
+  if (p.model === 'laser') return [1, 0.15, 0.1]
   return [1, 0.72, 0.28]
 }
 

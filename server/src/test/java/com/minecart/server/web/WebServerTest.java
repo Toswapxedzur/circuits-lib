@@ -693,6 +693,27 @@ class WebServerTest {
         }
     }
 
+    @Test void disconnectStopsHeldCranksAndPreservesAuthoredGeneratorSettings() throws Exception {
+        try (Peer observer = new Peer()) {
+            try (Peer owner = new Peer()) {
+                owner.send("""
+                        {"type":"open","shared":true,"running":false,"tick":10,
+                         "board":{"title":"Cranks","cols":10,"rows":6,"mode":"3d","parts":[
+                          {"id":"a","model":"generator","x":12,"y":0,"z":6,"turn":0,"control":1,"cranking":true},
+                          {"id":"b","model":"generator","x":84,"y":0,"z":6,"turn":0,"control":0.5}]},
+                         "devices":[{"id":"a","kind":"BATTERY","xz":[0,12,24,12],"params":[6,1]},
+                                    {"id":"b","kind":"BATTERY","xz":[72,12,96,12],"params":[3,1]}]}
+                        """);
+                observer.send(join(owner.expect("state").get("room").getAsString(), true));
+                observer.expect("state");
+            }
+            var parts = observer.expect("state").getAsJsonObject("board").getAsJsonArray("parts");
+            assertFalse(parts.get(0).getAsJsonObject().has("cranking"));
+            assertEquals(0, parts.get(0).getAsJsonObject().get("control").getAsDouble());
+            assertEquals(.5, parts.get(1).getAsJsonObject().get("control").getAsDouble());
+        }
+    }
+
     @Test void disconnectReleasesHeldExpansionLimitSwitch() throws Exception {
         try (Peer observer = new Peer()) {
             try (Peer owner = new Peer()) {

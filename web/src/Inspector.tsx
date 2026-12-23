@@ -22,14 +22,13 @@ import {
 import { validate, uid } from './worlds'
 import { measure } from './flat/symbol'
 import { neighbors } from './modules'
-import { focalLength, isOptic, opticYaw, splitRatio } from './opticalParts'
+import { focalLength, isLens, isOptic, isSplitter, opticYaw, splitRatio } from './opticalParts'
 import { PhysicsInspector } from './PhysicsInspector'
 import { DeviceControls, PinMap, deviceAdjustment, toggleLabel } from './DeviceInspector'
-import { StandControls, FibreControls, focusText } from './OpticsInspector'
+import { StandControls, FibreControls, InsertControls, focusText } from './OpticsInspector'
 import { pinLabels } from './expansion'
 import { amplifierGain, isFunctional, radioChannel, soundModel } from './functional'
 import { Numeric } from './PhysicsInputs'
-import { motorResistance } from './mechanics'
 import './physicsInputs.css'
 import './inspector.css'
 import './deviceInspector.css'
@@ -118,6 +117,7 @@ const description: Record<string, [string, string]> = {
     'Place on a single snap to raise the beam. Aim the open end to collect or project light.',
     '将准直器放在单扣导线上可抬高光束。用开口端接收或发射光线。',
   ],
+  optic_base: ['Fit a mirror, lens or beam splitter.', '装入反射镜、透镜或分光镜。'],
   mirror: ['Drag the mirror to steer a beam.', '拖动反射镜可改变光束方向。'],
   splitter: ['The split ratio applies after absorption.', '分光比按吸收后的剩余光强计算。'],
   lens: ['One post spacing equals 12 units.', '相邻接线柱间距为 12 个单位。'],
@@ -205,16 +205,11 @@ export function Inspector({
         value: p.control ?? 1,
         max: 1,
       }
-    : p.model === 'generator' && motorResistance(board, p) !== undefined
-      ? {
-          text: t(
-            `Hand crank · ${Math.round((p.control ?? 0) * 120)} rpm target`,
-            `手摇目标转速 · ${Math.round((p.control ?? 0) * 120)} rpm`,
-          ),
-          value: p.control ?? 0,
-          max: 1,
-        }
-      : adjustment(p, params)
+    : p.model === 'generator' && board.mode === '3d'
+      ? undefined
+      : p.mount?.port === 'insert' && mountIndex(board).byId.get(p.mount.host)?.model !== 'optic_base'
+        ? undefined
+        : adjustment(p, params)
   const sensor = panel || p.model === 'photo' || p.model === 'photodiode'
   const scene = useMemo(() => (runtime ? { ...board, runtime } : board), [board, runtime])
   const links = useMemo(() => (p.loose ? [] : neighbors(board, p).filter((q) => !q.loose)), [board, p])
@@ -370,10 +365,22 @@ export function Inspector({
             </p>
           )}
           {pins && <DeviceControls scene={scene} p={p} update={update} notice={notice} tick={tick} />}
+          <InsertControls scene={scene} p={p} edit={edit} notice={notice} remove={remove} />
           <StandControls scene={scene} p={p} edit={edit} notice={notice} />
         </>
       )}
-      {p.caseCells ? (
+      {board.mode === '3d' && p.model === 'generator' ? (
+        <>
+          <p>
+            {t('Hold the crank for 90 rpm, or tap to set the pace.', '按住摇柄保持 90 转/分，或连续点按控制转速。')}
+          </p>
+          {!p.cranking && !!p.control && (
+            <button onClick={() => update({ control: 0 })}>
+              {t('Stop preset drive', '停止预设驱动')}
+            </button>
+          )}
+        </>
+      ) : p.caseCells ? (
         <p>
           {caseVoltage(board, p) / 1.5} / 2 · {caseVoltage(board, p)} V
         </p>
@@ -414,12 +421,12 @@ export function Inspector({
         ))
       )}
       {emitter && <PhysicsInspector p={p} editor={editor} update={update} section="source" />}
-      {custom && !slider && (
+      {custom && !slider && p.model !== 'generator' && (
         <button className="meter-reset" onClick={() => update({ params: undefined })}>
           <RotateCcw /> {t('Restore ratings', '恢复额定值')}
         </button>
       )}
-      {p.model === 'lens' && (
+      {isLens(p.model) && (
         <label>
           {t('Focal length at n=1.5 ·', '焦距 (n=1.5) ·')} {focalLength(p)} {t('units', '单位')}
           <Field
@@ -432,8 +439,8 @@ export function Inspector({
           />
         </label>
       )}
-      {p.model === 'lens' && (p.refractiveIndex ?? 1.5) !== 1.5 && <p>{focusText(p)}</p>}
-      {p.model === 'splitter' && (
+      {isLens(p.model) && (p.refractiveIndex ?? 1.5) !== 1.5 && <p>{focusText(p)}</p>}
+      {isSplitter(p.model) && (
         <label>
           {t('Reflection ratio ·', '反射比例 ·')} {Math.round(splitRatio(p) * 100)}%
           <Field

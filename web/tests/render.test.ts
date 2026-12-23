@@ -360,7 +360,8 @@ test('the yaw handle and electrical aperture use the same packed optical head', 
     assert.equal(hit?.id, model)
     assert.equal(hit?.channel, 'yaw')
     assert.ok(Math.abs(hit!.point.distanceTo(center) - (model === 'lens' ? 2.5 : 0.5)) < 1e-5)
-    assert.equal(!!models.get('$' + model)!.glass, model !== 'mirror')
+    assert.ok(models.get('$' + model)!.glass)
+    assert.ok(models.get('$' + model)!.solid)
   }
   stage.dispose()
 })
@@ -436,5 +437,21 @@ test('a dragged slider tracks the pointer while a click animates the contact', (
   assert.equal(pick(10.5), 'slide')
   scene.update(on, {}, null, 0.001, true, undefined, undefined, { smooth: true, direct: sw.id })
   assert.equal(pick(14.5), 'slide')
+  scene.dispose()
+})
+
+test('only the generator lever starts a hand stroke', () => {
+  const scene = new Instances(
+    models,
+    new T.MeshBasicMaterial(),
+    new T.MeshBasicMaterial(),
+    new T.MeshBasicMaterial(),
+  )
+  scene.update(board(part('generator')), {}, null, 0.016)
+  const pick = (x: number) =>
+    scene.pick(new T.Raycaster(new T.Vector3(x, 100, -4.5), new T.Vector3(0, -1, 0)))
+  assert.equal(pick(4)?.channel, 'crank')
+  assert.equal(pick(-5)?.id, 'generator')
+  assert.notEqual(pick(-5)?.channel, 'crank')
   scene.dispose()
 })

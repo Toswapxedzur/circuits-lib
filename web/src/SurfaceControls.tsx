@@ -2,6 +2,7 @@ import { Choice, Field } from './Controls'
 import { RotateCcw } from 'lucide-react'
 import { limits } from './dynamics'
 import { t } from './i18n'
+import { isSplitter } from './opticalParts'
 import { plateSurface, surfaceOf } from './opticalMaterials'
 import { Numeric } from './PhysicsInputs'
 import type { Board, Part, PhysicalPart } from './types'
@@ -62,7 +63,7 @@ export function SurfaceControls(props: Props) {
         {t('Surface tint', '表面色调')}
         <Field type="color" value={surface.color} onChange={(e) => change('color', e.target.value)} />
       </label>
-      {(plate || props.p.model !== 'splitter') && slider('reflectivity', t('Reflectivity', '反射率'))}
+      {(plate || !isSplitter(props.p.model)) && slider('reflectivity', t('Reflectivity', '反射率'))}
       {slider('roughness', t('Roughness', '粗糙度'))}
       {slider('opacity', t('Opacity', '不透明度'))}
       {slider('absorption', t('Absorption', '吸收率'))}

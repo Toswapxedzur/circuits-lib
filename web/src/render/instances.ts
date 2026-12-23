@@ -1,14 +1,19 @@
+import { isColorLed } from '../ledColors'
+import { initialPlate, panelOf } from '../panels'
+import { panelSkin, shadePanel } from './baseboard'
+import { PanelMeshes } from './panelMeshes'
 import type { LinkMotion } from './linkMotion'
 import { heads, sourceSize } from '../illumination'
 import { brightness, emission, lightSourceId, paths } from '../lightPaths'
 import { drive } from '../emitterPower'
 import { digitFrame } from '../functional'
 import { selectionVolume } from './selection'
-import { flexible, cablePieces } from '../cables'
+import { flexible, mountedCablePieces } from '../cables'
 import type { Highlight, Silhouette } from './contour'
 import * as T from 'three'
-import { modelOf, angleOf } from '../partState'
+import { modelOf, angleOf, renderedModel } from '../partState'
 import { adapterModel } from '../mounts'
+import { isOptic } from '../opticalParts'
 import { surfaceOf } from '../opticalMaterials'
 import { opticalChanged, opticalVector } from './surfaceAppearance'
 import { standSpec, standBinding, bindStand } from '../stands'
@@ -29,7 +34,7 @@ type Display = {
 }
 const manualControls = new Set(['switch', 'press', 'varres_bar', 'varres_clock', 'varres_tee'])
 function linksFor(board: Board, p: Part, display: Display) {
-  const pieces = display.links?.pieces(board, p) ?? cablePieces(board, p)
+  const pieces = mountedCablePieces(board, p, display.links?.pieces(board, p))
   const override = display.poses?.get(p.id)
   if (!override) return pieces
   const offset = override.clone().multiply(poseOf(board, p).invert())
@@ -61,7 +66,7 @@ class Instance {
 const alternate = new Set(['relay', 'limit', 'solenoid', 'fuse', 'breaker', 'bell', 'signal'])
 function frameOf(board: Board, part: Part, readings: Readings) {
   if (part.model === 'digit') return digitFrame(part, readings)
-  const model = modelOf(board, part)
+  const model = renderedModel(part, modelOf(board, part))
   if (model !== part.model || alternate.has(model)) return model
   return appearance(part, readings[part.id])
 }
@@ -98,11 +103,10 @@ function emittingFace(name: string, p: Part) {
   }
   if (p.model === 'signal' && name !== p.model)
     return new T.Vector4(name === '$red_signal' ? -6 : name === '$green_signal' ? 6 : 0, 10.5, 3.5, half)
-  if (p.model.startsWith('lamp') || ['led', 'led_green', 'rgb'].includes(p.model))
+  if (p.model.startsWith('lamp') || isColorLed(p.model) || p.model === 'rgb')
     return new T.Vector4(0, p.model === 'rgb' ? 9 : 6, 0, half)
 }
 const sensors = new Set(['photo', 'photodiode', 'solar_panel'])
-const panes = new Set(['mirror', 'splitter', 'lens'])
 
 function extent(box: T.Box3, geometry: T.BufferGeometry, item: Instance) {
   box.copy(geometry.boundingBox!)
@@ -128,13 +132,15 @@ export class Instances {
   private fixedBounds = new T.Box3()
   private mobile = new Set<Instance>()
   private mounted = new Set<string>()
+  private mountedCables = new Set<string>()
   private groups = new Map<string, Group>()
   private pickable: T.InstancedMesh[] = []
   private parts?: Part[]
   private cols = 0
   private rows = 0
-  private slab?: T.Mesh
-  private posts?: T.InstancedMesh
+  private base?: PanelMeshes
+  private plateTint?: string
+  private panels = new Map<string, { part: Part; meshes: PanelMeshes }>()
 
   private values = new Map<string, number>()
   private frames = new Map<Part, string>()
@@ -176,13 +182,15 @@ export class Instances {
   private material(item: Instance, name: string, translucent: boolean) {
     const p = item.part
     if (sensors.has(p.model) || p.model === 'color_sensor') return translucent ? this.glass : this.solid
-    const base = translucent ? this.glass : p.material === 'glass' && !item.cell ? this.clear : this.solid
+    const mirror = name === '$mirror' || name === 'mirror_insert'
+    const base =
+      translucent && !mirror ? this.glass : p.material === 'glass' && !item.cell ? this.clear : this.solid
     if (item.cell || !(base instanceof T.ShaderMaterial)) return base
     const panel = name.startsWith('panel_insert_')
     // The optics controls target the insert. Leave the stand and its moving
     // frame, as well as the separate metal cell in an opened holder, alone.
-    const optic = panes.has(p.model) || !!standSpec(p.model) || name === 'tree' || name === 'guide'
-    if (optic && !(translucent || name === '$mirror')) return base
+    const optic = isOptic(p.model) || !!standSpec(p.model) || name === 'tree' || name === 'guide'
+    if (optic && !translucent) return base
     if (
       !panel &&
       p.opacity === undefined &&
@@ -208,7 +216,7 @@ export class Instances {
     })
     const custom = opticalChanged(s, initial)
     if (!panel && !custom && s.opacity === initial.opacity && s.color === initial.color) return base
-    const window = optic && translucent && !panel
+    const window = optic && translucent && !panel && !mirror
     const transparentBase = panel || p.material === 'glass' ? 0.32 : 0
     const key = [
       base.id,
@@ -228,7 +236,7 @@ export class Instances {
       // already has a translucent atlas, so increase its coverage in GLSL.
       const transmitted = (1 - s.opacity) * (1 - s.reflectivity) * (1 - s.absorption)
       const opacity = window ? 1 : 1 - (1 - transparentBase) * transmitted
-      const transparent = translucent || opacity < 1
+      const transparent = (translucent && !mirror) || opacity < 1
       const coverage = 1 - (1 - s.opacity) * (1 - s.absorption)
       variant = new T.ShaderMaterial({
         vertexShader: base.vertexShader,
@@ -257,27 +265,32 @@ export class Instances {
     private clear: T.Material = glass,
   ) {}
 
-  private base({ cols, rows }: Board) {
-    this.cols = cols
-    this.rows = rows
-    if (!this.slab) {
-      this.slab = new T.Mesh(this.models.get('$cell')!.solid, this.plate)
-      this.slab.layers.enable(1)
-      this.scene.add(this.slab)
+  private syncBase(board: Board) {
+    this.cols = board.cols
+    this.rows = board.rows
+    this.base?.dispose()
+    this.base = undefined
+    if (!board.noBase) {
+      this.base = new PanelMeshes(panelOf(initialPlate(board)), this.models, this.plate, true)
+      this.base.addTo(this.scene, new T.Matrix4())
     }
-    this.slab.scale.set(cols, 1, rows)
-    this.slab.position.set((cols - 1) * 6, 0, (rows - 1) * 6)
-    if (this.posts) {
-      this.scene.remove(this.posts)
-      this.posts.dispose()
+  }
+
+  private syncPanel(board: Board, part: Part) {
+    const panel = panelOf(part)
+    let item = this.panels.get(part.id)
+    if (!item || item.meshes.panel !== panel) {
+      item?.meshes.dispose()
+      const skin = panelSkin(board, part, this.plate)
+      item = { part, meshes: new PanelMeshes(panel, this.models, skin) }
+      this.panels.set(part.id, item)
+      item.meshes.addTo(this.scene, poseOf(board, part))
+    } else {
+      item.part = part
+      item.meshes.move(poseOf(board, part))
+      shadePanel(item.meshes.material, board, part, this.plate.userData.displayTint)
     }
-    const posts = (this.posts = new T.InstancedMesh(this.models.get('$stud')!.solid, this.plate, cols * rows))
-    const pose = new T.Matrix4()
-    for (let i = 0; i < posts.count; i++)
-      posts.setMatrixAt(i, pose.makeTranslation((i % cols) * 12, 0, Math.floor(i / cols) * 12))
-    posts.renderOrder = 1
-    posts.layers.enable(1)
-    this.scene.add(posts)
+    if (!part.loose) this.fixedBounds.union(item.meshes.bounds)
   }
 
   private rebuild(board: Board, readings: Readings, display: Display, entities?: Cells) {
@@ -291,8 +304,17 @@ export class Instances {
     this.emitters.length = this.ejected.length = this.animated.length = this.detectors.length = 0
     this.mobile.clear()
     this.mounted.clear()
-    this.fixedBounds.min.set(-6, -2, -6)
-    this.fixedBounds.max.set(board.cols * 12 - 6, 1, board.rows * 12 - 6)
+    this.mountedCables.clear()
+    this.fixedBounds.makeEmpty()
+    if (this.base) this.fixedBounds.copy(this.base.bounds)
+    if (this.panels.size) {
+      const ids = new Set(board.parts.filter((p) => p.model === 'baseboard').map((p) => p.id))
+      for (const [id, { meshes }] of this.panels) {
+        if (ids.has(id)) continue
+        meshes.dispose()
+        this.panels.delete(id)
+      }
+    }
     const values = new Map<string, number>()
     const box = new T.Box3()
     const register = (name: string, instance: Instance) => {
@@ -302,6 +324,7 @@ export class Instances {
         instance.cell ||
         instance.channel?.startsWith('bend:') ||
         instance.part.mount ||
+        instance.part.boardId ||
         instance.part.loose ||
         board.runtime?.rotors[instance.part.id]
       )
@@ -317,7 +340,7 @@ export class Instances {
         if (!pending.has(key)) {
           const casts =
             g === model.solid ||
-            panes.has(instance.part.model) ||
+            isOptic(instance.part.model) ||
             instance.binding?.channel === 'standInsert' ||
             name === 'collimator'
           pending.set(key, { geometry: g, material, casts, instances: [] })
@@ -327,8 +350,13 @@ export class Instances {
       }
     }
     for (const part of board.parts) {
+      if (part.model === 'baseboard') {
+        this.syncPanel(board, part)
+        continue
+      }
       if (!this.models.has(part.model)) continue
       if (flexible(part)) {
+        if (part.boardId) this.mountedCables.add(part.id)
         this.pieces.set(
           part.id,
           linksFor(board, part, display).map((piece) => {
@@ -340,10 +368,11 @@ export class Instances {
         continue
       }
       const root = display.poses?.get(part.id)?.clone() ?? poseOf(board, part)
-      if (part.mount) this.mounted.add(part.id)
+      if (part.mount || part.boardId) this.mounted.add(part.id)
       const frame = frameOf(board, part, readings)
       if (frame) this.frames.set(part, frame)
-      const body = new Instance(part, root)
+      const channel = part.mount?.port === 'insert' ? (frame ? 'standInsert' : 'yaw') : undefined
+      const body = new Instance(part, root, undefined, 0, false, channel)
       const pieces = [body]
       this.pieces.set(part.id, pieces)
       if (sensors.has(part.model)) this.detectors.push(body)
@@ -354,7 +383,8 @@ export class Instances {
         this.ejected.push(cell)
         register('battery_cell', cell)
       }
-      for (const binding of this.models.get(part.model)!.movables) {
+      const rig = standSpec(part.model) && frame ? frame : part.model
+      for (const binding of this.models.get(rig)!.movables) {
         const insert = binding.channel === 'standInsert'
         if (insert && part.empty) continue
         const prior = this.values.get(part.id)
@@ -363,7 +393,9 @@ export class Instances {
             ? prior
             : channelValue(board, part, binding, prior ?? 0, readings, 0)
         values.set(part.id, value)
-        const item = new Instance(part, root, binding, value)
+        // The pinion and wheel share the drive angle but only the handle takes hand input.
+        const handle = binding.part === 'cranklaser_dynamo_lever' ? 'crank' : undefined
+        const item = new Instance(part, root, binding, value, false, handle)
         pieces.push(item)
         this.animated.push(item)
         if (standBinding(binding.channel)) bindStand(item.pose, root, binding, part, board)
@@ -427,8 +459,14 @@ export class Instances {
     colors?: Map<string, number[]>,
     display: Display = {},
   ) {
-    const resized = board.cols !== this.cols || board.rows !== this.rows
-    if (resized) this.base(board)
+    if (this.plateTint !== this.plate.userData.displayTint) {
+      this.plateTint = this.plate.userData.displayTint
+      for (const { part, meshes } of this.panels.values())
+        shadePanel(meshes.material, board, part, this.plateTint)
+    }
+    const resized =
+      board.cols !== this.cols || board.rows !== this.rows || board.noBase !== this.lastBoard?.noBase
+    if (resized) this.syncBase(board)
     const readingsChanged = readings !== this.lastReadings
     const snapshotChanged = board.runtime !== this.lastBoard?.runtime
     let rebuild = resized || board.parts !== this.parts || board.gravity !== this.lastBoard?.gravity
@@ -451,6 +489,7 @@ export class Instances {
       const before = this.lastBoard?.runtime?.cords,
         after = board.runtime?.cords
       const ids = new Set(display.links?.changed)
+      if (snapshotChanged) for (const id of this.mountedCables) ids.add(id)
       if (!display.links && before !== after) {
         for (const id of [...Object.keys(before ?? {}), ...Object.keys(after ?? {})])
           if (before?.[id] !== after?.[id]) ids.add(id)
@@ -508,6 +547,7 @@ export class Instances {
         }
       }
     }
+    const movedPanelCandidates = rebuild || snapshotChanged || edits.size > 0
     edits.clear()
     if (display.poses) for (const id of display.poses.keys()) edits.add(id)
     if (
@@ -599,18 +639,33 @@ export class Instances {
         if (mesh.layers.isEnabled(1)) dirty = true
       }
     }
-    if (rebuild || changed.size) {
+    let movedPanel = false
+    if (movedPanelCandidates) {
+      for (const { part, meshes } of this.panels.values()) {
+        if (meshes.move(display.poses?.get(part.id) ?? poseOf(board, part))) movedPanel = true
+      }
+    }
+    if (rebuild || changed.size || movedPanel) {
       this.bounds.copy(this.fixedBounds)
+      for (const { meshes } of this.panels.values()) this.bounds.union(meshes.bounds)
       for (const item of this.mobile)
         for (const { mesh } of item.slots) this.bounds.union(extent(box, mesh.geometry, item))
       // A departing body can travel indefinitely. Keep sub-stud precision
       // around the workbench without clipping the visible world or picking.
-      this.shadowBounds.copy(this.fixedBounds).expandByScalar(192).intersect(this.bounds)
+      // An empty scene still needs a finite frame for shadows and thumbnails.
+      if (this.bounds.isEmpty()) {
+        this.bounds.min.set(-6, -2, -6)
+        this.bounds.max.set(6, 1, 6)
+      }
+      if (this.fixedBounds.isEmpty()) this.shadowBounds.copy(this.bounds)
+      else this.shadowBounds.copy(this.fixedBounds).expandByScalar(192).intersect(this.bounds)
     }
-    return dirty
+    return dirty || movedPanel
   }
 
   silhouette({ id, channel }: Highlight): Silhouette[] {
+    const panel = id === '$base' ? this.base : this.panels.get(id)?.meshes
+    if (panel) return panel.silhouette()
     const pieces =
       channel === 'ejected' ? this.ejected.filter((i) => i.part.id === id) : (this.pieces.get(id) ?? [])
     return pieces.flatMap((item) => {
@@ -637,9 +692,10 @@ export class Instances {
         if (!ids.has(item.part.id) && touches(mesh.geometry, item.pose)) ids.add(item.part.id)
       }
     }
+    for (const [id, { meshes }] of this.panels) if (meshes.touches(touches)) ids.add(id)
     return [...ids]
   }
-  pick(ray: T.Raycaster, skip?: string, cycle = 0) {
+  pick(ray: T.Raycaster, skip?: string, cycle = 0, includeBase = false) {
     const hits = ray.intersectObjects(this.pickable, false)
     const ids = new Set<string>()
     const stack = hits.filter((h) => {
@@ -649,7 +705,27 @@ export class Instances {
       ids.add(id)
       return true
     })
-    const hit = stack[cycle % stack.length]
+    // Keep the implicit plate selectable for editor clicks only. Existing
+    // ray queries for attachments still treat gaps between parts as empty.
+    const sheets: { id: string; distance: number; point: T.Vector3; local?: T.Vector3 }[] = []
+    if (includeBase && this.base && skip !== '$base') {
+      const hit = this.base.hit(ray)
+      if (hit) sheets.push({ id: '$base', distance: hit.distance, point: hit.point })
+    }
+    for (const [id, { meshes }] of this.panels) {
+      if (skip === id) continue
+      const hit = meshes.hit(ray)
+      if (hit) sheets.push({ id, ...hit })
+    }
+    let index = cycle % (stack.length + sheets.length)
+    let j = 0
+    for (const sheet of sheets.sort((a, b) => a.distance - b.distance)) {
+      while (j < stack.length && stack[j].distance <= sheet.distance) j++
+      if (j > index) break
+      if (j === index) return { id: sheet.id, point: sheet.point, local: sheet.local, channel: undefined }
+      index--
+    }
+    const hit = stack[index]
     if (!hit || hit.instanceId === undefined) return null
     const mesh = hit.object as T.InstancedMesh<T.BufferGeometry, T.Material>
     const group = this.groups.get(batchKey(mesh.geometry, mesh.material))!
@@ -667,7 +743,7 @@ export class Instances {
       !channel &&
       !entry.part.mount &&
       !entry.part.loose &&
-      hit.point.y > entry.part.y + 5.001 &&
+      hit.point.clone().applyMatrix4(entry.root.clone().invert()).y > 5.001 &&
       ![
         'press',
         'switch',
@@ -685,7 +761,10 @@ export class Instances {
     // The visible pose can be one solver tick behind. Pick the material
     // point on the drawn surface before mapping it onto the live body.
     const local =
-      entry.cell || entry.part.loose || (this.overrides.has(id) && !flexible(entry.part))
+      entry.cell ||
+      entry.part.loose ||
+      entry.part.boardId ||
+      (this.overrides.has(id) && !flexible(entry.part))
         ? hit.point.clone().applyMatrix4((entry.cell ? entry.pose : entry.root).clone().invert())
         : undefined
     return { id, point: hit.point, channel, local }
@@ -696,7 +775,9 @@ export class Instances {
     for (const m of this.variants.values()) m.dispose()
     this.variants.clear()
 
-    this.posts?.dispose()
+    this.base?.dispose()
+    for (const { meshes } of this.panels.values()) meshes.dispose()
+    this.panels.clear()
     this.scene.clear()
   }
 }

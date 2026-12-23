@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 
 import {
+  SlidersHorizontal,
+  Trash2,
+  Copy,
   Aperture,
   Box,
   ChevronDown,
@@ -52,7 +55,13 @@ import { PublicationBar } from './Community'
 import { Shortcuts, readKeys } from './Shortcuts'
 import './editor.css'
 
-import { uid } from './worlds'
+import { uid, validate } from './worlds'
+import { configured } from './inventory'
+import { PlacementFields, hasPlacementStats } from './PlacementFields'
+import { PlateFields } from './PlateFields'
+import { defaultPanel } from './panels'
+import { materialize, reshape } from './panelPlacement'
+import { isColorLed } from './ledColors'
 import { flexible, rotateEnd, relink } from './cables'
 import { startDrag, templates, saveTemplates, type Templates } from './slotDrag'
 let clipboard: Part[] = []
@@ -66,6 +75,7 @@ type Menu =
   | 'environment'
   | 'instruments'
   | 'shortcuts'
+  | 'stats'
 export function Editor({
   doc,
   user,
@@ -99,6 +109,7 @@ export function Editor({
   const [selected, setId] = useState<string | null>(null)
   const [multi, setMulti] = useState<string[]>([])
   const [target, setTarget] = useState<Target>({ kind: 'body', pin: -1 })
+  const [draft, setDraft] = useState<{ part: Part; slot: number; placed?: boolean }>()
   const [source, copy] = useState<Part>()
   const [carry, carrying] = useState<Carry>()
   const [free, temporary] = useState(false)
@@ -155,7 +166,9 @@ export function Editor({
     temporary(false)
     if (i && !flat && record) remember(items[i])
     if (i && !flat && presets[i]?.[0]?.model === items[i]) {
-      carrying(carryParts(presets[i], false))
+      const parts = presets[i]
+      if (parts.length === 1 && (parts[0].panel || hasPlacementStats(items[i]))) copy(parts[0])
+      else carrying(carryParts(parts, false))
       rotateTool(presets[i][0].turn)
     } else rotateTool(0)
     hold(i)
@@ -166,7 +179,7 @@ export function Editor({
     const next = flat ? items : slots(items)
     if (!flat && i > 9) {
       choose(0)
-      copy({ id: '', model: items[i], x: 0, y: 0, z: 0, turn: 0 })
+      copy(presets?.[i]?.[0] ?? { id: '', model: items[i], x: 0, y: 0, z: 0, turn: 0 })
       remember(items[i])
       return
     }
@@ -180,6 +193,54 @@ export function Editor({
     }
     choose(i, false, saved, next)
     if (i && !flat) remember(next[i])
+  }
+  const canConfigure = !!tool && !carry && (tool === 'baseboard' || hasPlacementStats(tool))
+  function configure(model: string, slot = 0, from?: Part) {
+    const seed = configured({ model, id: uid(), x: 0, y: 0, z: 0, turn: from?.turn ?? 0 }, from)
+    setDraft({ part: model === 'baseboard' ? reshape(seed, seed.panel ?? defaultPanel) : seed, slot })
+    show('stats')
+  }
+  function editPlaced(part: Part) {
+    if (!mayEdit || present) return
+    select(part.id === '$base' ? null : part.id)
+    setDraft({ part, slot: 0, placed: true })
+    show('stats')
+  }
+  function applyStats(deleting = false) {
+    if (!draft || !mayEdit || present) return
+    const { part, slot, placed } = draft
+    if (placed) {
+      const legacy = part.id === '$base'
+      if (legacy && b.noBase) return close()
+      const id = legacy ? uid() : part.id
+      const board = legacy ? materialize(b, id) : b
+      const prior = board.parts.find((q) => q.id === id)
+      if (!prior) return close()
+      if (prior.locked) return notice(t('Unlock the part first', '请先解锁元件'))
+      if (deleting && board.parts.some((q) => q.boardId === id))
+        return notice(t('Remove attached parts first', '请先移除底板上的元件'))
+      const next = deleting
+        ? { ...board, parts: board.parts.filter((q) => q.id !== id) }
+        : drop(board, [{ ...part, id }])
+      try {
+        validate(next)
+        if (invalidPlacementIndex(next, 'restore') >= 0) throw Error()
+      } catch {
+        return notice(
+          t('Check occupied studs, overlaps and board limits', '请检查已占用的接点、重叠部分和底板尺寸限制'),
+        )
+      }
+      session.change(next)
+      select(deleting ? null : id)
+    } else {
+      const bare = deck.findIndex((m, j) => j > 0 && m === part.model && !stored[j])
+      const i = slot || (index > 0 && !deck[index] ? index : 0) || (bare > 0 ? bare : 0)
+      const target = i || (deck.indexOf('', 1) > 0 ? deck.indexOf('', 1) : 10)
+      const items = deck.slice()
+      items[target] = part.model
+      update(items, target, { ...stored, [target]: [part] })
+    }
+    close()
   }
   function slotDrop(from: number, to: number, model: string, parts?: Part[]) {
     if (from === to) return
@@ -241,6 +302,14 @@ export function Editor({
       return
     }
     if (!p) return
+    if (p.panel && group.length === 1) {
+      const parts = descendants(b, [p])
+      if (parts.some((q) => q.locked)) return notice(t('Unlock the selection first', '请先解锁选中项'))
+      const next = drop(b, transform(parts, p.x, p.z, (p.turn + 1) % 4))
+      if (invalidPlacementIndex(next) >= 0) return notice(t('Rotation blocked', '旋转受阻'))
+      session.change(next)
+      return
+    }
     if (group.length > 1) {
       if (group.some((q) => q.locked || q.loose))
         return notice(t('Unlock and mount all selected parts', '请先解锁并装回选中的元件'))
@@ -277,6 +346,8 @@ export function Editor({
   }
   function remove() {
     if (!p) return
+    if (b.parts.some((q) => q.boardId && selection.includes(q.boardId) && !selection.includes(q.id)))
+      return notice(t('Remove attached parts first', '请先移除底板上的元件'))
     if (
       group.some(
         (q) =>
@@ -306,6 +377,7 @@ export function Editor({
     pin((i) => (i + pinCount + dir) % pinCount)
   }
   const editor: SceneProps = {
+    crank: item?.permission === 'view' && !mayEdit ? undefined : session.crank,
     board: b,
     runtime: s.runtime,
     change:
@@ -323,8 +395,8 @@ export function Editor({
             )
               session.change(next, group)
           },
-    selected,
-    selection,
+    selected: menu === 'stats' && draft?.placed ? draft.part.id : selected,
+    selection: menu === 'stats' && draft?.placed ? [draft.part.id] : selection,
     inside,
     isolated,
     place,
@@ -343,6 +415,7 @@ export function Editor({
     },
 
     inspect: (q, kind, pin, add) => {
+      if (!add && q.panel) return editPlaced(q)
       if (add) {
         const toggled = members([q.id]).map((q) => q.id)
         const ids = selection.includes(q.id)
@@ -508,7 +581,8 @@ export function Editor({
         return
       }
       if (menu) return
-      if (!flat && mayEdit && k === 'l' && p) lockParts()
+      if (!flat && mayEdit && k === ',' && canConfigure) configure(tool, index, source)
+      else if (!flat && mayEdit && k === 'l' && p) lockParts()
       else if (!flat && e.code === 'KeyI' && e.altKey && (p || isolated))
         isolate(isolated ? undefined : selection)
       else if (!flat && k === 'tab') controls.current?.cycleStack()
@@ -770,6 +844,16 @@ export function Editor({
             open={() => show('parts')}
           />
         )}
+        {!flat && canConfigure && !menu && !dragging && (
+          <Button
+            className="float end surface drag-turn edit-placement"
+            label={t('Placement settings', '放置设置') + ' (,)'}
+            onClick={() => configure(tool, index, source)}
+          >
+            <SlidersHorizontal />
+            <kbd>,</kbd>
+          </Button>
+        )}
         {!flat && mayEdit && (dragging || (tool && !menu)) && (
           <Button
             className="float end surface drag-turn"
@@ -854,6 +938,7 @@ export function Editor({
         {menu === 'simulation' && <Simulation session={session} close={close} invite="" notice={notice} />}
         {menu === 'parts' && (
           <Drawer
+            configure={(model) => configure(model)}
             stored={stored}
             editor={editor}
             notice={notice}
@@ -866,6 +951,47 @@ export function Editor({
             close={close}
             update={update}
           />
+        )}
+        {menu === 'stats' && draft && (
+          <Panel
+            title={
+              label(draft.part.model) +
+              ' · ' +
+              (draft.placed ? t('Properties', '属性') : t('Placement', '放置设置'))
+            }
+            side="right placement-options"
+            close={close}
+          >
+            {draft.part.panel ? (
+              <PlateFields
+                part={draft.part}
+                change={(part) => setDraft({ ...draft, part })}
+                notice={notice}
+              />
+            ) : (
+              <PlacementFields part={draft.part} change={(part) => setDraft({ ...draft, part })} />
+            )}
+            <div className="stat-actions">
+              {draft.placed ? (
+                <>
+                  <Button label={t('Delete', '删除')} onClick={() => applyStats(true)}>
+                    <Trash2 />
+                  </Button>
+                  <Button
+                    label={t('Copy settings', '复制设置')}
+                    onClick={() => configure(draft.part.model, 0, draft.part)}
+                  >
+                    <Copy />
+                  </Button>
+                </>
+              ) : (
+                <button onClick={() => configure(draft.part.model, draft.slot)}>{t('Reset', '重置')}</button>
+              )}
+              <button className="primary" onClick={() => applyStats()}>
+                {draft.placed ? t('Apply', '应用') : t('Equip', '拿取')}
+              </button>
+            </div>
+          </Panel>
         )}
         {menu === 'view' && (
           <Panel title={t('View', '视图')} side="view" close={close}>
@@ -1022,7 +1148,9 @@ export function Editor({
             bundle={bundle}
             tick={s.tick}
             rotateKey={keys.rotate}
-            adjust={() => setTarget({ kind: 'object', pin: -1 })}
+            adjust={() =>
+              p.panel || isColorLed(p.model) ? editPlaced(p) : setTarget({ kind: 'object', pin: -1 })
+            }
           />
         )}
         {flat && mayEdit && !menu && p && !tool && !flying && (

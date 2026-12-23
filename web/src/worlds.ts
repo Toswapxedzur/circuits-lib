@@ -1,3 +1,4 @@
+import { isLens, isSplitter } from './opticalParts'
 import { isBoardFinish, validSize } from './baseboard'
 import { catalog, invalidPlacementIndex, isHolder, released } from './board'
 import type { Board, Charges, Frame, PhysicalState } from './types'
@@ -158,9 +159,9 @@ export function validate(b: Board) {
       ids.has(p.id) ||
       (p.control !== undefined && (!legal(p.control) || p.control < 0 || p.control > 1)) ||
       (p.focalLength !== undefined &&
-        (p.model !== 'lens' || !legal(p.focalLength) || p.focalLength < 12 || p.focalLength > 120)) ||
+        (!isLens(p.model) || !legal(p.focalLength) || p.focalLength < 12 || p.focalLength > 120)) ||
       (p.splitRatio !== undefined &&
-        (p.model !== 'splitter' || !legal(p.splitRatio) || p.splitRatio < 0 || p.splitRatio > 1)) ||
+        (!isSplitter(p.model) || !legal(p.splitRatio) || p.splitRatio < 0 || p.splitRatio > 1)) ||
       (p.ejected !== undefined &&
         (typeof p.ejected !== 'boolean' || !isHolder(p.model) || b.mode !== '3d')) ||
       (p.angle !== undefined && (!legal(p.angle) || b.mode !== '2d')) ||

@@ -1,3 +1,4 @@
+import { ledChinese, ledModels } from './ledColors'
 import { catalog } from './board'
 import { fibreEnds } from './kit'
 import { standWidths } from './stands'
@@ -27,6 +28,7 @@ const english: Record<string, string> = {
 const chinese: Record<string, string> = {
   '': '指针',
   junction: '连接点',
+  baseboard: '底板',
   tee_blue: '三通导线',
   resistor: '电阻',
   varres_bar: '滑动变阻器',
@@ -35,7 +37,7 @@ const chinese: Record<string, string> = {
   capacitor_medium: '中电容',
   capacitor_big: '大电容',
   diode: '二极管',
-  led: '红色 LED',
+  ...Object.fromEntries(ledModels.map((id) => [id, ledChinese(id) + ' LED'])),
   lamp: '灯泡',
   switch: '开关',
   press: '按钮开关',
@@ -54,7 +56,6 @@ const chinese: Record<string, string> = {
   battery_3v: '电池组 · 3 V',
   laser: '激光器',
   rgb: '彩色 LED',
-  led_green: '绿色 LED',
   spotlight: '聚光灯',
   lamp_3v: '灯泡 · 3 V',
   lamp_6v: '灯泡 · 6 V',
@@ -102,6 +103,12 @@ const chinese: Record<string, string> = {
   mirror: '反射镜',
   splitter: '分光镜',
   lens: '聚焦透镜',
+  optic_base: '空镜座',
+  mirror_insert: '反射镜片',
+  lens_insert: '聚焦透镜片',
+  splitter_insert: '分光镜片',
+  glass_insert: '玻璃插板',
+  tube_insert: '透镜筒插件',
   relay: '继电器',
   electromagnet: '电磁铁',
   solenoid: '推拉式电磁铁',
@@ -164,10 +171,10 @@ export function drawerName(model: string, locale: 'en' | 'zh-CN') {
 }
 
 const aliases: Record<string, string> = {
+  baseboard:'plate board baseplate stud panel di ban diban jiban 基板 拼装板',
   battery: 'battery case holder 3v 双节电池盒',
   battery_cell: 'AA 1.5V battery 单节电池',
-  led: '红色发光二极管',
-  led_green: '绿色发光二极管',
+  ...Object.fromEntries(ledModels.map((id) => [id, ledChinese(id) + '发光二极管'])),
   rgb: '彩色发光二极管',
   motor: '马达 电机',
   slowmotor: '低速马达 低速电机',
@@ -190,6 +197,11 @@ const aliases: Record<string, string> = {
   bridge: '桥式整流器',
   crystal: '晶振',
   splitter: '分束器',
+  optic_base: '光学底座 mirror stand lens base',
+  mirror_insert: '反射镜插片',
+  lens_insert: '透镜插片',
+  splitter_insert: '分束器插片',
+  glass_insert: '玻璃片',
   fork: '光电传感器',
   motion: '人体感应传感器',
 }
@@ -220,6 +232,14 @@ const normalize = (s: string) =>
 
 // Catalogue readings only. Keep search offline and avoid shipping a general IME.
 const roman: Record<string, string> = {
+  橙: 'cheng',
+  黄: 'huang',
+  青: 'qing',
+  柠: 'ning',
+  蓝: 'lan',
+  天: 'tian',
+  紫: 'zi',
+  粉: 'fen',
   学: 'xue',
   仪: 'yi',
   颜: 'yan',
@@ -344,6 +364,8 @@ const roman: Record<string, string> = {
   点: 'dian',
   焦: 'jiao',
   率: 'lu',
+  件: 'jian',
+  片: 'pian',
   玻: 'bo',
   璃: 'li',
   生: 'sheng',

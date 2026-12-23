@@ -1,3 +1,6 @@
+import { planeOf } from './contactPlane'
+import { defaultPanel, fitsPanel, hasPost, panelBounds } from './panels'
+import { mountIndex } from './mounts'
 import { fitsStuds, cableDevices, flexible, validLeads } from './cables'
 import { standSpec } from './stands'
 import { blockedEdit, fittedBounds, obstruction } from './clearance'
@@ -31,13 +34,27 @@ const roles: Record<string, [Kind, ...number[]]> = {
 }
 
 const defaults: Record<string, number[]> = ratings
-export const catalog = metadata.map(({ model, label, electrical, web }) => {
+// The board has procedural geometry and no electrical terminals.
+const registered = [
+  ...metadata,
+  {
+    model: 'baseboard',
+    label: 'Baseboard',
+    web: true,
+    electrical: 'NONE',
+    pins: [] as number[],
+    studs: undefined,
+    collision: [-6, -2, -6, 6, 1, 6],
+    visual: [-6, -2, -6, 6, 1, 6],
+  },
+]
+export const catalog = registered.map(({ model, label, electrical, web }) => {
   const [kind, ...params] = roles[electrical]
   if (model.startsWith('varres_')) params[0] = 10
   return { model, label, kind, params: defaults[model] ?? params, web: !!web }
 })
 
-const specs = new Map(metadata.map((m, i) => [m.model, { ...m, ...catalog[i] }]))
+const specs = new Map(registered.map((m, i) => [m.model, { ...m, ...catalog[i] }]))
 const pitch = 12 // PhysicalBoardView uses SnapBaseBoard's socket pitch
 const mod = (n: number, base: number) => ((n % base) + base) % base
 
@@ -119,6 +136,7 @@ export function toggled(model: string) {
 }
 
 function bounds(p: Part, field: 'visual' | 'collision'): number[] {
+  if (p.model === 'baseboard') return panelBounds(p)
   const b = specs.get(p.model)![field]
   // Only quarter turns, so opposing corners give all axis extrema.
   const [ax, az] = rotate(b[0], b[2], p.turn)
@@ -185,10 +203,22 @@ function blockedBy(p: Part, q: Part) {
 function obstacle(board: Board, p: Part): string | undefined {
   if (!specs.has(p.model) || p.pins || !Number.isInteger(p.turn) || ![p.x, p.y, p.z].every(Number.isFinite))
     return 'Invalid physical part'
+  if (p.model === 'baseboard') return fitsPanel(board, p) ? undefined : 'This space is occupied'
   if (p.mount) return invalidMount(board, p) ? 'Incompatible or occupied mount' : undefined
   if (p.free && p.loose) return
   if (p.y < 0 || p.y > 100000) return 'Invalid physical part'
-  const others = board.parts.filter((q) => q.id !== p.id && !q.mount && !q.free && !flexible(q))
+  const others = board.parts.filter(
+    (q) =>
+      q.id !== p.id &&
+      q.model !== 'baseboard' &&
+      q.boardId === p.boardId &&
+      !!q.under === !!p.under &&
+      !q.mount &&
+      !q.free &&
+      !flexible(q),
+  )
+  const host = p.boardId ? mountIndex(board).byId.get(p.boardId) : undefined
+  if (p.boardId && host?.model !== 'baseboard') return 'Align all terminals with board posts'
   const pins = anchorPoints(p)
   for (let i = 0; i < pins.length; i += 2) {
     const x = pins[i],
@@ -196,11 +226,14 @@ function obstacle(board: Board, p: Part): string | undefined {
     const col = Math.round(x / pitch),
       row = Math.round(z / pitch)
     if (
-      col < 0 ||
-      row < 0 ||
-      col >= board.cols ||
-      row >= board.rows ||
-      (col * pitch - x) ** 2 + (row * pitch - z) ** 2 > 1
+      host
+        ? !hasPost(host, x, z, p.under)
+        : board.noBase ||
+          col < 0 ||
+          row < 0 ||
+          col >= board.cols ||
+          row >= board.rows ||
+          (col * pitch - x) ** 2 + (row * pitch - z) ** 2 > 1
     ) {
       return 'Align all terminals with board posts'
     }
@@ -236,10 +269,13 @@ export function invalidPlacementIndex(board: Board, mode: 'validate' | 'restore'
     (p) => !specs.has(p.model) || ![p.x, p.y, p.z].every((v) => Number.isSafeInteger(Math.floor(v))),
   )
   if (bad >= 0) return bad
+  const panels = board.parts.filter((p) => p.model === 'baseboard')
+  for (const p of panels) if (!fitsPanel(board, p)) return board.parts.indexOf(p)
   const stretched = validLeads(board)
   if (stretched >= 0) return stretched
   const buckets = new Map<string, Part[]>()
   const groups = board.parts.map((p) => {
+    if (p.model === 'baseboard') return []
     const box = p.mount ? fittedBounds(board, p) : visualBounds(p)
     const nearby: Part[][] = []
     // Include the 1.6 unit support tolerance on bucket boundaries.
@@ -258,7 +294,8 @@ export function invalidPlacementIndex(board: Board, mode: 'validate' | 'restore'
     return nearby
   })
   return board.parts.findIndex((p, i) => {
-    const parts = [...new Set(groups[i].flat())]
+    if (p.model === 'baseboard') return false
+    const parts = [...new Set([...groups[i].flat(), ...panels])]
     if (p.mount) return invalidMount(board, p) || !!obstruction(board, p, parts, mode)
     return !!obstacle({ ...board, parts }, p) || !!obstruction(board, p, parts, mode)
   })
@@ -276,6 +313,7 @@ export function snap(
   const old = board.parts.find((p) => p.id === ignoreId)
   const id = ignoreId ?? crypto.getRandomValues(new Uint32Array(3)).join('-')
   const part: Part = { ...old, id, model, x: 0, y: 0, z: 0, turn: mod(Math.round(turn), 4) }
+  if (model === 'baseboard' && !part.panel) part.panel = defaultPanel
   if (!old && (model === 'photo' || model === 'photodiode')) part.control = 0
   const local = anchorPoints(part)
   const pin = mod(terminal, local.length / 2) * 2
@@ -311,7 +349,7 @@ export const isExpansion = (model: string) =>
 export const clientDevices = (board: Board) => devices(board, true)
 export function devices(board: Board, client = false, includeOptics = true): Device[] {
   const simplify = client && board.parts.some((p) => isExpansion(p.model))
-  return board.parts.flatMap((p): Device | Device[] => {
+  const branches = (p: Part): Device | Device[] => {
     if (p.loose || (p.model === 'battery_cell' && p.mount))
       return { id: p.id, xz: [], kind: 'NONE', params: [] }
     if (!client && p.lead) return cableDevices(board, p)
@@ -369,6 +407,17 @@ export function devices(board: Board, client = false, includeOptics = true): Dev
         device.optical = { kind: p.model, base, links: [] }
     }
     return device
+  }
+  return board.parts.flatMap((p) => {
+    const result = branches(p)
+    // The cloud accepts only the original contact geometry from peers.
+    // Its worker compiles face membership independently, as we do locally.
+    if (!client && p.boardId) {
+      const plane = planeOf(p)
+      if (Array.isArray(result)) for (const d of result) d.plane = plane
+      else result.plane = plane
+    }
+    return result
   })
 }
 
@@ -421,13 +470,17 @@ export function rotateSnap(board: Board, p: Part): Board {
   return board
 }
 
-// A momentary switch has no pressed pose after the gesture ends. Do not
-// serialize an active pointer into history, local storage or a download.
+// Never serialize an active pointer into history, local storage or a download.
+// A legacy generator setpoint without a hand gesture remains a design value.
 export function released(board: Board): Board {
-  const held = (p: Part) => momentary(p.model) && !!p.control
+  const held = (p: Part) => p.cranking || (momentary(p.model) && !!p.control)
   if (!board.parts.some((p) => held(p) || p.grab)) return board
   return {
     ...board,
-    parts: board.parts.map((p) => (p.grab ? { ...p, grab: undefined } : held(p) ? { ...p, control: 0 } : p)),
+    parts: board.parts.map((p) => {
+      if (!held(p) && !p.grab) return p
+      const { cranking, grab, ...rest } = p
+      return held(p) ? { ...rest, control: 0 } : rest
+    }),
   }
 }

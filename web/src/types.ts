@@ -11,6 +11,7 @@ export type Kind =
   | 'SOLAR'
   | 'TRANSISTOR'
 export interface Device {
+  plane?: string
   emitter?: string
   id: string
   xz: number[]
@@ -30,6 +31,9 @@ export interface Reading {
 }
 export type Readings = Record<string, Reading>
 export interface Part extends PhysicalPart {
+  panel?: import('./panels').Panel
+  boardId?: string
+  under?: true
   id: string
   model: string
   x: number
@@ -39,6 +43,8 @@ export interface Part extends PhysicalPart {
   // World units, 12 per post, +Y up. turn = right handed positive quarter turns around Y.
   // control: 0..1 for adjustable parts and switch; params overrides the default physical params.
   control?: number
+  // Transient pointer input. Existing authored generator setpoints have no marker.
+  cranking?: true
   focalLength?: number
   splitRatio?: number
   params?: number[]
@@ -54,6 +60,7 @@ export interface Part extends PhysicalPart {
   pins?: number[]
 }
 export interface Board extends PhysicalBoard {
+  noBase?: true
   title: string
   cols: number
   rows: number

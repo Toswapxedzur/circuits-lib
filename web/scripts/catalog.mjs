@@ -8,7 +8,7 @@ export const roles = {
   WIRE: 'wire_1 wire_3 wire_4 wire_5 wire_6 wire_7',
   MOTOR: 'fan slowmotor',
   BATTERY: 'generator mic battery_3v',
-  LED: 'laser rgb led_green',
+  LED: 'laser rgb',
   LAMP: 'spotlight lamp_3v lamp_6v',
   SWITCH: 'vibration touch reed tilt ir',
   CAPACITOR: 'film20 film100 capacitor_small_10 capacitor_medium_100 capacitor_big_470',
@@ -38,7 +38,7 @@ for (const [size, uf] of [
   variant('capacitor_' + size + '_' + uf, 'capacitor_' + size, uf + ' µF')
 }
 
-// Reuse the approved pixel shading and transparency for the green lens and
+// Reuse the approved pixel shading and transparency for the LED lenses and
 // the rating variants. Only the die, lens and resistor bands change hue.
 function recolor(id, index, color) {
   const faces = art[id].elements[index].faces
@@ -50,10 +50,34 @@ function recolor(id, index, color) {
     faces[face] = key
   }
 }
-for (const prefix of ['', 'lit_']) {
-  const id = prefix + 'led_green'
-  variant(id, prefix + 'led', prefix ? undefined : 'Green LED')
-  for (const index of [16, 17]) recolor(id, index, (rgb) => rgb.slice(4) + rgb.slice(0, 2) + rgb.slice(2, 4))
+// Turn the selected six-step opal and seven-step lit artwork into
+// colour ramps once, retaining its mould lines, highlights and glass alpha.
+const leds = JSON.parse(readFileSync(new URL('../src/geometry/led.json', import.meta.url)))
+for (const [id, { finish }] of Object.entries(leds)) {
+  if (id === 'led') continue
+  roles.LED += ' ' + id
+  variant(id, 'led', finish[0].toUpperCase() + finish.slice(1) + ' LED')
+  variant('lit_' + id, 'lit_led')
+}
+for (const [model, { rgb }] of Object.entries(leds)) {
+  for (const prefix of ['', 'lit_']) {
+    const id = prefix + model
+    for (const index of [16, 17]) {
+      recolor(id, index, (pixel) => {
+        // The unlit artwork is grey. The lit artwork ranges from deep red
+        // through orange to white, so its green channel orders the highlights.
+        const level = parseInt(pixel.slice(2, 4), 16) / 255
+        const value = prefix ? Math.min(1, 0.78 + 1.8 * level) : 0.85 * level
+        const gloss = prefix ? level ** 1.7 * 0.93 : level ** 6 * 0.35
+        return rgb
+          .map((v) => {
+            const channel = Math.round(255 * ((1 - gloss) * value * v + gloss))
+            return channel.toString(16).padStart(2, '0')
+          })
+          .join('')
+      })
+    }
+  }
 }
 const red = '77122A 8E1122 A4131E B81919 D72B1C EE4927 FF7544'.split(' ')
 const brown = '331C18 412018 512916 59331A 784526 986235 B58048'.split(' ')
@@ -171,4 +195,30 @@ art.$caseLid = {
   ...art.cover,
   id: '$caseLid',
   elements: art.cover.elements.map((e) => width(e, 7.45, e.from[1] === 6 ? 10.5 : 9.5)),
+}
+
+// Detachable optics reuse the approved sockets and windows. The kit shows
+// the 12 px glass and tube, with the installed width set by the stand.
+// Keep the fully opaque mirror art in its own draw batch so editing the
+// reflective coating cannot make the metal rim and foot transparent.
+for (const e of art.$mirror.elements) if (e.aperture) e.translucent = true
+variant('optic_base', 'mirror', 'Empty optical base')
+art.optic_base.movables = []
+art.optic_base.collision = art.optic_base.visual = { from: [-4.5, 1, -4.5], to: [4.5, 3, 4.5] }
+roles.NONE += ' optic_base'
+for (const [id, base, label] of [
+  ['mirror_insert', '$mirror', 'Mirror insert'],
+  ['lens_insert', '$lens', 'Lens insert'],
+  ['splitter_insert', '$splitter', 'Beam splitter insert'],
+  ['glass_insert', 'panel_insert_12', 'Glass panel insert'],
+  ['tube_insert', 'tube_insert_12_2', 'Lens tube insert'],
+]) {
+  variant(id, base, label)
+  const pane = art[id]
+  pane.connectors = []
+  pane.collision = pane.visual = {
+    from: [0, 1, 2].map((i) => Math.min(...pane.elements.map((e) => e.from[i]))),
+    to: [0, 1, 2].map((i) => Math.max(...pane.elements.map((e) => e.to[i]))),
+  }
+  roles.NONE += ' ' + id
 }

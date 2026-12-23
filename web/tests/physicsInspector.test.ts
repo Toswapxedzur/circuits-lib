@@ -94,7 +94,7 @@ test('emitter ranges, editable half-width and tint follow the source type', () =
         ),
       )
       assert.match(html, /Reset light source/)
-      assert.equal(html.includes('Light tint'), model !== 'signal')
+      assert.equal(html.includes('Light tint'), model !== 'signal' && !model.startsWith('led'))
     }
   }
   assert.doesNotMatch(inspect(drive), /Beam width|Source half-width|Reset light source/)

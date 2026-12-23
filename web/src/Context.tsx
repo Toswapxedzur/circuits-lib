@@ -3,6 +3,7 @@ import { Group, Ungroup, Lock, LockOpen, PackagePlus, SlidersHorizontal, Trash2,
 import type { SceneProps } from './viewport'
 import { visualBounds } from './board'
 import { Button, label } from './ui'
+import { Vector3 } from 'three'
 import { poseOf } from './worldModel'
 import { attachments, descendants, siteLabels } from './mounts'
 import { Inspector } from './Inspector'
@@ -63,9 +64,10 @@ export function Context({
     window.addEventListener('blur', reveal)
     function position() {
       const bounds = visualBounds(part)
-      const [x, y, z] = part.mount
-        ? poseOf({ ...board, runtime }, part).elements.slice(12, 15)
-        : (runtime?.bodies[part.id]?.position ?? [part.x, (bounds[1] + bounds[4]) / 2, part.z])
+      const [x, y, z] =
+        part.mount || part.boardId
+          ? poseOf({ ...board, runtime }, part).elements.slice(12, 15)
+          : (runtime?.bodies[part.id]?.position ?? [part.x, (bounds[1] + bounds[4]) / 2, part.z])
       const center = project(x, y, z)
       el.style.visibility = center ? 'visible' : 'hidden'
       if (center) {
@@ -76,11 +78,14 @@ export function Context({
         let east = cx + 32,
           west = cx - 32
         for (const q of group) {
-          const extent = visualBounds(q)
+          const pose = q.boardId || q.mount || q.loose ? poseOf({ ...board, runtime }, q) : undefined
+          const extent = visualBounds(pose ? { ...q, x: 0, y: 0, z: 0, turn: 0 } : q)
           for (const ex of [extent[0], extent[3]])
             for (const ey of [extent[1], extent[4]])
               for (const ez of [extent[2], extent[5]]) {
-                const edge = project(ex, ey, ez)
+                const edge = pose
+                  ? project(...new Vector3(ex, ey, ez).applyMatrix4(pose).toArray())
+                  : project(ex, ey, ez)
                 if (edge) {
                   east = Math.max(east, edge[0] + 10)
                   west = Math.min(west, edge[0] - 10)

@@ -38,10 +38,12 @@ final class WebCircuit {
     private static final Pattern BRANCH = Pattern.compile("[a-zA-Z0-9_-]{1,32}");
     private static final int MAX_BRANCHES = 8; // Includes the primary branch named after the part.
     private static final Pattern COLOR = Pattern.compile("#[a-fA-F0-9]{6}");
-    private static final Set<String> FIBRE_SOURCES = Set.of("led", "led_green", "rgb", "lamp", "lamp_3v",
+    private static final Set<String> FIBRE_SOURCES = Set.of("rgb", "lamp", "lamp_3v",
             "lamp_6v", "laser", "spotlight", "collimator");
     private static final Set<String> FIBRE_TARGETS = Set.of("photodiode", "tube_6", "tube_8", "tube_10",
-            "tube_12", "tube_16", "tube_20", "tube_24", "collimator");
+            "tube_12", "tube_16", "tube_20", "tube_24", "tube_insert", "collimator");
+    private static final Set<String> INSERTS = Set.of("mirror_insert", "lens_insert", "splitter_insert",
+            "glass_insert", "tube_insert");
     private static final Set<String> PART_KEYS = Set.of("id", "model", "x", "y", "z", "turn",
             "control", "focalLength", "splitRatio", "rigid", "locked", "oriented", "pivot", "angle", "ejected", "pins", "params");
     private static final Set<String> BOARD_KEYS = Set.of("title", "cols", "rows", "mode", "parts", "sun",
@@ -74,6 +76,7 @@ final class WebCircuit {
             throw new ExceptionInInitializerError(e);
         }
         models.put("junction", new Model("junction", "NONE", new double[2], null, false));
+        models.put("baseboard", new Model("baseboard", "NONE", new double[0], null, true));
         return Map.copyOf(models);
     }
 
@@ -96,6 +99,7 @@ final class WebCircuit {
             if (BOARD_KEYS.contains(key)) continue;
             require(mode.equals("3d"));
             switch (key) {
+                case "noBase" -> require(bool(board, key));
                 case "finish" -> require(BOARD_FINISHES.contains(string(board, key)));
                 case "air" -> require(Set.of("clear", "normal", "haze", "fog").contains(string(board, key)));
                 case "plateFilter" -> require(COLOR.matcher(string(board, key)).matches());
@@ -120,6 +124,7 @@ final class WebCircuit {
         JsonArray parts = board.getAsJsonArray("parts");
         require(parts != null && parts.size() <= maxParts);
         Map<String, JsonObject> byId = new HashMap<>();
+        long panelCells = 0;
         for (JsonElement item : parts) {
             JsonObject part = item.getAsJsonObject();
             String id = string(part, "id");
@@ -135,13 +140,19 @@ final class WebCircuit {
 
             for (String key : new String[]{"x", "y", "z"}) number(part.get(key), -COORD_LIMIT, COORD_LIMIT);
             integer(part, "turn", 0, 3);
+            require(part.has("panel") == model.model.equals("baseboard"));
+            if (part.has("panel")) {
+                panelCells += validatePanel(part);
+                require(panelCells <= 100_000);
+            }
+            if (INSERTS.contains(model.model)) require(part.has("mount"));
             if (part.has("control")) number(part.get("control"), 0, 1);
             if (part.has("focalLength")) {
-                require(model.model.equals("lens"));
+                require(model.model.equals("lens") || model.model.equals("lens_insert"));
                 number(part.get("focalLength"), 12, 120);
             }
             if (part.has("splitRatio")) {
-                require(model.model.equals("splitter"));
+                require(model.model.equals("splitter") || model.model.equals("splitter_insert"));
                 number(part.get("splitRatio"), 0, 1);
             }
             if (part.has("params")) parameters(model, part);
@@ -164,11 +175,36 @@ final class WebCircuit {
         }
         Set<String> seats = new HashSet<>();
         for (JsonObject p : byId.values()) {
+            if (p.has("boardId")) {
+                JsonObject host = byId.get(string(p, "boardId"));
+                require(host != null && host.has("panel") && !p.has("mount") && !p.has("free"));
+                if (p.has("under")) require(integer(object(host, "panel"), "faces", 1, 2) == 2);
+            }
+            if (p.has("lead")) {
+                for (JsonElement end : object(p, "lead").getAsJsonArray("ends")) {
+                    require(end.isJsonObject());
+                    JsonObject e = end.getAsJsonObject();
+                    if (!e.has("target")) continue;
+                    JsonObject target = byId.get(string(e, "target"));
+                    require(target != null && planeOf(p).equals(planeOf(target)));
+                }
+            }
             if (!p.has("mount")) continue;
             JsonObject m = object(p, "mount");
             String host = string(m, "host"), port = string(m, "port");
             require(byId.containsKey(host) && !host.equals(string(p, "id")));
             JsonObject parent = byId.get(host);
+            if (port.equals("insert")) {
+                String stand = string(parent, "model");
+                require(!loose(parent));
+                if (stand.equals("optic_base")) {
+                    require(Set.of("mirror_insert", "lens_insert", "splitter_insert").contains(string(p, "model")));
+                } else {
+                    require((stand.startsWith("panel_h_") || stand.startsWith("panel_v_")
+                            || stand.startsWith("panel_dual_") || (stand.startsWith("tube_") && !INSERTS.contains(stand)))
+                            && bool(parent, "empty"));
+                }
+            }
             if (port.equals("cellA") || port.equals("cellB"))
                 require(parent.has("caseCells") && !loose(parent) && m.size() == 2);
             if (port.equals("tray"))
@@ -183,16 +219,48 @@ final class WebCircuit {
         return byId;
     }
 
+    private static long validatePanel(JsonObject part) {
+        JsonObject panel = object(part, "panel");
+        require(Set.of("cols", "rows", "finish", "fixed", "faces", "holes").containsAll(panel.keySet()));
+        require(!part.has("boardId") && !part.has("mount") && !part.has("free")
+                && !part.has("driver") && !part.has("joint"));
+        require(part.get("x").getAsDouble() % 12 == 0 && part.get("z").getAsDouble() % 12 == 0);
+        long cells = integer(panel, "cols", 1, 4096) * integer(panel, "rows", 1, 4096);
+        require(cells <= 100_000 && BOARD_FINISHES.contains(string(panel, "finish")));
+        long faces = integer(panel, "faces", 1, 2);
+        boolean fixed = bool(panel, "fixed");
+        double y = part.get("y").getAsDouble();
+        require(loose(part) != fixed && (fixed ? faces == 1 && y == 0 : y >= faces - 1));
+        if (panel.has("holes")) {
+            require(panel.get("holes").isJsonArray() && panel.getAsJsonArray("holes").size() < cells);
+            Set<Integer> holes = new HashSet<>();
+            for (JsonElement hole : panel.getAsJsonArray("holes")) {
+                double i = number(hole, 0, cells - 1);
+                require(i == (int) i && holes.add((int) i));
+            }
+        }
+        return cells;
+    }
+
+    private static String planeOf(JsonObject part) {
+        return part.has("boardId") ? string(part, "boardId") + (part.has("under") ? ":bottom" : ":top") : "";
+    }
+
     private static boolean loose(JsonObject part) {
         return part.has("loose") && bool(part, "loose");
     }
 
     private record BeamRange(int min, int max) {}
 
+    private static boolean isLed(String model) {
+        return model.equals("led") || model.startsWith("led_") && CATALOG.containsKey(model);
+    }
+
     private static BeamRange beamWidthRange(String model) {
+        if (isLed(model)) return new BeamRange(1, 180);
         return switch (model) {
             case "lamp", "lamp_3v", "lamp_6v" -> new BeamRange(1, 360);
-            case "led", "led_green", "signal", "rgb" -> new BeamRange(1, 180);
+            case "signal", "rgb" -> new BeamRange(1, 180);
             case "laser" -> new BeamRange(0, 10);
             case "spotlight" -> new BeamRange(16, 64);
             default -> throw new IllegalArgumentException("Expected a light source");
@@ -202,6 +270,11 @@ final class WebCircuit {
     private static void physicalProperty(JsonObject part, String key) {
         JsonElement value = part.get(key);
         switch (key) {
+            case "panel" -> object(part, key); // validatePanel checks the entire placement.
+            case "cranking" -> require(bool(part, key) && string(part, "model").equals("generator")
+                    && number(part.get("control"), 0, 1) > 0);
+            case "boardId" -> require(ID.matcher(string(part, key)).matches());
+            case "under" -> require(part.has("boardId") && bool(part, key));
             case "group" -> require(ID.matcher(string(part,key)).matches());
             case "lead" -> {
                 String model = string(part, "model");
@@ -225,6 +298,7 @@ final class WebCircuit {
                 require(Set.of("host", "port", "twist", "u", "v", "w").containsAll(mount.keySet()));
                 require(ID.matcher(string(mount, "host")).matches());
                 require(switch (string(mount, "port")) {
+                    case "insert" -> INSERTS.contains(string(part, "model"));
                     case "optic" -> Set.of("adapters", "guide", "holder").contains(string(part, "model"));
                     case "rod" -> "hooks".equals(string(part, "model"));
                     case "face" -> "magnet".equals(string(part, "model"));
@@ -257,7 +331,8 @@ final class WebCircuit {
             case "power" -> integer(part, key, -3, 3);
             case "fibre" -> {
                 JsonObject fibre = object(part, key);
-                require(fibre.size() == 3 && FIBRE_SOURCES.contains(string(part, "model")));
+                String model = string(part, "model");
+                require(fibre.size() == 3 && (isLed(model) || FIBRE_SOURCES.contains(model)));
                 integer(fibre, "width", 1, 4);
                 integer(fibre, "links", 3, 128);
             }
@@ -409,15 +484,24 @@ final class WebCircuit {
         double ambient = mode.equals("3d") && board.has("ambient") ? board.get("ambient").getAsDouble() : 1;
         // Match the browser's keyed seat in mounting coordinates. A rotor
         // without a manual joint switches the engaged motor to back EMF.
-        record Seat(double x, double y, double z) {
+        record Seat(String plane, double x, double y, double z) {
             Seat(JsonObject p, double offset) {
-                this(p.get("x").getAsDouble() + 0., p.get("y").getAsDouble() + offset, p.get("z").getAsDouble() + 0.);
+                this(planeOf(p), p.get("x").getAsDouble() + 0., p.get("y").getAsDouble() + offset,
+                        p.get("z").getAsDouble() + 0.);
             }
         }
         Set<Seat> hubs = new HashSet<>();
+        Map<String, Seat> mountedMotors = new HashMap<>();
         if (mode.equals("3d")) for (JsonObject p : byId.values()) {
             if (string(p, "model").equals("rotor") && !loose(p) && !p.has("joint") && !p.has("driver")
-                    && (!p.has("axis") || string(p, "axis").equals("y"))) hubs.add(new Seat(p, 3.5));
+                    && (!p.has("axis") || string(p, "axis").equals("y"))) {
+                if (p.has("mount")) {
+                    String host = string(object(p, "mount"), "host");
+                    mountedMotors.put(host, new Seat(planeOf(byId.get(host)), p.get("x").getAsDouble() + 0.,
+                            p.get("y").getAsDouble() + 3.5, p.get("z").getAsDouble() + 0.));
+                }
+                else hubs.add(new Seat(p, 3.5));
+            }
         }
         Set<String> driven = new HashSet<>();
         Map<String, Integer> installedCells = new HashMap<>();
@@ -425,14 +509,21 @@ final class WebCircuit {
             if (part.has("mount") && string(part, "model").equals("battery_cell"))
                 installedCells.merge(string(object(part, "mount"), "host"), 1, Integer::sum);
             if (part.has("motor") && bool(part, "motor")) driven.add(id);
-            if (!hubs.isEmpty() && string(part, "model").equals("slowmotor") && !loose(part)
-                    && hubs.contains(new Seat(part, 15.5))) driven.add(id);
+            if (string(part, "model").equals("slowmotor") && !loose(part)) {
+                Seat seat = new Seat(part, 15.5);
+                if (seat.equals(mountedMotors.get(id)) || hubs.contains(seat)) driven.add(id);
+            }
             if (part.has("joint") && !string(part, "joint").equals("spring")) {
                 driven.add(id);
                 if (part.has("driver")) driven.add(string(part, "driver"));
             }
         });
 
+        // Core has a single contact plane. For designs with multiple faces,
+        // intern (plane, x, z) into disjoint core nodes after pin validation.
+        record Contact(String plane, long x, long z) {}
+        boolean layered = byId.values().stream().anyMatch(p -> p.has("boardId"));
+        Map<Contact, Integer> contacts = new HashMap<>();
         var plan = new ArrayList<PhysicalCircuitBuilder.Part>(devices.size());
         int index = 0;
         for (JsonElement item : devices) {
@@ -442,7 +533,8 @@ final class WebCircuit {
             int separator = id.indexOf('~');
             String owner = separator < 0 ? id : id.substring(0, separator);
             JsonObject part = byId.get(owner);
-            require(part != null && device.size() == 4 + (device.has("optical") ? 1 : 0) + (device.has("emitter") ? 1 : 0));
+            require(part != null && device.size() == 4 + (device.has("optical") ? 1 : 0)
+                    + (device.has("emitter") ? 1 : 0) + (computed && device.has("plane") ? 1 : 0));
             Model model = CATALOG.get(string(part, "model"));
             if (separator >= 0) {
                 require(computed && (model.electrical.equals("EXPANSION")
@@ -474,10 +566,21 @@ final class WebCircuit {
                 require(mode.equals("3d") && (kind == Kind.SOLAR || kind == Kind.RESISTOR));
                 sensors.put(id, parseSensor(device.getAsJsonObject("optical"), part, params, ambient, computed));
             }
+            String plane = planeOf(part);
+            if (device.has("plane")) require(string(device, "plane").equals(plane));
             float[] xz = new float[coords.length];
             // Quantize as doubles like the browser before narrowing to core floats. A pin
             // just below an odd coordinate could otherwise round up onto a different net.
-            for (int i = 0; i < coords.length; i++) xz[i] = 2 * Math.round(coords[i] / 2);
+            for (int i = 0; i < coords.length; i += 2) {
+                long x = Math.round(coords[i] / 2), z = Math.round(coords[i + 1] / 2);
+                if (layered) {
+                    var key = new Contact(plane, x, z);
+                    xz[i] = 2 * contacts.computeIfAbsent(key, ignored -> contacts.size());
+                } else {
+                    xz[i] = 2 * x;
+                    xz[i + 1] = 2 * z;
+                }
+            }
             // The wiper splits one resistive track. Only the first leg has a user-visible reading.
             if (kind == Kind.RESISTOR && xz.length == 6) {
                 plan.add(new PhysicalCircuitBuilder.Part(index, new float[]{xz[0], xz[1], xz[4], xz[5]}, kind, params));
@@ -746,9 +849,9 @@ final class WebCircuit {
 
     // Same normalized terminal model as web/src/emitterPower.ts.
     static double drive(String model, double current, double voltage) {
+        if (isLed(model) || model.equals("rgb")) return Math.min(2, Math.max(0, current / .020));
         return switch (model) {
             case "laser" -> Math.min(2, Math.max(0, (current - .004) / .016));
-            case "led", "led_green", "rgb" -> Math.min(2, Math.max(0, current / .020));
             case "signal" -> Math.min(1, Math.max(0, current / .020));
             default -> {
                 double rated = model.equals("lamp_3v") ? .3 : model.equals("lamp_6v") ? .6 : .5;

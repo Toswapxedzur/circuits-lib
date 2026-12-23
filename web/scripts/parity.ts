@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { PhysicalWorld } from '../src/sim/physicalWorld'
 import { loadBullet } from '../src/render/physics'
+import { placementPlanesFixture } from '../tests/placementPlanesFixture'
 import { fitFixture } from '../tests/fitFixture'
 import { mountFixture } from '../tests/mountFixture'
 import { hybridFixture, impactFixture } from '../tests/hybridFixture'
@@ -106,6 +107,7 @@ impact.parts.push({
   impulse: [-12, -4, 0],
 })
 const cases: [Board, number][] = [
+  [placementPlanesFixture(), 3],
   [protectedSensor, 3],
   [turned, 3],
   [fieldFixture(), 12],

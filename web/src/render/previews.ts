@@ -2,20 +2,29 @@ import { flexible, cablePieces, endPoint, leadOf, local, placedCable } from '../
 import * as T from 'three'
 import type { Board, Part } from '../types'
 import { adapterModel, mountAnchor, mountIndex } from '../mounts'
-import { modelOf } from '../partState'
+import { modelOf, renderedModel } from '../partState'
 import { poseOf } from '../worldModel'
 import { isOptic, opticYaw } from '../opticalParts'
 import { bindStand, standBinding, standSpec } from '../stands'
 import { animate, bind, type Models } from './models'
 import { appearance } from './optics'
 import { vertex, preview } from './shader'
+import { panelOf } from '../panels'
+import { PanelMeshes } from './panelMeshes'
+import { panelSkin, shadePanel } from './baseboard'
 
 const axis = new T.Vector3(0, 1, 0)
 const origin = new T.Matrix4()
 const size = 256
 
+// A moving panel starts at its placement coordinates in a card or ghost.
+// Do not drag along the old runtime body when resolving its child parts.
+function previewHosts(parts: Part[]) {
+  return parts.map((p) => (p.model === 'baseboard' && p.loose ? { ...p, loose: false } : p))
+}
+
 function previewPose(board: Board, p: Part) {
-  return p.mount
+  return p.mount || p.boardId
     ? poseOf(board, p)
     : new T.Matrix4().makeRotationY((p.turn * Math.PI) / 2).setPosition(p.x, p.y, p.z)
 }
@@ -115,6 +124,7 @@ function followLead(p: Part, parts: Part[], previous: Part, old: Part[], k: numb
 // Ghost and inventory cards use the actual scene geometry, sharing the atlas
 // and WebGL context. No canvas resizing or visible camera changes for readback.
 export class Previews {
+  private panels = new Map<T.Scene, Map<string, PanelMeshes>>()
   private cache = new Map<string, string>()
   private target = new T.WebGLRenderTarget(size, size)
   private scene = new T.Scene()
@@ -138,6 +148,7 @@ export class Previews {
     private models: Models,
     atlas: T.Texture,
     octant: { value: number },
+    private clouds?: T.Texture,
   ) {
     const uniforms = { atlas: { value: atlas }, octant, tint: { value: this.tint } }
     const spec = { vertexShader: vertex, fragmentShader: preview, uniforms }
@@ -160,18 +171,51 @@ export class Previews {
     })
   }
 
+  private clear(scene: T.Scene, next?: Part[]) {
+    const panels = this.panels.get(scene)
+    if (panels) {
+      // A drag may retarget every frame. Keep the panel batches and their
+      // shader while the host's shape is unchanged.
+      const keep = new Set(next?.filter((p) => p.model === 'baseboard').map((p) => p.id))
+      for (const [id, panel] of panels) {
+        if (keep.has(id)) continue
+        panel.dispose()
+        panels.delete(id)
+      }
+      if (!panels.size) this.panels.delete(scene)
+    }
+    scene.clear()
+  }
+
   private populate(scene: T.Scene, part: Part, material: T.Material, root = origin, board?: Board) {
     const add = (name: string, pose: T.Matrix4) => {
       const model = this.models.get(name)!
       for (const g of [model.solid, model.glass])
         if (g) {
-          const pane = scene === this.cards && name.startsWith('panel_insert_')
+          const pane =
+            scene === this.cards &&
+            (name === 'glass_insert' || (name.startsWith('panel_insert_') && part.model !== 'mirror_insert'))
           const mesh = new T.Mesh(g, pane ? this.pane : material)
           mesh.matrixAutoUpdate = false
           mesh.matrix.multiplyMatrices(root, pose)
           mesh.renderOrder = g === model.glass ? 1 : 0
           scene.add(mesh)
         }
+    }
+    if (board && part.model === 'baseboard') {
+      if (!this.panels.has(scene)) this.panels.set(scene, new Map())
+      const batch = this.panels.get(scene)!
+      const shape = panelOf(part)
+      let meshes = batch.get(part.id)
+      if (!meshes || meshes.panel !== shape) {
+        meshes?.dispose()
+        const tint = scene === this.cards ? new T.Vector4(1, 1, 1, 1) : this.tint
+        const skin = panelSkin(board, part, material, tint, this.clouds)
+        meshes = new PanelMeshes(shape, this.models, skin)
+        batch.set(part.id, meshes)
+      } else shadePanel(meshes.material, board, part)
+      meshes.addTo(scene, root)
+      return
     }
     if (board && flexible(part)) {
       const inv = new T.Matrix4()
@@ -184,9 +228,9 @@ export class Previews {
     }
     // Retain the selected mid-scale meter art on the inventory cards.
     const fitting = board && adapterModel(board, part)
-    const base = board ? modelOf(board, part) : part.model
+    const base = renderedModel(part, board ? modelOf(board, part) : part.model)
     add(fitting ?? (scene === this.cards ? base : (appearance(part) ?? base)), origin)
-    for (const binding of this.models.get(part.model)!.movables) {
+    for (const binding of this.models.get(standSpec(part.model) ? base : part.model)!.movables) {
       if (standBinding(binding.channel)) {
         const insert = binding.channel === 'standInsert'
         if (insert && part.empty) continue
@@ -221,7 +265,8 @@ export class Previews {
     pivot?: T.Vector3,
     poses?: ReadonlyMap<string, T.Matrix4>,
   ) {
-    if (!p || !this.models.has(p.model)) {
+    if (!p || (p.model !== 'baseboard' && !this.models.has(p.model))) {
+      if (this.panels.has(this.scene)) this.clear(this.scene)
       this.last = undefined
       this.lastBoard = this.groupLayout = undefined
       this.lastGroup = undefined
@@ -235,7 +280,10 @@ export class Previews {
       // is still on the board under the shadow.
       if (groupChanged || !this.groupLayout) {
         const moving = new Set(group.map((q) => q.id))
-        this.groupLayout = { ...board, parts: [...group, ...board.parts.filter((q) => !moving.has(q.id))] }
+        this.groupLayout = {
+          ...board,
+          parts: [...previewHosts(group), ...board.parts.filter((q) => !moving.has(q.id))],
+        }
       }
       layout = this.groupLayout
     } else this.groupLayout = undefined
@@ -274,6 +322,13 @@ export class Previews {
       (p.mount && board.parts !== this.lastBoard?.parts) ||
       (flexible(p) && (p !== last || board.parts !== this.lastBoard?.parts)) ||
       fresh ||
+      p.panel !== last.panel ||
+      p.color !== last.color ||
+      p.opacity !== last.opacity ||
+      p.reflectivity !== last.reflectivity ||
+      p.absorption !== last.absorption ||
+      p.roughness !== last.roughness ||
+      p.refractiveIndex !== last.refractiveIndex ||
       p.caseCells !== last.caseCells ||
       p.ejected !== last.ejected ||
       p.control !== last.control ||
@@ -282,7 +337,7 @@ export class Previews {
       p.pan !== last.pan ||
       p.tilt !== last.tilt
     ) {
-      this.scene.clear()
+      this.clear(this.scene, group ?? [p])
       const inv = pose.clone().invert()
       for (const q of group ?? [p]) {
         const relative = q === p ? origin : previewPose(layout, q).premultiply(inv)
@@ -307,9 +362,9 @@ export class Previews {
     const part: Part = { id: '', model, x: 0, y: 0, z: 0, turn: 0 }
     // Neutralise the pane yaw in the inventory to keep its face visible.
     if (vertical && isOptic(model)) part.control = 0.5
-    scene.clear()
+    this.clear(scene, assembly ?? [part])
     if (assembly?.length) {
-      const board: Board = { mode: '3d', cols: 1, rows: 1, parts: assembly, title: '' }
+      const board: Board = { mode: '3d', cols: 1, rows: 1, parts: previewHosts(assembly), title: '' }
       const { x, y, z } = assembly[0]
       const offset = new T.Matrix4().makeTranslation(-x, -y, -z)
       for (const q of assembly)
@@ -330,7 +385,10 @@ export class Previews {
     } else if (standSpec(model) || model === 'collimator') {
       cam.position.set(0.4, 0.45, 1)
     } else cam.position.set(0.29, 1, 0.66)
-    const extent = assembly ? new T.Box3().setFromObject(scene).getSize(new T.Vector3()).length() : 0
+    const extent =
+      assembly || model === 'baseboard'
+        ? new T.Box3().setFromObject(scene).getSize(new T.Vector3()).length()
+        : 0
     cam.far = 500 + extent * 6
     cam.position.normalize().multiplyScalar(200 + extent * 2)
     cam.lookAt(0, 0, 0)
@@ -349,16 +407,24 @@ export class Previews {
 
   // Reuse the exact inventory projection, even for a rotated saved assembly.
   grab(model: string, vertical: boolean, ndc: T.Vector2, assembly?: Part[]) {
-    if (!this.models.has(model)) return
+    if (model !== 'baseboard' && !this.models.has(model)) return
     const cam = this.prepareCard(model, vertical, assembly)
     const ray = new T.Raycaster()
     ray.setFromCamera(ndc, cam)
-    return ray.intersectObjects(this.cards.children, false)[0]?.point
+    const panels = this.panels.get(this.cards)
+    if (!panels) return ray.intersectObjects(this.cards.children, false)[0]?.point
+    const pieces = this.cards.children.filter((child) => !(child instanceof T.InstancedMesh))
+    let first: { point: T.Vector3; distance: number } | undefined = ray.intersectObjects(pieces, false)[0]
+    for (const panel of panels.values()) {
+      const hit = panel.hit(ray)
+      if (hit && (!first || hit.distance < first.distance)) first = hit
+    }
+    return first?.point
   }
   thumbnail(model: string, vertical = false, assembly?: Part[]) {
     const key = (vertical ? 'v' : 'h') + model + (assembly ? JSON.stringify(assembly) : '')
     if (this.cache.has(key)) return this.cache.get(key)!
-    if (!this.models.has(model)) return ''
+    if (model !== 'baseboard' && !this.models.has(model)) return ''
     const scene = this.cards,
       cam = this.prepareCard(model, vertical, assembly)
     const clear = this.gl.getClearColor(new T.Color())
@@ -391,6 +457,8 @@ export class Previews {
   }
 
   dispose() {
+    this.clear(this.scene)
+    this.clear(this.cards)
     this.cache.clear()
     this.material.dispose()
     this.card.dispose()

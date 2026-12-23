@@ -172,7 +172,7 @@ export async function createRenderer(
     typeof matchMedia !== 'undefined' ? matchMedia('(prefers-reduced-motion: reduce)') : undefined
   const optics = new Optics(instances.scene, models.get('$light')!.solid!)
   const fields = new FieldOverlay(instances.scene, models.get('$light')!.solid!)
-  const previews = new Previews(gl, models, atlas, octant)
+  const previews = new Previews(gl, models, atlas, octant, clouds)
   let wasPreview = false
   let lastEditing: boolean | undefined
   let lastLighting: LightingFrame | undefined
@@ -211,7 +211,7 @@ export async function createRenderer(
         camera.updateProjectionMatrix()
       }
       gl.info.reset()
-      sheetSize.set(board.cols * 12, board.rows * 12)
+      sheetSize.set(board.noBase ? 0 : board.cols * 12, board.rows * 12)
       updatePlate(plate, board, graphics.plate)
       const air = airOf(board)
 
@@ -351,7 +351,7 @@ export async function createRenderer(
     pick(ndc, skip, cycle) {
       camera.updateMatrixWorld()
       ray.setFromCamera(ndc, camera)
-      return instances.pick(ray, skip, cycle)
+      return instances.pick(ray, skip, cycle, true)
     },
     dispose() {
       canvas.removeEventListener('webglcontextrestored', restored)

@@ -5,6 +5,10 @@ import { exposure, ambientResponse } from './lights'
 // Baked skylight already shades every texel. Apply sky and detector shading in
 // display RGB, intentionally bypassing Three's default PBR/tone mapping path.
 export const vertex = `
+#ifdef BASEBOARD
+  varying vec3 panelPoint;
+  varying vec3 panelNormal;
+#endif
 varying vec2 faceUV;
 varying vec3 worldPosition;
 varying vec3 worldNormal;
@@ -18,6 +22,15 @@ varying vec4 detector;
 #endif
 uniform float octant;
 void main(){
+  #ifdef BASEBOARD
+    #ifdef USE_INSTANCING
+      panelPoint=(instanceMatrix*vec4(position,1.)).xyz;
+      panelNormal=mat3(instanceMatrix)*normal;
+    #else
+      panelPoint=(modelMatrix*vec4(position,1.)).xyz;
+      panelNormal=normal;
+    #endif
+  #endif
   mat4 world = modelMatrix;
   #ifdef USE_INSTANCING
     world = world * instanceMatrix;
@@ -99,14 +112,14 @@ ${opticalResponse}
 void main() {
   vec3 n = normalize(worldNormal);
   #ifdef BASEBOARD
-    vec4 texel = boardTexel(n);
+    vec4 texel = boardTexel();
   #else
     vec4 texel = texture2D(atlas,faceUV);
   #endif
   vec3 light = vec3(.08+${ambientResponse * exposure}*ambientLight);
   #ifdef BASEBOARD
     // Keep the raised posts distinct without clipping their lightest texels.
-    light += (worldPosition.y > 0. ? .22*max(0.,n.y) : .085) * ambientLight;
+    light += ((panelPoint.y > .0001 || panelPoint.y < -2.0001) ? .22*abs(n.y) : .085) * ambientLight;
   #endif
   float visibility=shadows?shadowFactor(n):1.;
   if(weather.x>=0.){

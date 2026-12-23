@@ -768,3 +768,35 @@ test('cloud peers keep a paused emitter preview across an optical revision only'
     s.stop()
   }
 })
+
+test('hand cranking is live, excluded from undo and released in saves and exports', () => {
+  const board: Board = {
+    title: 'Hand generator',
+    mode: '3d',
+    cols: 8,
+    rows: 8,
+    parts: [{ id: 'g', model: 'generator', x: 36, y: 0, z: 30, turn: 0 }],
+  }
+  const s = new Session({ ...world(board), running: false })
+  try {
+    s.start()
+    s.crank('g', 0.75)
+    assert.equal(s.get().board.parts[0].cranking, true)
+    assert.deepEqual(devices(s.get().board)[0].params, [4.5, 1])
+    s.persist()
+    for (const w of [s.snapshot(), load(s.get().id), JSON.parse(exported(s.get()))]) {
+      assert.equal(w.board.parts[0].cranking, undefined)
+      assert.equal(w.board.parts[0].control, 0)
+    }
+    s.crank('g', 1)
+    assert.equal(s.get().board.parts[0].control, 1)
+    s.crank('g', 0)
+    assert.equal(s.get().undo, false)
+    assert.equal(s.get().board.parts[0].cranking, undefined)
+    assert.equal(s.get().board.parts[0].control, 0)
+    s.undo()
+    assert.equal(s.get().board.parts[0].control, 0)
+  } finally {
+    s.stop()
+  }
+})

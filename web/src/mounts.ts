@@ -1,3 +1,4 @@
+import { ledModels } from './ledColors'
 import { Matrix4, Ray, Vector3 } from 'three'
 import type { Board, Part } from './types'
 import { endOf, isFibreSource, isFibreTarget, suggestedLinks, fibreRoute } from './fibre'
@@ -6,6 +7,8 @@ import { shaftSeat } from './interfaces'
 import { poseOf } from './worldModel'
 import { constrainMount, mountDistance, mountFrame, projectMount, type MountShape } from './mountGeometry'
 import { t } from './i18n'
+import { insertFrame, insertModels, isInsert, opticYaw } from './opticalParts'
+import { bindStand, standAngles, standSpec } from './stands'
 
 type Mount = NonNullable<Part['mount']>
 type Site = {
@@ -27,10 +30,10 @@ const point: MountShape = { kind: 'point' }
 const quadrant: MountShape = { kind: 'point', twist: { min: 0, max: 3 * half, step: half } }
 const freeRoll: MountShape = { kind: 'point', twist: true }
 const rail: MountShape = { kind: 'line', u: { min: -18, max: 18 }, twist: true }
-const upperLights = new Set(['lamp', 'lamp_3v', 'lamp_6v', 'led', 'led_green', 'rgb'])
+const upperLights = new Set(['lamp', 'lamp_3v', 'lamp_6v', ...ledModels, 'rgb'])
 const mountOnly = new Set(['adapters', 'fiber', 'tree', 'cover', 'holder', 'guide'])
 export const physicalTools = new Set(['probe', 'hooks', 'magnet', 'rotor', 'battery_cell'])
-export const needsMount = (model: string) => mountOnly.has(model)
+export const needsMount = (model: string) => mountOnly.has(model) || isInsert(model)
 export const guided = (model: string) => needsMount(model) || physicalTools.has(model)
 const indexCache = new WeakMap<Part[], ReturnType<typeof makeIndex>>()
 function makeIndex(parts: Part[]) {
@@ -76,6 +79,15 @@ function site(board: Board, host: Part, model: string, port?: string): Site | un
     spacing = Infinity,
   ): Site => ({ host, port, frame, radius, fit, shape, spacing })
   const at = (x: number, y: number, z: number) => poseOf(board, host).multiply(translation(x, y, z))
+  if (isInsert(model)) {
+    const frame = insertFrame(host, model)
+    if (!frame) return
+    if (frame === 'optic_base') return make('insert', at(0, 10, 0), 12, translation(0, -10, 0))
+    const { pivot, width } = standSpec(frame)!
+    const fitted = { ...host, ...standAngles(host, board), model: frame }
+    const axis = bindStand(new Matrix4(), poseOf(board, host), { channel: 'standInsert' }, fitted)
+    return make('insert', axis.multiply(translation(0, pivot, 0)), width, translation(0, -pivot, 0))
+  }
   if (model === 'battery_cell' && host.caseCells) {
     const front = port !== 'cellB'
     return make(front ? 'cellA' : 'cellB', at(0, 7, front ? 3.5 : -3.5).multiply(ry(front ? 0 : Math.PI)), 12)
@@ -131,7 +143,16 @@ export function sealedCell(board: Board, p: Part) {
   return p.model === 'battery_cell' && p.mount && coverOn(board, p.mount.host)
 }
 export function carriedMount(board: Board, p: Part) {
-  return p.mount && mountIndex(board).byId.get(p.mount.host)?.loose
+  if (!p.mount) return false
+  const index = mountIndex(board).byId
+  let q = index.get(p.mount.host)
+  for (let depth = 0; q && depth < 8; depth++) {
+    if (q.loose) return true
+    const id = q.mount?.host ?? q.boardId
+    if (!id) return false
+    q = index.get(id)
+  }
+  return false
 }
 export function localFittings(board: Board, p: Part) {
   const children = mountIndex(board).children.get(p.id)
@@ -150,7 +171,11 @@ export function mountedPose(board: Board, p: Part) {
   if (!p.mount) return
   const host = mountIndex(board).byId.get(p.mount.host)
   const s = host && site(board, host, p.model, p.mount?.port)
-  if (s && s.port === p.mount.port) return mountFrame(s.shape, s.frame, p.mount).multiply(s.fit)
+  if (s && s.port === p.mount.port) {
+    const pose = mountFrame(s.shape, s.frame, p.mount).multiply(s.fit)
+    if (s.host.model === 'optic_base') pose.multiply(ry((opticYaw(p) * Math.PI) / 180))
+    return pose
+  }
 }
 export function coverOn(board: Board, id: string) {
   return mountIndex(board)
@@ -161,6 +186,12 @@ export function descendants(board: Board, parts: Part[]) {
   const seen = new Set(parts.map((p) => p.id)),
     out = parts.slice(),
     index = mountIndex(board)
+  if (parts.some((q) => q.panel))
+    for (const q of board.parts)
+      if (q.boardId && seen.has(q.boardId) && !seen.has(q.id)) {
+        seen.add(q.id)
+        out.push(q)
+      }
   for (const p of out)
     for (const child of index.children.get(p.id) ?? []) {
       if (!seen.has(child.id)) {
@@ -191,7 +222,9 @@ function occupied(board: Board, s: Site, m: Mount, id: string) {
     .get(s.host.id)
     ?.some((p) => p.id !== id && p.mount!.port === s.port && mountDistance(p.mount!, m) < s.spacing)
 }
-const fullPose = (p: Part, pose: Matrix4) => {
+const fullPose = (p: Part, pose: Matrix4, host: Part) => {
+  // Shaft binding is keyed to design coordinates even on a moving board.
+  if (p.model === 'rotor') pose.makeTranslation(host.x, host.y + 12, host.z)
   const at = new Vector3().setFromMatrixPosition(pose)
   const [x, y, z] = at.toArray().map((n) => (Math.abs(n - Math.round(n)) < 1e-9 ? Math.round(n) : n))
   return p.x === x && p.y === y && p.z === z ? p : { ...p, x, y, z }
@@ -211,7 +244,7 @@ export function invalidMount(board: Board, p: Part) {
   )
     return true
   const host = mountIndex(board).byId.get(m.host)
-  if (!host || host.empty) return true
+  if (!host || (host.empty && m.port !== 'insert')) return true
   const s = site(board, host, p.model, p.mount?.port)
   if (!s || s.port !== m.port || occupied(board, s, m, p.id)) return true
   const allowed = constrainMount(s.shape, m)
@@ -260,6 +293,7 @@ export function validateMounts(board: Board) {
         ))
     )
       throw Error('Invalid grab')
+    if (isInsert(p.model) && p.mount?.port !== 'insert') throw Error('Missing optical stand')
     if (p.mount !== undefined && (!p.mount || invalidMount(board, p)))
       throw Error('Incompatible or occupied mount')
     if (board.mode !== '3d' && (g || p.mount || p.free)) throw Error('Invalid mount')
@@ -296,7 +330,7 @@ export function settleMounts(board: Board, previous?: Board) {
           return
         }
       } else {
-        q = fullPose(p, mountFrame(s.shape, s.frame, m).multiply(s.fit))
+        q = fullPose(p, mountFrame(s.shape, s.frame, m).multiply(s.fit), s.host)
         if (q.model === 'battery_cell') {
           const turn = (host.turn + (m.port === 'cellA' ? 0 : 2)) % 4
           if (q.turn !== turn) q = { ...q, turn }
@@ -338,6 +372,7 @@ export type Guidance = {
   valid: boolean
 }
 export const siteLabels: Record<string, () => string> = {
+  insert: () => t('Optical insert', '光学插槽'),
   optic: () => t('Optical port', '光学接口'),
   crown: () => t('Tree socket', '光纤树插座'),
   cellA: () => t('1.5 V cell · A', '1.5 V 电池 · A'),
@@ -363,7 +398,7 @@ export function mountChoice(board: Board, p: Part, ray: Ray, cycle = 0, roll?: n
         host: host.id,
         busy:
           occupied(board, s, m, p.id) ||
-          host.empty ||
+          (host.empty && s.port !== 'insert') ||
           (p.model === 'battery_cell' && coverOn(board, host.id)),
       }
       if (s.shape.kind === 'line') {
@@ -406,12 +441,16 @@ export function mountChoice(board: Board, p: Part, ray: Ray, cycle = 0, roll?: n
         turn: p.model === 'battery_cell' ? (s.host.turn + (s.port === 'cellA' ? 0 : 2)) % 4 : p.turn,
       },
       mountFrame(s.shape, s.frame, mount).multiply(s.fit),
+      s.host,
     )
     let blocked = false
     if (!marker.busy) {
-      if (mountIndex(board).children.has(candidate.id)) {
-        const moved = { ...board, parts: board.parts.map((q) => (q.id === candidate.id ? candidate : q)) }
-        blocked = descendants(moved, [candidate]).some((q) => !!obstruction(moved, q))
+      if (s.port === 'insert' || mountIndex(board).children.has(candidate.id)) {
+        const moved = { ...board, parts: [...board.parts.filter((q) => q.id !== candidate.id), candidate] }
+        // Installing a tube also raises the frame. Check its new uprights
+        // together with the insert and any downstream fibre coupling.
+        const root = s.port === 'insert' ? s.host : candidate
+        blocked = descendants(moved, [root]).some((q) => !!obstruction(moved, q))
       } else blocked = !!obstruction(board, candidate)
     }
     const valid = !marker.busy && !blocked
@@ -561,6 +600,10 @@ export function turnMount(p: Part) {
   return { ...p, turn: (p.turn + 1) % 4, mount: { ...p.mount, twist: wrapRoll(p.mount.twist + half) } }
 }
 function mountHelp(model: string) {
+  if (isInsert(model))
+    return model === 'tube_insert' || model === 'glass_insert'
+      ? t('Use an empty panel or tube stand', '请先放置空玻璃板架或空镜筒架')
+      : t('Use an empty optical base or stand', '请先放置空镜座或空支架')
   switch (model) {
     case 'tree':
       return t('Fit a tree holder on a light first', '先把树座装在光源上')
@@ -579,13 +622,13 @@ export function attachments(board: Board, host: Part) {
   const options: string[] = []
   if (fibrePort(board, host) && !mountIndex(board).linked.has(fibrePort(board, host)!.id))
     options.push('fiber')
-  for (const model of [...mountOnly, ...physicalTools]) {
+  for (const model of [...mountOnly, ...physicalTools, ...insertModels]) {
     if (model === 'battery_cell' && coverOn(board, host.id)) continue
     if (
       sites(board, host, model).some(
         (s) =>
           s &&
-          !host.empty &&
+          (!host.empty || s.port === 'insert') &&
           (s.spacing !== Infinity || !occupied(board, s, { host: host.id, port: s.port }, '')),
       )
     )

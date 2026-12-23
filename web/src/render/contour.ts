@@ -1,6 +1,12 @@
 import * as T from 'three'
 
-export type Silhouette = { geometry: T.BufferGeometry; pose: T.Matrix4; raised?: boolean; pad?: boolean }
+export type Silhouette = {
+  geometry: T.BufferGeometry
+  pose: T.Matrix4
+  batch?: T.InstancedMesh
+  raised?: boolean
+  pad?: boolean
+}
 export type Highlight = { id: string; channel?: string }
 
 // Rasterize the actual posed pieces against the same resolved scene depth.
@@ -13,6 +19,7 @@ export class Contour {
   })
   private scene = new T.Scene()
   private size = new T.Vector2()
+  private batches = new WeakMap<T.InstancedMesh, T.InstancedMesh>()
   private skin: T.ShaderMaterial
   private raised: T.ShaderMaterial
   private pad: T.ShaderMaterial
@@ -52,7 +59,15 @@ export class Contour {
       depthWrite: false,
       uniforms: { sceneDepth: { value: depth }, threshold: { value: -1e6 } },
       vertexShader: `varying float height; varying float lateral;
-     void main(){height=position.y;lateral=position.x;gl_Position=projectionMatrix*(viewMatrix*(modelMatrix*vec4(position,1.)));}`,
+     void main(){
+       height=position.y;
+       lateral=position.x;
+       vec4 v=vec4(position,1.);
+       #ifdef USE_INSTANCING
+         v=instanceMatrix*v;
+       #endif
+       gl_Position=projectionMatrix*(viewMatrix*(modelMatrix*v));
+     }`,
       fragmentShader: `uniform highp sampler2D sceneDepth;
      uniform float threshold;
      varying float height; varying float lateral;
@@ -76,8 +91,33 @@ export class Contour {
     if (!pieces.length) return
     gl.getDrawingBufferSize(this.size)
     this.mask.setSize(this.size.x, this.size.y)
-    while (this.scene.children.length > pieces.length) this.scene.remove(this.scene.children.at(-1)!)
-    pieces.forEach(({ geometry, pose, raised, pad }, i) => {
+    // Reuse the board's immutable instance buffer. Hovering a board is
+    // two mask draws even when many thousands of posts are showing.
+    const batches: T.InstancedMesh[] = []
+    let count = 0
+    for (const { batch } of pieces) {
+      if (!batch) {
+        count++
+        continue
+      }
+      let mesh = this.batches.get(batch)
+      if (!mesh) {
+        mesh = new T.InstancedMesh(batch.geometry, this.skin, 0)
+        mesh.count = batch.count
+        mesh.instanceMatrix = batch.instanceMatrix
+        mesh.matrixAutoUpdate = false
+        mesh.frustumCulled = false
+        this.batches.set(batch, mesh)
+      }
+      mesh.matrix.copy(batch.matrix)
+      mesh.matrixWorldNeedsUpdate = true
+      batches.push(mesh)
+    }
+    while (this.scene.children.length > count) this.scene.remove(this.scene.children.at(-1)!)
+    let index = 0
+    pieces.forEach(({ geometry, pose, raised, pad, batch }) => {
+      if (batch) return
+      const i = index++
       const material = pad ? this.pad : raised ? this.raised : this.skin
       let mesh = this.scene.children[i] as T.Mesh
       if (!mesh) {
@@ -95,7 +135,9 @@ export class Contour {
     gl.setRenderTarget(this.mask)
     gl.setClearColor(0)
     gl.clear()
+    for (const batch of batches) this.scene.add(batch)
     gl.render(this.scene, camera)
+    for (const batch of batches) this.scene.remove(batch)
     gl.setRenderTarget(null)
     gl.setClearColor(clear, alpha)
     const { pixel, tint } = this.edge.material.uniforms

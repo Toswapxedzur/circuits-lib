@@ -1,3 +1,4 @@
+import { ledLens, ledModels } from '../ledColors'
 import { drive } from '../emitterPower'
 import { airOf, sourceSize } from '../illumination'
 import * as T from 'three'
@@ -14,8 +15,11 @@ const frames = new Map<string, (p: Part, r?: Reading) => string>([
   ['voltmeter', (_p, r) => 'strip' + strip((r?.voltage ?? 0) / 6) + '_V'],
   ['digit', (p) => 'digit_' + Math.round((p.control ?? 8 / 9) * 9)],
 ])
-for (const name of ['led', 'led_green', 'lamp', 'lamp_3v', 'lamp_6v'])
-  frames.set(name, (p, r) => (drive(p.model, r) * brightness(p) > 0.01 ? 'lit_' + p.model : p.model))
+for (const name of [...ledModels, 'lamp', 'lamp_3v', 'lamp_6v'])
+  frames.set(name, (p, r) => {
+    const lens = ledLens(p.model, p.tint)
+    return drive(p.model, r) * brightness(p) > 0.01 ? 'lit_' + lens : lens
+  })
 
 export function appearance(p: Part, r?: Reading) {
   return frames.get(p.model)?.(p, r)

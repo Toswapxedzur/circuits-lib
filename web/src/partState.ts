@@ -1,4 +1,7 @@
 import type { Board, Part, PhysicalState } from './types'
+import { mountIndex } from './mounts'
+import { insertFrame } from './opticalParts'
+import { standSpec } from './stands'
 
 // The drawings have one illuminated lens per frame. Ties favour the more
 // restrictive aspect so the lens and its corresponding light agree.
@@ -28,6 +31,18 @@ export function latched(p: Part, state?: Record<string, number>) {
 
 // Discrete states use the matching baked pose for rendering, contact and shade.
 export function modelOf(board: Board, p: Part): string {
+  if (p.mount?.port === 'insert') {
+    const host = mountIndex(board).byId.get(p.mount.host)
+    const spec = host && standSpec(host.model)
+    if (spec)
+      return p.model === 'tube_insert' ? 'tube_insert_' + spec.width + '_2' : 'panel_insert_' + spec.width
+  }
+  if (p.empty && standSpec(p.model)) {
+    const child = mountIndex(board)
+      .children.get(p.id)
+      ?.find((q) => q.mount?.port === 'insert')
+    if (child) return insertFrame(p, child.model) ?? p.model
+  }
   if (p.model === 'cover' && p.mount && board.parts.some((q) => q.id === p.mount!.host && q.caseCells))
     return '$caseLid'
   if (p.caseCells) return '$emptyCase'
@@ -54,6 +69,14 @@ export function modelOf(board: Board, p: Part): string {
     default:
       return p.model
   }
+}
+
+// All powers share one aperture and collider. The baked window curvature
+// changes only the rendered mesh, on the board and in placement previews.
+export function renderedModel(p: Part, model: string) {
+  return p.model === 'tube_insert' && p.power !== undefined
+    ? (model === 'tube_insert' ? 'tube_insert_12_2' : model).replace(/_2$/, '_' + p.power)
+    : model
 }
 
 // Positive tilt aims up. The head starts level and stays aimed without power.

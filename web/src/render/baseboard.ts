@@ -1,7 +1,8 @@
 import * as T from 'three'
 import { palettes, type BoardFinish } from '../baseboard'
-import { plateSurface } from '../opticalMaterials'
-import type { Board } from '../types'
+import { panelSurfaceFields, plateSurface } from '../opticalMaterials'
+import { panelOf } from '../panels'
+import type { Board, Part } from '../types'
 import { opticalChanged, opticalVector } from './surfaceAppearance'
 
 function rgba(color: string) {
@@ -30,6 +31,7 @@ export function updatePlate(plate: T.ShaderMaterial, board: Board, displayTint: 
   ].join(':')
   if (plate.userData.palette === key) return
   plate.userData.palette = key
+  plate.userData.displayTint = displayTint
   const { rim, face } = plateColors(finish)
   const s = plateSurface(board)
   // Preserve the moulding's stronger edge highlights as the sheet clouds
@@ -64,24 +66,27 @@ export function updatePlate(plate: T.ShaderMaterial, board: Board, displayTint: 
 // so changing a dimension reveals more strokes at exactly the same pitch.
 export const baseboardSurface = `
 #ifdef BASEBOARD
+varying vec3 panelPoint;
+varying vec3 panelNormal;
 uniform vec2 sheetSize;
 uniform sampler2D clouds;
 uniform vec4 rim[7];
 uniform vec4 face[2];
 
-vec4 boardTexel(vec3 n) {
-  // Only the raised posts occupy y > 0. The plate top is exactly y = 0.
-  if (worldPosition.y > 0.) {
+vec4 boardTexel() {
+  // Both normal and point are local to the sheet, including its reverse face.
+  vec3 n=normalize(panelNormal);
+  if (panelPoint.y > .0001 || panelPoint.y < -2.0001) {
+    if (panelPoint.y < -2.) n.y=-n.y;
     if (n.y < .5) return n.x > .5 ? rim[1] : n.z > .5 ? rim[2] : rim[3];
-    ivec2 post = ivec2(floor(mod(worldPosition.xz+1.5,12.)));
+    ivec2 post = ivec2(floor(mod(panelPoint.xz+1.5,12.)));
     return rim[clamp(6 - (post.x+post.y+1)/2, 4, 6)];
   }
-  if (n.y < -.5) return rim[1];
-  if (n.y < .5) {
+  if (abs(n.y) < .5) {
     int side = n.x < -.5 ? 3 : n.x > .5 ? 1 : 2;
-    return rim[side - int(worldPosition.y < -1.)];
+    return rim[side - int(panelPoint.y < -1.)];
   }
-  vec2 p = clamp(floor(worldPosition.xz+6.),vec2(0.),sheetSize-1.);
+  vec2 p = clamp(floor(panelPoint.xz+6.),vec2(0.),sheetSize-1.);
   vec2 farEdge = sheetSize - 1. - p;
   if (min(p.x,p.y)==0.) return rim[5];
   if (min(farEdge.x,farEdge.y)==0.) return rim[1];
@@ -100,3 +105,48 @@ vec4 boardTexel(vec3 n) {
 }
 #endif
 `
+
+// Only the board's material parameters are private. Share the atlas, sun
+// and depth uniforms with the editor so shadow updates reach every sheet.
+export function panelSkin(
+  board: Board,
+  p: Part,
+  template: T.Material,
+  preview?: T.Vector4,
+  clouds?: T.Texture,
+) {
+  if (!(template instanceof T.ShaderMaterial)) return template.clone()
+  const shape = panelOf(p)
+  const skin = new T.ShaderMaterial({
+    vertexShader: template.vertexShader,
+    defines: { BASEBOARD: 1 },
+    fragmentShader: preview
+      ? baseboardSurface +
+        `
+      uniform vec4 ghostTint;
+      uniform vec3 tint;
+      void main(){
+        vec4 c=boardTexel();
+        gl_FragColor=vec4(c.rgb*tint*ghostTint.rgb,max(.6,c.a)*ghostTint.a);
+      }`
+      : template.fragmentShader,
+    uniforms: {
+      ...template.uniforms,
+      sheetSize: { value: new T.Vector2(shape.cols * 12, shape.rows * 12) },
+      rim: { value: [] },
+      face: { value: [] },
+      tint: { value: new T.Color() },
+      optical: { value: new T.Vector4() },
+      ...(preview && { ghostTint: { value: preview }, clouds: { value: clouds } }),
+    },
+    transparent: true,
+  })
+  shadePanel(skin, board, p, template.userData.displayTint)
+  if (preview) skin.depthWrite = template.depthWrite
+  return skin
+}
+
+export function shadePanel(skin: T.Material, board: Board, p: Part, displayTint = '#ffffff') {
+  if (skin instanceof T.ShaderMaterial)
+    updatePlate(skin, { ...board, ...panelSurfaceFields({ ...p, panel: panelOf(p) }) }, displayTint)
+}

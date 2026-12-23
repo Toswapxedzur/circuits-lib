@@ -658,6 +658,16 @@ export class Session {
     this.saveSoon()
     this.schedule()
   }
+  // Read the latest board here. A short tap or a blur can end before the
+  // next React render, and the release must not replay a stale board.
+  crank = (id: string, rate: number) => {
+    const { board } = this.s
+    const part = board.parts.find((p) => p.id === id)
+    if (!part || part.model !== 'generator' || board.mode !== '3d') return
+    if (rate ? part.loose || (part.cranking && part.control === rate) : !part.cranking) return
+    const next = { ...part, control: rate, cranking: rate ? (true as const) : undefined }
+    this.change({ ...board, parts: board.parts.map((p) => (p === part ? next : p)) }, 'momentary')
+  }
   change = (board: Board, group = '') => {
     if (this.s.connection !== 'connected' || board === this.s.board) return
     board = design(board)

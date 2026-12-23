@@ -1,6 +1,7 @@
 import * as T from 'three'
 import type { Board, BodyState, Part, V3 } from '../types'
 import { bind, type Binding } from '../render/models'
+import { defaultPanel, panelRects, type Panel } from '../panels'
 import geometry from './optical.json'
 import metadata from './metadata.json'
 
@@ -16,6 +17,7 @@ const models = geometry as unknown as Record<string, Geometry>
 // apertures, socket openings, cable bends and rotor outlines in the compound.
 export const skin = 0.04
 export function bindings(model: string, empty = false) {
+  if (model === 'baseboard') return []
   const all = models[model].movable
   return empty ? all.filter((m) => m.channel !== 'standInsert') : all
 }
@@ -28,7 +30,33 @@ interface Piece {
 }
 const pieces = new Map<string, Piece[]>()
 const shapeKey = (model: string, empty: boolean) => (empty ? model + ':empty' : model)
-export function colliders(model: string, empty = false) {
+// A panel is sized per instance. Keep cells missing from both skins and
+// use one broad support per contiguous solid rectangle, even for large sheets.
+const panelShapes = new WeakMap<Panel, Piece[]>()
+function panelPieces(panel: Panel) {
+  const cached = panelShapes.get(panel)
+  if (cached) return cached
+  const result: Piece[] = []
+  const stud = new T.Vector3(1.5, 0.5, 1.5)
+  for (const { x, z, cols, rows } of panelRects(panel)) {
+    result.push({
+      center: new T.Vector3(12 * x + 6 * (cols - 1), -1, 12 * z + 6 * (rows - 1)),
+      half: new T.Vector3(6 * cols, 1, 6 * rows),
+      volume: 288 * cols * rows,
+    })
+    for (let j = z; j < z + rows; j++)
+      for (let i = x; i < x + cols; i++) {
+        result.push({ center: new T.Vector3(i * 12, 0.5, j * 12), half: stud, volume: 9 })
+        if (panel.faces === 2)
+          result.push({ center: new T.Vector3(i * 12, -2.5, j * 12), half: stud, volume: 9 })
+      }
+  }
+  panelShapes.set(panel, result)
+  return result
+}
+
+export function colliders(model: string, empty = false, panel: Panel = defaultPanel) {
+  if (model === 'baseboard') return panelPieces(panel)
   const key = shapeKey(model, empty)
   const cached = pieces.get(key)
   if (cached) return cached
@@ -71,19 +99,19 @@ interface MassProperties {
   mass: number
   inertia: V3
 }
-const properties = new Map<string, MassProperties>()
+const properties = new WeakMap<Piece[], MassProperties>()
 const identity = new T.Matrix4()
 
 // Inertia about the local axes through the center of mass at rest. Thin
 // surfaces count as shells. Keep mass constant as a moving head turns.
 // The default density matches the original 1.2-mass cell including its nub.
-export function massProp(model: string, empty = false): MassProperties {
-  const key = shapeKey(model, empty)
+export function massProp(model: string, empty = false, panel?: Panel): MassProperties {
+  const key = colliders(model, empty, panel)
   const cached = properties.get(key)
   if (cached) return cached
   const center = new T.Vector3()
   let volume = 0
-  const parts = colliders(model, empty).map(({ center: c, half, binding, volume: v }) => {
+  const parts = key.map(({ center: c, half, binding, volume: v }) => {
     const at = c.clone()
     if (binding) at.applyMatrix4(bind(new T.Matrix4(), identity, binding, 0))
     center.addScaledVector(at, v)
@@ -124,6 +152,6 @@ export function initialBody(board: Board, p: Part): BodyState {
       .setY(9)
       .toArray()
     position.add(new T.Vector3(reverse ? -6 : 6, launchHeight, 3.5).applyQuaternion(rotation))
-  } else if (!p.free) position.y += 12
+  } else if (!p.free && p.model !== 'baseboard') position.y += 12
   return { position: position.toArray(), rotation: rotation.toArray(), velocity, angular: [0, 0, 0] }
 }

@@ -44,7 +44,7 @@ export function poseBoxes(board: Board, p: Part) {
     builtin = builtIn(p)
   const value = angleOf(board, p) ?? spinOf(board, p) ?? animate(0, p, undefined, 0)
   const transforms = new Map<Binding, Matrix4>()
-  return colliders(adapterModel(board, p) ?? modelOf(board, p), p.empty).map((piece) => {
+  return colliders(adapterModel(board, p) ?? modelOf(board, p), p.empty, p.panel).map((piece) => {
     const m = piece.binding
     let pose = root
     if (m) {

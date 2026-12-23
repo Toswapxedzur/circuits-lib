@@ -1,14 +1,14 @@
+import { deviceKey } from './contactPlane'
 import type { Device } from './types'
 // Components sharing a solver node belong to one electrical island. Use
 // closed conductors alone for the hover net, every branch for drive reuse.
 export function network(plan: Device[], conductors = false) {
-  const keyAt = (xz: number[], i: number) => Math.round(xz[i] / 2) + ',' + Math.round(xz[i + 1] / 2)
   const nodes = new Map<string, Device[]>()
   const pins = new Map<Device, string[]>()
   for (const d of plan) {
     const keys: string[] = []
     for (let i = 0; i < d.xz.length; i += 2) {
-      const key = keyAt(d.xz, i)
+      const key = deviceKey(d, i)
       keys.push(key)
       if (!nodes.has(key)) nodes.set(key, [])
       nodes.get(key)!.push(d)
@@ -22,7 +22,7 @@ export function network(plan: Device[], conductors = false) {
     if (!first) return ''
     if (!conductors && seen.has(id)) return seen.get(id)!
     // The primary branch of a multi-terminal part can be any two studs.
-    const start = footprint ? keyAt(footprint, 2 * pin) : pins.get(first)![pin]
+    const start = footprint ? deviceKey(first, 2 * pin, footprint) : pins.get(first)![pin]
     const queue = new Set<string>(conductors ? [start] : pins.get(first))
     const found = new Set<Device>()
     for (const key of queue)

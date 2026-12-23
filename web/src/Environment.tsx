@@ -130,7 +130,7 @@ function Conditions({
               ))}
             </select>
           </label>
-          <SurfaceControls board={board} change={change} notice={notice} />
+          {!board.noBase && <SurfaceControls board={board} change={change} notice={notice} />}
           <Slider
             label={t('Gravity', '重力')}
             max={4}
@@ -221,13 +221,13 @@ function Conditions({
           )}
         </>
       )}
-      {snap && board.parts.some((p) => (p.loose && !p.free) || p.ejected) && (
+      {snap && board.parts.some((p) => (p.loose && !p.free && !p.panel) || p.ejected) && (
         <button
           onClick={() =>
             change(
               {
                 parts: board.parts.map((p) =>
-                  (p.loose && !p.free) || p.ejected
+                  (p.loose && !p.free && !p.panel) || p.ejected
                     ? { ...p, loose: undefined, ejected: undefined, grab: undefined }
                     : p,
                 ),

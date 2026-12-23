@@ -56,7 +56,10 @@ export function configured(part: Part, source?: Part): Part {
     loose,
     free,
     grab,
+    cranking,
     mount,
+    boardId,
+    under,
     ejected,
     driver,
     fibre,
@@ -66,5 +69,5 @@ export function configured(part: Part, source?: Part): Part {
     pivot,
     ...settings
   } = source
-  return { ...settings, ...part, control: source.control }
+  return { ...settings, ...part, control: cranking ? 0 : (source.control ?? part.control) }
 }

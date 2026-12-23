@@ -1,7 +1,7 @@
 import type { Vector3 } from 'three'
 import { palettes } from './baseboard'
 import type { Aperture, Hit, LightGeometry } from './lightGeometry'
-import { filterLight, focalLength, isOptic, splitRatio } from './opticalParts'
+import { filterLight, focalLength, isLens, isOptic, isSplitter, isTube, splitRatio } from './opticalParts'
 import { standSpec } from './stands'
 import type { Board, Part } from './types'
 
@@ -17,7 +17,8 @@ const hasInsert = (part: Pick<Part, 'model'>) => isOptic(part.model) || !!standS
 
 // A mounted pane and its supporting frame are distinct optical surfaces.
 // Keep the stand and lens rim solid when light passes through the insert.
-export function solidSurface(part: Pick<Part, 'model' | 'material'> & Partial<Surface>): Surface {
+export function solidSurface(part: Pick<Part, 'model' | 'material' | 'panel'> & Partial<Surface>): Surface {
+  if (part.model === 'baseboard') return plateSurface(panelSurfaceFields(part))
   const p: Partial<Part> = hasInsert(part) ? {} : part
   const lightConductor = part.model === 'guide' || part.model === 'tree' || part.model === 'fiber'
   const material = part.material ?? (lightConductor ? 'glass' : 'plastic')
@@ -35,9 +36,9 @@ export function solidSurface(part: Pick<Part, 'model' | 'material'> & Partial<Su
 
 export function surfaceOf(part: Part): Surface {
   if (!hasInsert(part)) return solidSurface(part)
-  const mirror = part.model === 'mirror'
-  const splitter = part.model === 'splitter'
-  const lens = part.model === 'lens' || standSpec(part.model)?.tube
+  const mirror = part.model === 'mirror' || part.model === 'mirror_insert'
+  const splitter = isSplitter(part.model)
+  const lens = isLens(part.model) || isTube(part.model)
   return {
     reflectivity: splitter ? splitRatio(part) : (part.reflectivity ?? (mirror ? 0.92 : 0)),
     opacity: part.opacity ?? (mirror ? 1 : 0),
@@ -48,7 +49,21 @@ export function surfaceOf(part: Part): Surface {
   }
 }
 
-export function plateSurface(board: Board): Surface {
+// A placed plate uses the same pigments and independent surface controls
+// as the original floor plate. The renderer reads this mapping too.
+export function panelSurfaceFields(part: Pick<Part, 'panel'> & Partial<Surface>) {
+  return {
+    finish: part.panel?.finish,
+    plateReflectivity: part.reflectivity,
+    plateOpacity: part.opacity,
+    plateFilter: part.color,
+    plateIndex: part.refractiveIndex,
+    plateRoughness: part.roughness,
+    plateAbsorption: part.absorption,
+  }
+}
+
+export function plateSurface(board: Board | ReturnType<typeof panelSurfaceFields>): Surface {
   const finish = board.finish ?? 'clear'
   const clear = finish === 'clear'
   return {
@@ -110,7 +125,7 @@ export function branches(pane: Aperture, point: Vector3, incoming: Vector3, colo
     })
   if (output.transmit > 0) {
     let axis = incoming
-    if (part.model === 'lens' || standSpec(part.model)?.tube) {
+    if (isLens(part.model) || isTube(part.model)) {
       // Focal length is specified at index 1.5. Preserve curvature as
       // the material changes, including negative and zero-power tubes.
       const bend =

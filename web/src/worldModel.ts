@@ -1,4 +1,6 @@
-import { mountedPose, validateMounts } from './mounts'
+import { faceMatrix } from './panelPose'
+import { validPanel } from './panels'
+import { mountIndex, mountedPose, validateMounts } from './mounts'
 import { interfaces } from './interfaces'
 import { Matrix4, Quaternion, Vector3 } from 'three'
 import { isFibreSource, isFibreTarget } from './fibre'
@@ -20,7 +22,7 @@ export function massOf(p: Part) {
     p.mass ??
     (p.model === 'battery_cell'
       ? 1.2
-      : Math.min(50, Math.max(0.05, massProp(p.model, p.empty).mass * surface(p)[0])))
+      : Math.min(50, Math.max(0.05, massProp(p.model, p.empty, p.panel).mass * surface(p)[0])))
   )
 }
 export const frictionOf = (p: Part) => p.friction ?? surface(p)[1]
@@ -54,6 +56,11 @@ export function poseOf(board: Board, p: Part) {
     (p.loose
       ? bodyMatrix(board.runtime?.bodies[p.id] ?? initialBody(board, p))
       : new Matrix4().makeRotationY((p.turn * Math.PI) / 2).setPosition(p.x, p.y, p.z))
+  if (p.boardId && !p.mount && !p.loose) {
+    const host = mountIndex(board).byId.get(p.boardId)
+    if (host?.model === 'baseboard' && !host.boardId && !host.mount)
+      root.premultiply(faceMatrix(board, host, p.under))
+  }
   const rotor = board.runtime?.rotors[p.id]
   if (rotor && !builtIn(p)) {
     const m = new Matrix4()
@@ -93,6 +100,17 @@ export function reconcile(board: Board, runtime?: PhysicalState, previous?: Boar
     if (p.loose || p.ejected) {
       const keep = !old || (p.ejected ? q?.ejected : same && q?.loose)
       const body = (next.bodies[p.id] = (keep && runtime?.bodies[p.id]) || initialBody(board, p))
+      // Detached parts reserve their original post but launch from its current frame.
+      if (p.boardId && (!keep || !runtime?.bodies[p.id])) {
+        const host = mountIndex(board).byId.get(p.boardId)
+        if (host?.panel) {
+          const frame = faceMatrix({ ...board, runtime }, host, p.under)
+          const rot = new Quaternion().setFromRotationMatrix(frame)
+          body.position = new Vector3(...body.position).applyMatrix4(frame).toArray()
+          body.rotation = new Quaternion(...body.rotation).premultiply(rot).normalize().toArray()
+          body.velocity = new Vector3(...body.velocity).applyQuaternion(rot).toArray()
+        }
+      }
       // Releasing an attachment starts at the last live mating frame. A deliberate
       // drop somewhere else has a new design origin and uses it instead.
       if (p.free && same && q?.mount && previous) {
@@ -179,6 +197,40 @@ export function validateDynamics(board: Board) {
     check(snap && bounded(board.waterLevel, limits.waterLevel), 'water level')
   if (board.showFields !== undefined) check(snap && typeof board.showFields === 'boolean', 'overlay')
   const byId = new Map(board.parts.map((p) => [p.id, p]))
+  check(board.noBase === undefined || (snap && board.noBase === true), 'baseboard')
+  let cells = 0
+  for (const p of board.parts) {
+    if (p.model === 'baseboard') {
+      check(
+        snap &&
+          !!p.panel &&
+          validPanel(p.panel) &&
+          !p.boardId &&
+          !p.under &&
+          !p.mount &&
+          !p.free &&
+          !p.ejected &&
+          !p.lead &&
+          !p.driver &&
+          !p.joint &&
+          (p.panel.fixed ? !p.loose && p.y === 0 : !!p.loose && p.y >= (p.panel.faces === 2 ? 1 : 0)),
+        'baseboard',
+      )
+      cells += p.panel!.cols * p.panel!.rows
+      check(cells <= 100000, 'board size')
+    } else check(p.panel === undefined, 'baseboard')
+    if (p.boardId !== undefined || p.under !== undefined) {
+      const host = byId.get(p.boardId!)
+      check(
+        snap &&
+          host?.model === 'baseboard' &&
+          !p.mount &&
+          !p.free &&
+          (p.under === undefined || (p.under === true && host.panel?.faces === 2)),
+        'board attachment',
+      )
+    }
+  }
   const occupied = new Set<string>()
   const linked = new Set<string>()
   for (const p of board.parts) {
@@ -210,6 +262,8 @@ export function validateDynamics(board: Board) {
       if (p[k] !== undefined) check(snap && choices[k].includes(p[k]!), k)
     for (const k of ['loose', 'motor', 'empty', 'reset'] as const)
       if (p[k] !== undefined) check(snap && typeof p[k] === 'boolean', k)
+    if (p.cranking !== undefined)
+      check(snap && p.model === 'generator' && p.cranking === true && (p.control ?? 0) > 0, 'hand crank')
     if (p.power !== undefined) check(Number.isInteger(p.power), 'lens power')
     if (p.color !== undefined) check(snap && hexColor(p.color), 'color')
     if (p.beamWidth !== undefined || p.sourceSize !== undefined) {

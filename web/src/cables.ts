@@ -1,5 +1,10 @@
 import { Matrix4, Vector3 as V, Quaternion } from 'three'
 import type { Board, Part, Device } from './types'
+import { faceMatrix } from './panelPose'
+import { hasPost } from './panels'
+import { groundY } from './scenery'
+import { Rope, interval, type RopeSupport } from './rope'
+import { planeOf } from './contactPlane'
 import { contacts } from './board'
 import metadata from './geometry/metadata.json'
 
@@ -100,7 +105,13 @@ export function studPins(p: Part) {
   return pins
 }
 export function fitsStuds(b: Board, p: Part) {
-  return studPins(p).every((v, i) => v >= 0 && v < 12 * (i % 2 ? b.rows : b.cols))
+  const pins = studPins(p)
+  if (!pins.length) return true
+  if (p.boardId) {
+    const host = b.parts.find((q) => q.id === p.boardId)
+    return !!host && pins.every((x, i) => i % 2 !== 0 || hasPost(host, x, pins[i + 1], p.under))
+  }
+  return !b.noBase && pins.every((v, i) => v >= 0 && v < 12 * (i % 2 ? b.rows : b.cols))
 }
 export function onStud(p: Part, x: number, z: number): End {
   const at = local(p, new V(Math.round(x / 12) * 12, 2, Math.round(z / 12) * 12))
@@ -146,7 +157,7 @@ export function seatClips(board: Board, part: Part, level?: number): Part {
     if (!connector(part, i)) return e
     const { at, turn } = e,
       v = studPoint(part, e)
-    const posts = layout.posts.get(v.x + ',' + v.z)
+    const posts = layout.posts.get(planeOf(part) + '|' + v.x + ',' + v.z)
     const post = posts?.find((q) => level === undefined || q.part.y + 5 <= level)
     const clip = turn === undefined ? { at } : { at, turn }
     return post ? { ...clip, target: post.part.id, pin: post.pin } : { ...clip, stud: true }
@@ -243,6 +254,7 @@ export function validLeads(b: Board, candidates = b.parts) {
         if (
           !host ||
           host === p ||
+          planeOf(host) !== planeOf(p) ||
           !socket(host, e.pin!) ||
           (p.model === 'audio' && (i === 1 || (i === 0) !== (e.pin === -1))) ||
           (p.model !== 'audio' && e.pin === -1)
@@ -299,10 +311,8 @@ export function cableDevices(board: Board, p: Part): Device[] {
   })
 }
 
-import { Rope, interval } from './rope'
-
 type Piece = { name: string; pose: Matrix4; channel: string }
-type Geometry = { cols: number; rows: number; clock: number; gravity: number; pieces: Piece[] }
+type Geometry = { noBase?: true; cols: number; rows: number; clock: number; gravity: number; pieces: Piece[] }
 
 // The editor replaces parts arrays on edits. Reuse one broad phase per
 // array for every cord, including during a drag against a stationary board.
@@ -329,7 +339,7 @@ class LayoutIndex {
         continue
       const pins = contacts(p, true)
       for (let i = 0; i < pins.length; i += 2) {
-        const key = pins[i] + ',' + pins[i + 1]
+        const key = planeOf(p) + '|' + pins[i] + ',' + pins[i + 1]
         const posts = this.posts.get(key) ?? []
         posts.push({ part: p, pin: i / 2 })
         this.posts.set(key, posts)
@@ -340,7 +350,7 @@ class LayoutIndex {
       const bounds = [...u.clone().min(v).addScalar(-0.5).toArray(), ...u.max(v).addScalar(0.5).toArray()]
       for (let x = cell(bounds[0]); x <= cell(bounds[3]); x++)
         for (let z = cell(bounds[2]); z <= cell(bounds[5]); z++) {
-          const key = x + ',' + z
+          const key = planeOf(p) + '|' + x + ',' + z
           let bucket = this.buckets.get(key)
           if (!bucket) this.buckets.set(key, (bucket = []))
           bucket.push(bounds)
@@ -348,7 +358,7 @@ class LayoutIndex {
     }
     for (const posts of this.posts.values()) if (posts.length > 1) posts.sort((a, b) => b.part.y - a.part.y)
   }
-  nearby(a: V, b: V, len: number) {
+  nearby(a: V, b: V, len: number, plane: string) {
     // A reachable joint lies inside both endpoint ranges.
     const low = a.clone().max(b).addScalar(-len),
       high = a.clone().min(b).addScalar(len)
@@ -356,7 +366,7 @@ class LayoutIndex {
     if (![low.x, low.z, high.x, high.z].every((n) => Number.isSafeInteger(Math.floor(n)))) return []
     for (let x = cell(low.x); x <= cell(high.x); x++)
       for (let z = cell(low.z); z <= cell(high.z); z++) {
-        for (const box of this.buckets.get(x + ',' + z) ?? []) {
+        for (const box of this.buckets.get(plane + '|' + x + ',' + z) ?? []) {
           if (
             box[0] < high.x &&
             box[1] < high.y &&
@@ -377,6 +387,25 @@ function index(parts: Part[]) {
   if (!result) indices.set(parts, (result = new LayoutIndex(parts)))
   return result
 }
+// Store only the support cells within reach of this span, including cutouts.
+// Their short bit rows are part of the replay key even for a very large panel.
+function support(board: Board, p: Part, a: V, len: number): RopeSupport {
+  const host = p.boardId && index(board.parts).parts.get(p.boardId)
+  if (!host)
+    return board.noBase ? { x: 0, z: 0, mask: [], ground: groundY } : { cols: board.cols, rows: board.rows }
+  const radius = Math.ceil(len / 12) + 1
+  const x = Math.round(a.x / 12) - radius,
+    z = Math.round(a.z / 12) - radius
+  const mask: string[] = []
+  for (let j = 0; j <= radius * 2; j++) {
+    let row = ''
+    for (let i = 0; i <= radius * 2; i++)
+      row += hasPost(host, (x + i) * 12, (z + j) * 12, p.under) ? '1' : '0'
+    mask.push(row)
+  }
+  return { x, z, mask, ground: p.under ? -Infinity : groundY - host.y }
+}
+
 function spans(board: Board, p: Part) {
   const ends = nodes(p, board.parts),
     layout = index(board.parts)
@@ -385,11 +414,26 @@ function spans(board: Board, p: Part) {
       b = ends[ib],
       bend = p.lead?.bends?.[i]
     const via = bend ? new V(...bend).applyMatrix4(matrix(p)) : undefined
-    return { a, b, len, via, obstacles: layout.nearby(a, b, len) }
+    return {
+      a,
+      b,
+      len,
+      via,
+      obstacles: layout.nearby(a, b, len, planeOf(p)),
+      slab: support(board, p, a, len),
+    }
   })
 }
 export function cableLayoutKey(board: Board, p: Part) {
-  return JSON.stringify([board.cols, board.rows, board.gravity ?? 1, p.model, p.turn, spans(board, p)])
+  return JSON.stringify([
+    board.cols,
+    board.rows,
+    board.gravity ?? 1,
+    p.model,
+    p.turn,
+    p.under,
+    spans(board, p),
+  ])
 }
 
 // Bound the replay cache across undo, network snapshots and unrelated edits.
@@ -397,7 +441,7 @@ export function cableLayoutKey(board: Board, p: Part) {
 const settled = new WeakMap<Part, { key: string; geometry: Geometry }>()
 const chains = new Map<string, Rope>()
 function solve(
-  { cols, rows }: Board,
+  slab: RopeSupport,
   active: Map<string, Rope>,
   a: V,
   b: V,
@@ -409,12 +453,12 @@ function solve(
   clock: number,
   preview: boolean,
 ) {
-  const key = JSON.stringify([cols, rows, a, b, len, gravity, metal, dir, obstacles, preview])
+  const key = JSON.stringify([slab, a, b, len, gravity, metal, dir, obstacles, preview])
   let chain = active.get(key)
   if (chain) return chain.at(preview ? 1 : Math.max(1, Math.round(clock * 1.5)))
   chain = chains.get(key)
   if (chain) chains.delete(key)
-  else chain = new Rope(a, b, len, gravity, metal, dir, obstacles, preview, { cols, rows })
+  else chain = new Rope(a, b, len, gravity, metal, dir, obstacles, preview, slab)
   chains.set(key, chain)
   active.set(key, chain)
   if (chains.size > 1024) chains.delete(chains.keys().next().value!)
@@ -440,6 +484,7 @@ export function cablePieces(board: Board, p: Part, preview = false) {
   const prev = table.get(p)
   if (
     prev?.clock === clock &&
+    prev.noBase === board.noBase &&
     prev.gravity === gravity &&
     prev.cols === board.cols &&
     prev.rows === board.rows
@@ -464,9 +509,21 @@ export function cablePieces(board: Board, p: Part, preview = false) {
       .multiply(new Matrix4().makeTranslation(...(def.ends[i].map((x) => -x) as Point))),
   }))
   const dir = new V(0, 0, p.model === 'audio' ? -1 : 1).transformDirection(matrix(p))
-  spans(board, p).forEach(({ a, b, len, via, obstacles }, i) => {
+  spans(board, p).forEach(({ a, b, len, via, obstacles, slab }, i) => {
     const trace = (x: V, y: V, length: number) =>
-      solve(board, active, x, y, length, gravity, p.model === 'wire', dir, obstacles, clock, preview)
+      solve(
+        slab,
+        active,
+        x,
+        y,
+        length,
+        p.under ? -gravity : gravity,
+        p.model === 'wire',
+        dir,
+        obstacles,
+        clock,
+        preview,
+      )
     // Prefer a full interval at a pinned bend, unless it puts the tip out of reach.
     let points: V[]
     if (via) {
@@ -488,10 +545,20 @@ export function cablePieces(board: Board, p: Part, preview = false) {
       pieces.push({ name: '$cord_link_' + p.model + i, pose: linkPose(x, y), channel: 'bend:' + i })
     }
   })
-  const geometry = { cols: board.cols, rows: board.rows, clock, gravity, pieces }
+  const geometry = { noBase: board.noBase, cols: board.cols, rows: board.rows, clock, gravity, pieces }
   table.set(p, geometry)
   if (key) settled.set(p, { key, geometry })
   return pieces
+}
+
+// Cached rope poses and worker transfers stay in the face's design space.
+// Rendering, collision tests and ray casting all need the current world pose.
+export function mountedCablePieces(board: Board, p: Part, pieces = cablePieces(board, p)) {
+  if (!p.boardId) return pieces
+  const host = index(board.parts).parts.get(p.boardId)
+  if (!host?.panel) return pieces
+  const frame = faceMatrix(board, host, p.under)
+  return pieces.map((piece) => ({ ...piece, pose: piece.pose.clone().premultiply(frame) }))
 }
 
 // Only transfer changed poses. Neither the wire format for designs nor the
@@ -523,6 +590,7 @@ export function receiveCables(board: Board, updates: Update[]) {
     const p = layout.parts.get(id)
     if (p) {
       const geometry = {
+        noBase: board.noBase,
         cols: board.cols,
         rows: board.rows,
         clock,

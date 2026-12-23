@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { finishSample } from '../src/expansion'
 import { fitsStuds } from '../src/cables'
-import { devices } from '../src/board'
+import { devices, invalidPlacementIndex } from '../src/board'
 import { loadBullet } from '../src/render/physics'
 import { PhysicalWorld } from '../src/sim/physicalWorld'
 import type { Board, PhysicalState, Readings } from '../src/types'
@@ -46,9 +46,13 @@ async function compute(request: Request) {
   // Validation runs on every request. Only reuse immutable geometry after
   // an exact value match so layout indexes survive JSON round trips.
   const layout = layouts.get(world)
-  const layoutKey = JSON.stringify(board.parts)
+  const layoutKey = JSON.stringify([board.cols, board.rows, board.noBase, board.parts])
   if (layout?.key === layoutKey) board.parts = layout.parts
-  else layouts.set(world, { key: layoutKey, parts: board.parts })
+  else {
+    if ((board.noBase || board.parts.some((p) => p.panel)) && invalidPlacementIndex(board, 'restore') >= 0)
+      throw Error('Invalid board placement')
+    layouts.set(world, { key: layoutKey, parts: board.parts })
+  }
   let runtime = reconcile(board, request.runtime, previous)
   if (request.sample && readings) runtime = finishSample(board, runtime, readings)
   else if (readings || physics) runtime = await world.advance(board, runtime, readings ?? {}, physics)

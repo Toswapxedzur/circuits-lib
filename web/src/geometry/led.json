@@ -1,0 +1,15 @@
+{
+  "led":        { "finish":"red",    "zh":"红色",   "rgb":[1,0.15,0.10] },
+  "led_orange": { "finish":"orange", "zh":"橙色",   "rgb":[1,0.48,0.06] },
+  "led_yellow": { "finish":"yellow", "zh":"黄色",   "rgb":[1,0.83,0.08] },
+  "led_lime":   { "finish":"lime",   "zh":"青柠绿", "rgb":[0.66,1,0.10] },
+  "led_green":  { "finish":"green",  "zh":"绿色",   "rgb":[0.18,1,0.32] },
+  "led_teal":   { "finish":"teal",   "zh":"青绿",   "rgb":[0.05,1,0.67] },
+  "led_cyan":   { "finish":"cyan",   "zh":"青色",   "rgb":[0.08,0.86,1] },
+  "led_azure":  { "finish":"azure",  "zh":"天蓝色", "rgb":[0.10,0.55,1] },
+  "led_blue":   { "finish":"blue",   "zh":"蓝色",   "rgb":[0.15,0.22,1] },
+  "led_violet": { "finish":"violet", "zh":"蓝紫色", "rgb":[0.49,0.15,1] },
+  "led_purple": { "finish":"purple", "zh":"紫色",   "rgb":[0.81,0.12,1] },
+  "led_pink":   { "finish":"pink",   "zh":"粉色",   "rgb":[1,0.12,0.52] },
+  "led_white":  { "finish":"white",  "zh":"白色",   "rgb":[1,1,1] }
+}

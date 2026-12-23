@@ -1,3 +1,4 @@
+import { isColorLed } from './ledColors'
 import { Matrix4, Vector3 } from 'three'
 import geometry from './geometry/optical.json'
 import { mountIndex } from './mounts'
@@ -19,7 +20,7 @@ export function mountedOptics(board: Board) {
       source = parts.get(source.mount.host)
     } else if (p.model !== 'guide' || p.mount.port !== 'optic') continue
     if (!source || source.loose) continue
-    const upright = ['led', 'led_green', 'rgb', 'lamp', 'lamp_3v', 'lamp_6v'].includes(source.model)
+    const upright = isColorLed(source.model) || ['rgb', 'lamp', 'lamp_3v', 'lamp_6v'].includes(source.model)
     if (upright || (p.model === 'guide' && ['laser', 'spotlight'].includes(source.model)))
       bySource.set(source, p)
   }

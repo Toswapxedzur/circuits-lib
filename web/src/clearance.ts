@@ -1,8 +1,9 @@
 import { Box3, Matrix3, Matrix4, Vector3 } from 'three'
 import { OBB } from 'three/examples/jsm/math/OBB.js'
-import { cablePieces, flexible } from './cables'
+import { mountedCablePieces, flexible } from './cables'
 import { colliders, skin } from './geometry/colliders'
 import { carriedMount, descendants, mountIndex, sealedCell } from './mounts'
+import { modelOf } from './partState'
 import { poseBoxes } from './shaftContacts'
 import { cellPose } from './worldModel'
 import type { Board, Part } from './types'
@@ -18,7 +19,7 @@ function plainBoxes(name: string, pose: Matrix4) {
 }
 function shape(board: Board, p: Part) {
   const boxes = flexible(p)
-    ? cablePieces(board, p).flatMap((piece) => plainBoxes(piece.name, piece.pose))
+    ? mountedCablePieces(board, p).flatMap((piece) => plainBoxes(piece.name, piece.pose))
     : poseBoxes(board, p).map((q) => q.box)
   const cell = cellPose(board, p)
   if (cell) boxes.push(...plainBoxes('battery_cell', cell))
@@ -43,7 +44,9 @@ type Solid = ReturnType<typeof shape>
 const cached = new WeakMap<Part, Solid>()
 function solid(board: Board, p: Part) {
   if (
+    p.boardId ||
     p.mount ||
+    p.empty ||
     p.loose ||
     p.ejected ||
     flexible(p) ||
@@ -72,6 +75,7 @@ function mates(child: Part, parent: Part) {
   if (child.mount?.host !== parent.id) return false
   // These sockets wrap or enter their own receiving geometry. Only the
   // intended pair is exempt. Siblings and all neighbouring parts still count.
+  if (child.mount.port === 'insert') return true
   return ['adapters', 'guide', 'hooks', 'rotor', 'cover'].includes(child.model)
 }
 export function obstruction(
@@ -80,13 +84,14 @@ export function obstruction(
   nearby = board.parts,
   mode: 'edit' | 'validate' | 'restore' = 'edit',
 ) {
-  if (p.loose || (!p.mount && flexible(p))) return
+  if (p.model === 'baseboard' || p.loose || (!p.mount && flexible(p))) return
   const restoring = mode === 'restore'
   const casePart = (part: Part) =>
     part.caseCells || (part.mount && mountIndex(board).byId.get(part.mount.host)?.caseCells)
   const a = solid(board, p)
   if (!restoring && p.mount && a.bounds.min.y < -0.05 && !carriedMount(board, p)) return p
   for (const q of nearby) {
+    if (q.model === 'baseboard') continue
     if (q.id === p.id || mates(p, q) || mates(q, p)) continue
     // The live simulation owns moving bodies. An old spawn pose must never
     // block a saved assembly after the object has fallen or moved away.
@@ -132,6 +137,7 @@ export function blockedEdit(board: Board, old: Board) {
   }
   const changed = board.parts.filter((p) => {
     const q = index.byId.get(p.id)
+    if (p.empty && q && modelOf(board, p) !== modelOf(old, q)) return true
     if (p === q || p.loose) return false
     return (
       !q ||
@@ -141,13 +147,15 @@ export function blockedEdit(board: Board, old: Board) {
       p.z !== q.z ||
       p.turn !== q.turn ||
       p.loose !== q.loose ||
+      p.boardId !== q.boardId ||
+      p.under !== q.under ||
       p.ejected !== q.ejected ||
       p.empty !== q.empty ||
       p.pan !== q.pan ||
       p.tilt !== q.tilt ||
       p.caseCells !== q.caseCells ||
       JSON.stringify(p.mount) !== JSON.stringify(q.mount) ||
-      (p.control !== q.control && mountIndex(board).children.has(p.id))
+      (p.control !== q.control && (p.mount?.port === 'insert' || next.children.has(p.id)))
     )
   })
   return descendants(board, changed).some((p) => obstruction(board, p))

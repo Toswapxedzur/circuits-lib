@@ -1,0 +1,128 @@
+.placement-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.placement-slider,
+.placement-number {
+  display: grid;
+  align-items: center;
+  gap: 10px;
+  grid-template-columns: minmax(0, 39%) minmax(42px, 1fr) max-content;
+}
+.placement-slider output {
+  min-width: 5ch;
+  text-align: right;
+  color: var(--on);
+  white-space: nowrap;
+}
+.placement-number {
+  grid-template-columns: minmax(0, 1fr) minmax(72px, 38%) 2ch;
+  gap: 6px;
+}
+.placement-choice,
+.placement-colors {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.placement-choice > span:first-child {
+  margin-right: auto;
+}
+.editorUi .panel .placement-choice .tints {
+  width: 91px;
+}
+.editorUi .panel .placement-choice button[aria-pressed='true']:not(.tints button) {
+  color: var(--on);
+  background: #80baff20;
+}
+.placement-colors {
+  gap: 8px;
+  padding: 3px;
+}
+.editorUi .panel .placement-fields .placement-colors button {
+  width: 22px;
+  height: 22px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border-radius: 50%;
+  color: #101829;
+}
+.placement-colors button[aria-pressed='true'] {
+  outline: 2px solid var(--on);
+  outline-offset: 2px;
+}
+.placement-colors button svg {
+  filter: drop-shadow(0 0 2px #fff);
+}
+.placement-throughput {
+  color: var(--on);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.editorUi .panel.placement-options {
+  width: min(340px, calc(100vw - 32px));
+  max-height: calc(100dvh - 140px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.placement-options .stat-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+.stat-actions button:last-child {
+  margin-left: auto;
+}
+.placement-options summary {
+  cursor: pointer;
+  color: var(--on);
+  padding: 5px 0;
+}
+.placement-options .cut-preview {
+  display: grid;
+  gap: 2px;
+  max-width: 100%;
+  justify-self: center;
+}
+.editorUi .panel.placement-options .cut-preview button {
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  aspect-ratio: 1;
+  border-radius: 4px;
+  background: #8faed155;
+}
+.cut-preview button::after {
+  content: '';
+  width: 34%;
+  height: 34%;
+  background: #cce6ff;
+  display: block;
+  margin: auto;
+  border-radius: 1px;
+}
+.editorUi .panel.placement-options .cut-preview button[aria-pressed='true'] {
+  background: #02091977;
+}
+.cut-preview button[aria-pressed='true']::after {
+  opacity: 0;
+}
+.editorUi .panel.placement-options .cut-preview button:hover {
+  background: #4979c9;
+}
+.editorUi .drag-turn.edit-placement {
+  bottom: 120px;
+}
+.part-library .tray .favorite-item.edit-placement {
+  left: auto;
+  right: 0;
+  top: 23px;
+}

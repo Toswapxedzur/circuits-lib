@@ -1,6 +1,7 @@
 import { anchorPoints, contacts, invalidPlacementIndex, released } from './board'
+import { panelBounds } from './panels'
 import { interfaces } from './interfaces'
-import { contact } from './flat/physics'
+import { pinKey, planeOf } from './contactPlane'
 import { physical, schematic } from './kit'
 import type { Board, Part } from './types'
 import { studPins, relink } from './cables'
@@ -76,7 +77,7 @@ function pins(board: Board, p: Part) {
   const seat = interfaces(board.parts).seats.get(p.id)
   if (seat) keys.push('shaft:' + seat)
   for (const end of p.lead?.ends ?? []) if (end.target) keys.push('part:' + end.target)
-  for (let i = 0; i < coords.length; i += 2) keys.push(contact([coords[i], coords[i + 1]]))
+  for (let i = 0; i < coords.length; i += 2) keys.push(pinKey(coords, i, planeOf(p)))
   return keys
 }
 export function neighbors(board: Board, selected: Part) {
@@ -122,8 +123,16 @@ function checkModule(board: Board) {
   if (!board.parts.length) throw Error('Select at least one part')
   validate(board)
   if (board.mode === '3d') {
-    const { right, bottom } = extent(board.parts, 12)
-    const source = { ...board, cols: right + 1, rows: bottom + 1 }
+    // A saved assembly supplies its own stud surfaces. Derive a temporary
+    // root only for free-standing components selected without their board.
+    const detached = board.parts.filter((p) => !p.panel && !p.boardId && !p.mount && !p.free)
+    const { right, bottom } = extent(detached, 12)
+    const source: Board = {
+      ...board,
+      cols: detached.length ? right + 1 : 1,
+      rows: detached.length ? bottom + 1 : 1,
+      noBase: detached.length ? undefined : true,
+    }
     validate(source)
     if (invalidPlacementIndex(source) >= 0) throw Error('Check module clearance and cable length')
   }
@@ -132,9 +141,23 @@ function checkModule(board: Board) {
 export function moduleParts(board: Board, ids: Set<string>) {
   const selection = released({ ...board, parts: board.parts.filter((p) => ids.has(p.id)) })
   if (selection.parts.length !== ids.size) throw Error('The selection changed. Select the parts again.')
-  selection.parts = selection.parts.map((p) =>
-    p.lead ? { ...p, lead: relink(p, board.parts, new Map(selection.parts.map((p) => [p.id, p.id]))) } : p,
-  )
+  const retained = new Map(selection.parts.map((p) => [p.id, p.id]))
+  let detachedFromPlate = false
+  selection.parts = selection.parts.map((p) => {
+    if (p.boardId && !ids.has(p.boardId)) {
+      detachedFromPlate = true
+      const { boardId, under, ...detached } = p
+      p = detached
+    }
+    return p.lead ? { ...p, lead: relink(p, board.parts, retained) } : p
+  })
+  if (selection.mode === '3d' && selection.parts.length) {
+    // The hand uses the first part as its rotation and placement anchor.
+    selection.parts.sort((a, b) => Number(!!b.panel) - Number(!!a.panel))
+    const { left, top } = extent(selection.parts, 12)
+    if (detachedFromPlate || left < 0 || top < 0)
+      selection.parts = translate(selection.parts, -left * 12, -top * 12)
+  }
   checkModule(selection)
   return structuredClone(selection.parts)
 }
@@ -146,6 +169,10 @@ function extent(parts: Part[], pitch: number) {
     bottom = -Infinity
   for (const p of parts) {
     const coords = anchorPoints(p).concat(studPins(p))
+    if (p.panel) {
+      const [x, , z, right, , back] = panelBounds(p)
+      coords.push(x + 6, z + 6, right - 6, back - 6)
+    }
     for (let i = 0; i < coords.length; i += 2) {
       const x = Math.round(coords[i] / pitch)
       const z = Math.round(coords[i + 1] / pitch)
@@ -179,6 +206,7 @@ export function insertModule(board: Board, item: Extract<SavedItem, { kind: 'mod
     if (p.group) p.group = groups.get(p.group)
     if (p.lead) p.lead = relink(p, parts, ids)
     p.id = ids.get(p.id)!
+    if (p.boardId) p.boardId = ids.get(p.boardId)
     if (p.driver) p.driver = ids.get(p.driver)
     if (p.mount) p.mount.host = ids.get(p.mount.host)!
     if (p.fibre) p.fibre.target = ids.get(p.fibre.target)!
@@ -197,6 +225,13 @@ export function insertModule(board: Board, item: Extract<SavedItem, { kind: 'mod
     return at(2 * (left - box.left), 2 * (top - box.top))
   }
   const box = extent(parts, 12)
+  if (parts.some((p) => p.panel)) {
+    // Panel assemblies occupy ground space next to the current workspace.
+    const right = Math.max(board.noBase ? -1 : board.cols - 1, extent(board.parts, 12).right)
+    const next = at((right + 1 - box.left) * 12, -box.top * 12)
+    if (invalidPlacementIndex(next) < 0) return next
+    throw Error('No clear space for this module. Free up space or use a larger board.')
+  }
   const width = box.right - box.left + 1
   const height = box.bottom - box.top + 1
   // Search only empty rectangles of sockets. A summed-area table makes
@@ -204,8 +239,11 @@ export function insertModule(board: Board, item: Extract<SavedItem, { kind: 'mod
   const stride = board.cols + 1
   const sums = new Int32Array(stride * (board.rows + 1))
   for (const p of board.parts) {
+    if (p.boardId || p.panel) continue
     const { left, top, right, bottom } = extent([p], 12)
-    for (let z = top; z <= bottom; z++) for (let x = left; x <= right; x++) sums[(z + 1) * stride + x + 1] = 1
+    for (let z = Math.max(0, top); z <= Math.min(board.rows - 1, bottom); z++)
+      for (let x = Math.max(0, left); x <= Math.min(board.cols - 1, right); x++)
+        sums[(z + 1) * stride + x + 1] = 1
   }
   for (let z = 1; z <= board.rows; z++)
     for (let x = 1; x <= board.cols; x++) {

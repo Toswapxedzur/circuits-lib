@@ -101,3 +101,41 @@ test('mounted optical changes affect the insert without tinting the stand', () =
   assert.deepEqual(glass.material.uniforms.tint.value.toArray(), [1, 0, 0])
   scene.dispose()
 })
+
+test('interchangeable inserts have their own hit target and preserve an opaque mirror frame', () => {
+  const solid = material()
+  const scene = new Instances(models, solid, material(), material())
+  const find = (g: T.BufferGeometry) =>
+    scene.scene.children.find((m) => m instanceof T.InstancedMesh && m.geometry === g) as T.InstancedMesh<
+      T.BufferGeometry,
+      T.ShaderMaterial
+    >
+  const base = { ...wire, model: 'optic_base' }
+  const mirror = {
+    ...wire,
+    id: 'pane',
+    model: 'mirror_insert',
+    mount: { host: base.id, port: 'insert' },
+    control: 0.5,
+    color: '#00ff00',
+    opacity: 0.25,
+    reflectivity: 0.2,
+  }
+  scene.update(board(base, mirror), {}, null, 0)
+  const head = models.get('mirror_insert')!
+  assert.equal(find(head.solid!).material, solid)
+  const glass = find(head.glass!)
+  assert.ok(Math.abs(glass.material.uniforms.opacity.value - 0.4) < 1e-7)
+  assert.deepEqual(glass.material.uniforms.tint.value.toArray(), [0, 1, 0])
+  const pick = (y: number) => scene.pick(new T.Raycaster(new T.Vector3(24, y, 50), new T.Vector3(0, 0, -1)))
+  assert.equal(pick(11)?.id, mirror.id)
+  assert.equal(pick(11)?.channel, 'yaw')
+  const stand = { ...base, model: 'panel_dual_16', empty: true }
+  const tube = { ...mirror, model: 'tube_insert', power: -2 }
+  scene.update(board(stand, tube), {}, null, 0)
+  assert.ok(find(models.get('tube_insert_16_-2')!.glass!))
+  assert.ok(!find(models.get('panel_insert_16')!.glass!))
+  assert.equal(pick(21.5)?.id, tube.id)
+  assert.equal(pick(21.5)?.channel, 'standInsert')
+  scene.dispose()
+})

@@ -96,7 +96,7 @@ float rect(vec2 point, vec2 halfSize,float feather){
 float shadeAt(vec2 point){
     if(!shadows)return 0.;
     vec2 p=point-halfBoard+6.;
-    float shade=.16*rect(p,halfBoard,3.)+.11*rect(p+skyLight.xz*2.4,halfBoard,1.35)*shine();
+    float shade=halfBoard.x>0. ? .16*rect(p,halfBoard,3.)+.11*rect(p+skyLight.xz*2.4,halfBoard,1.35)*shine() : 0.;
     // The real shadow map includes tumbling parts beyond the slab.
     vec3 q=(sunProjection*vec4(point.x,ground,point.y,1.)).xyz*.5+.5;
     if(all(greaterThanEqual(q.xy,vec2(0.)))&&all(lessThanEqual(q.xy,vec2(1.)))){

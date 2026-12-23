@@ -29,6 +29,7 @@ import './history.css'
 
 const propertyNames: Record<string, string> = {
   title: '设计名称',
+  noBase: '独立底板',
   mode: '模式',
   cols: '列数',
   rows: '行数',
@@ -169,6 +170,14 @@ function describe(key: string, value: Value) {
             .map((n) => +n!.toFixed(2))
             .join(', ')
         )
+      if (typeof v === 'object' && 'faces' in v)
+        return [
+          v.cols + ' × ' + v.rows,
+          v.finish,
+          v.faces === 2 ? t('Both sides', '双面') : t('Top', '单面'),
+          v.fixed ? t('Glued', '粘合') : t('Free', '自由'),
+          (v.holes?.length ?? 0) + t(' holes', ' 个孔'),
+        ].join(' · ')
       if (typeof v === 'object' && 'local' in v) return t('Held', '抓取中')
       if (typeof v === 'object' && !Array.isArray(v))
         return name + ' ' + v.target + ' · ' + v.width + ' px · ' + v.links + t(' links', ' 节')

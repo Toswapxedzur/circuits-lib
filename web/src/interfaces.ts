@@ -1,4 +1,5 @@
 import { Vector3 } from 'three'
+import { planeOf } from './contactPlane'
 import type { Part, V3 } from './types'
 
 // Geometry belongs to the model, never to a peer's saved simulation state.
@@ -122,6 +123,7 @@ export function compileInterfaces(parts: Part[], profiles: Profiles): Rig {
         const q = b.port
         if (
           q.kind !== 'shaft' ||
+          (a.part.mount ? a.part.mount.host !== b.part.id : planeOf(a.part) !== planeOf(b.part)) ||
           !a.at.equals(b.at) ||
           b.part.loose ||
           a.part === b.part ||

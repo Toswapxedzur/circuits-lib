@@ -1,3 +1,5 @@
+import { SlidersHorizontal } from 'lucide-react'
+import { hasPlacementStats } from './placementStats'
 import { Choice, Field } from './Controls'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Star, CircleDot, Check, Plus, ListPlus, MousePointer2, Search, Trash2 } from 'lucide-react'
@@ -147,6 +149,7 @@ export function Hotbar({
   )
 }
 interface DrawerProps extends DeckProps {
+  configure: (model: string) => void
   stored?: Record<number, Part[]>
   editor: SceneProps
   notice: (message: string) => void
@@ -354,6 +357,15 @@ export function Drawer(props: DrawerProps) {
                     onClick={() => toggleFavorite(m)}
                   >
                     <Star fill={favorites.includes(m) ? 'currentColor' : 'none'} />
+                  </Button>
+                )}
+                {!flat && (m === 'baseboard' || hasPlacementStats(m)) && (
+                  <Button
+                    className="favorite-item edit-placement"
+                    label={t('Configure ', '设置 ') + drawerLabel(m, flat)}
+                    onClick={() => props.configure(m)}
+                  >
+                    <SlidersHorizontal />
                   </Button>
                 )}
               </div>

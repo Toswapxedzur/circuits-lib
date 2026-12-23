@@ -1,4 +1,5 @@
 import { isHolder, anchorPoints, invalidPlacementIndex, validPlacement, snap } from './board'
+import { panelOf } from './panels'
 import { blockedEdit } from './clearance'
 import { flexible, placedCable, relink, validLeads } from './cables'
 import { configured } from './inventory'
@@ -62,7 +63,10 @@ export function carryParts(parts: Part[], move: boolean, all = parts): Carry {
         ...p,
         id: ids.get(p.id)!,
         locked: false,
+        boardId: p.boardId && ids.get(p.boardId),
+        under: p.boardId && ids.has(p.boardId) ? p.under : undefined,
         grab: undefined,
+        ...(p.cranking && { control: 0, cranking: undefined }),
         mount: p.mount && ids.has(p.mount.host) ? { ...p.mount, host: ids.get(p.mount.host)! } : undefined,
         group: groups.get(p.group),
         lead: relink(p, all, ids),
@@ -103,21 +107,38 @@ export function wireRun(
   z: number,
   endX: number,
   endZ: number,
+  origin?: Part,
 ): Placement | undefined {
   const dx = Math.round((endX - x) / 12),
     dz = Math.round((endZ - z) / 12)
   const vertical = Math.abs(dz) > Math.abs(dx)
   const n = Math.abs(vertical ? dz : dx)
-  if (!n || n >= Math.max(board.cols, board.rows)) return
+  const boardId = origin?.boardId,
+    under = origin?.under
+  const panel = boardId && board.parts.find((p) => p.id === boardId && p.model === 'baseboard')
+  const size = panel ? panelOf(panel) : board
+  if (!n || n >= Math.max(size.cols, size.rows)) return
   const sx = vertical ? 0 : Math.sign(dx) * 12,
     sz = vertical ? Math.sign(dz) * 12 : 0
   const turn = vertical ? (dz > 0 ? 3 : 1) : dx > 0 ? 0 : 2
   const run: Part[] = []
   function add(start: number, length: number, y: number) {
     const mid = start + (length - 1) / 2
-    run.push({ id: uid(), model: 'wire_' + length, x: x + mid * sx, z: z + mid * sz, y, turn })
+    run.push({
+      ...(boardId ? { boardId, under } : {}),
+      id: uid(),
+      model: 'wire_' + length,
+      x: x + mid * sx,
+      z: z + mid * sz,
+      y,
+      turn,
+    })
   }
-  const height = (i: number) => snap(board, 'wire_1', x + i * sx, z + i * sz, 0, 0).part.y
+  const face = {
+    ...board,
+    parts: board.parts.filter((p) => p.boardId === boardId && p.under === under && p.model !== 'baseboard'),
+  }
+  const height = (i: number) => snap(face, 'wire_1', x + i * sx, z + i * sz, 0, 0).part.y
   const start = height(0),
     end = height(n)
   if (n <= 6 && start === end) {

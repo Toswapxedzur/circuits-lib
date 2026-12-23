@@ -18,8 +18,15 @@ function segments(length: number, distance: number) {
   return links
 }
 
-function collide(v: V, boxes: number[][], slab?: Slab) {
-  const floor = supportHeight(slab, v.x, v.z)
+export type RopeSupport = Slab | { x: number; z: number; mask: string[]; ground: number }
+
+function collide(v: V, boxes: number[][], slab?: RopeSupport) {
+  const floor =
+    slab && 'mask' in slab
+      ? slab.mask[Math.round(v.z / 12) - slab.z]?.[Math.round(v.x / 12) - slab.x] === '1'
+        ? 0
+        : slab.ground
+      : supportHeight(slab, v.x, v.z)
   v.y = Math.max(floor + 0.65, v.y)
   for (const box of boxes) {
     const { x, y, z } = v
@@ -57,7 +64,7 @@ export class Rope {
     side: V,
     private obstacles: number[][],
     private preview = false,
-    private slab?: Slab,
+    private slab?: RopeSupport,
   ) {
     const dist = a.distanceTo(b)
     this.taut = dist >= length - 1e-7

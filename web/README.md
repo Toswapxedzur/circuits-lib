@@ -6,7 +6,15 @@ Open [CircuitsLib](https://circuit.blopybox.net/) or the [local editor](http://1
 
 Choose 8 × 5, 12 × 8, 16 × 9 or 24 × 14, or type the column and row counts. The default is a translucent 12 × 8 plate. Each side accepts 1–4,096 posts, up to 100,000 total. The live preview shows the plate and its finish. The 15 opaque finishes use the same colors as the rectangular component bases.
 
-Open **Design → Baseboard** to change a board later. The first post stays fixed. Move any parts that would lose their mounting points before shrinking. Undo and redo include size and color. The design, history, web exports and home thumbnail retain the finish. Legacy desktop layout files contain placement only. The translucent plate tint under Graphics is a local view preference.
+Click a plate with the cursor to edit it, or choose **Parts → Baseboard** to place another. A glued board has studs on top. A free board can have studs on both sides. **Both sides** makes a glued board free. Selecting **Glued** switches back to top studs. The cut grid toggles individual cells, rows or columns. The first post stays at the design origin during resizing. Clear occupied studs before removing them. Opposite faces have independent electrical connections, and each cable stays on one face. After the original plate is converted into a part, select it directly to change the size or finish.
+
+## Placement settings
+
+Open the sliders on a component in **Parts** or press **,** while holding it. **Equip** applies the settings to future placements. Editing an occupied hotbar slot saves its own preset in this browser. With all nine slots full, a newly configured part can still be held temporarily. LED colors change the lens and emitted light together.
+
+Place an empty optical base and fit a mirror, lens or beam splitter. A panel or tube stand set to **Empty** accepts separate inserts. Select the fitted optic to change its settings or take it out. Preassembled optics remain available.
+
+Hold the generator handle with the left mouse button for a steady 90 rpm. Repeated clicks drive it at a rate determined by the interval between clicks, up to 120 rpm. Voltage follows crank speed.
 
 ## Language
 

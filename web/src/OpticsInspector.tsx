@@ -2,7 +2,9 @@ import { Choice, Field } from './Controls'
 import { t } from './i18n'
 import { invalidPlacementIndex, terminals } from './board'
 import { fibreRoute, isFibreSource, isFibreTarget, suggestedLinks } from './fibre'
-import { filterLight, focalLength } from './opticalParts'
+import { SurfaceControls } from './SurfaceControls'
+import { mountIndex } from './mounts'
+import { filterLight, focalLength, insertFrame, insertModels, isLens, isOptic } from './opticalParts'
 import { surfaceOf } from './opticalMaterials'
 import { standAngles, standModel, standSpec, standWidths } from './stands'
 import type { Board, Part } from './types'
@@ -36,8 +38,79 @@ export function focusText(p: Part) {
   const { refractiveIndex } = surfaceOf(p)
   if (refractiveIndex === 1) return t('No focus', '不聚焦')
   const focus = (0.5 * focalLength(p)) / (refractiveIndex - 1)
-  const units = p.model === 'lens' ? t('units', '单位') : 'px'
+  const units = isLens(p.model) ? t('units', '单位') : 'px'
   return `${t('Focal length', '焦距')} · ${+focus.toFixed(2)} ${units}`
+}
+
+// Replacing an insert retains the carrier and its orientation, but never
+// transfers a mirror's coating or focal settings onto the new glass.
+export function exchangeOptic(p: Part, model: string): Part {
+  return {
+    ...p,
+    model,
+    control: model === 'optic_base' ? undefined : p.control,
+    focalLength: undefined,
+    splitRatio: undefined,
+    power: undefined,
+    reflectivity: undefined,
+    opacity: undefined,
+    roughness: undefined,
+    absorption: undefined,
+    refractiveIndex: undefined,
+    color: undefined,
+  }
+}
+
+export function InsertControls({ scene, p, edit, remove, notice }: Props & { remove: () => void }) {
+  if (!isOptic(p.model)) return null
+  const host = p.mount && mountIndex(scene).byId.get(p.mount.host)
+  const options = host ? insertModels.filter((m) => insertFrame(host, m)) : ['mirror', 'lens', 'splitter']
+  const power = p.power ?? 2
+  return (
+    <>
+      <label className="physics-choice">
+        {t('Insert', '镜片')}
+        <Choice
+          disabled={p.loose || p.locked}
+          value={p.model}
+          onChange={(e) => edit(exchangeOptic(p, e.target.value))}
+        >
+          {options.map((m) => (
+            <option key={m} value={m}>
+              {label(m)}
+            </option>
+          ))}
+        </Choice>
+      </label>
+      {p.model === 'tube_insert' && (
+        <>
+          <label>
+            {t('Lens power', '透镜强度')} · {power > 0 ? '+' : ''}
+            {power}
+            <Field
+              type="range"
+              min={-3}
+              max={3}
+              step={1}
+              value={power}
+              onChange={(e) => edit({ ...p, power: e.target.valueAsNumber }, 'power-' + p.id)}
+            />
+          </label>
+          <p>{power ? focusText(p) : t('Flat glass · no focus', '平面玻璃 · 不聚焦')}</p>
+        </>
+      )}
+      {host && (
+        <SurfaceControls p={p} update={(patch, group) => edit({ ...p, ...patch }, group)} notice={notice} />
+      )}
+      <button
+        className="device-action"
+        disabled={p.loose || p.locked}
+        onClick={host ? remove : () => edit(exchangeOptic(p, 'optic_base'))}
+      >
+        {t('Remove insert', '取下镜片')}
+      </button>
+    </>
+  )
 }
 
 export function StandControls({ scene, p, edit, notice }: Props) {
@@ -45,6 +118,9 @@ export function StandControls({ scene, p, edit, notice }: Props) {
   if (!spec) return null
   const { pan, tilt } = standAngles(p, scene)
   const power = p.power ?? 2
+  const fitted = mountIndex(scene)
+    .children.get(p.id)
+    ?.find((q) => q.mount?.port === 'insert')
   const insert = spec.tube ? t('lens tube', '透镜筒') : t('glass', '玻璃板')
   function slider(key: 'pan' | 'tilt' | 'power', title: string, value: number, max: number) {
     return (
@@ -107,10 +183,16 @@ export function StandControls({ scene, p, edit, notice }: Props) {
             {percent(filterLight({ ...surfaceOf(p), color: undefined }, [1, 1, 1]).transmit)}
           </p>
         ))}
-      <button className="device-action" onClick={() => edit({ ...p, empty: !p.empty })}>
-        {p.empty ? t('Insert ', '装入') : t('Remove ', '取下')}
-        {insert}
-      </button>
+      {fitted ? (
+        <p>
+          {t('Fitted', '已装入')} · {label(fitted.model)}
+        </p>
+      ) : (
+        <button className="device-action" disabled={p.locked} onClick={() => edit({ ...p, empty: !p.empty })}>
+          {p.empty ? t('Insert ', '装入') : t('Remove ', '取下')}
+          {insert}
+        </button>
+      )}
     </>
   )
 }

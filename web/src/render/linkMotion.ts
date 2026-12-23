@@ -2,6 +2,7 @@ import { Matrix4, Vector3 } from 'three'
 import { cablePieces, cableRuns, endPoint, linkOverlap, linkPose } from '../cables'
 import { endOf, fibreRoute, type FibreRoute } from '../fibre'
 import { mountIndex } from '../mounts'
+import { faceMatrix } from '../panelPose'
 import { poseOf } from '../worldModel'
 import type { Board, Part } from '../types'
 
@@ -147,11 +148,15 @@ export class LinkMotion {
     // replaying a rope against a transient board for every display frame.
     if (!this.follows(part)) return blend(cable, this.alpha)
     this.attached.add(part.id)
+    const plate = part.boardId && mountIndex(board).byId.get(part.boardId)
+    const frame = plate ? faceMatrix(board, plate, part.under) : undefined
     const offsets = part.lead!.ends.map(({ target }, i) => {
       if (!target || !this.poses?.has(target)) return new Vector3()
       const host = mountIndex(board).byId.get(target)!
       const at = endPoint(part, i, board.parts)
-      return at.clone().applyMatrix4(this.correction(visible, host)!).sub(at)
+      const correction = this.correction(visible, host)!
+      if (frame) correction.premultiply(frame.clone().invert()).multiply(frame)
+      return at.clone().applyMatrix4(correction).sub(at)
     })
     return blend(cable, this.alpha, offsets)
   }

@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import com.google.gson.Strictness;
 import com.google.gson.stream.JsonReader;
 import com.minecart.server.web.WebCircuit.Reading;
@@ -150,7 +151,8 @@ final class Rooms implements AutoCloseable {
             Set<String> down = new HashSet<>();
             for (var item : snapshot.board.getAsJsonArray("parts")) {
                 JsonObject part = item.getAsJsonObject();
-                if (part.has("grab") || Set.of("press", "touch", "vibration", "limit").contains(string(part, "model")) && part.has("control")
+                if (part.has("grab") || part.has("cranking")
+                        || Set.of("press", "touch", "vibration", "limit").contains(string(part, "model")) && part.has("control")
                         && part.get("control").getAsDouble() > 0) {
                     down.add(string(part, "id"));
                 }
@@ -509,20 +511,16 @@ final class Rooms implements AutoCloseable {
         if (released.isEmpty()) return;
         Snapshot s = room.snapshot;
         JsonObject board = s.board.deepCopy();
-        for (var item : board.getAsJsonArray("parts")) {
-            JsonObject part = item.getAsJsonObject();
-            if (released.contains(string(part, "id"))) {
-                part.remove("grab");
-                if (Set.of("press", "touch", "vibration", "limit").contains(string(part, "model")))
-                    part.addProperty("control", 0);
-            }
-        }
         Set<String> buttons = new HashSet<>();
         for (var item : board.getAsJsonArray("parts")) {
             JsonObject part = item.getAsJsonObject();
-            if (released.contains(string(part, "id"))
-                    && Set.of("press", "touch", "vibration", "limit").contains(string(part, "model")))
-                buttons.add(string(part, "id"));
+            String id = string(part, "id");
+            if (!released.contains(id)) continue;
+            part.remove("grab");
+            if (part.remove("cranking") != null || Set.of("press", "touch", "vibration", "limit").contains(string(part, "model"))) {
+                part.addProperty("control", 0);
+                buttons.add(id);
+            }
         }
         Setup next = buttons.isEmpty() ? new Setup(WebCircuit.computed(board, s.devices, s.charges, maxParts), s.runtime)
                 : releasePlan(room.id, s, board, buttons);
@@ -549,7 +547,11 @@ final class Rooms implements AutoCloseable {
         JsonArray devices = s.devices.deepCopy();
         for (var item : devices) {
             JsonObject device = item.getAsJsonObject();
-            if (released.contains(string(device, "id"))) device.addProperty("kind", "NONE");
+            if (!released.contains(string(device, "id"))) continue;
+            // A released hand crank remains a generator with zero applied EMF.
+            if (string(device, "kind").equals("BATTERY")) {
+                device.getAsJsonArray("params").set(0, new JsonPrimitive(0));
+            } else device.addProperty("kind", "NONE");
         }
         return new Setup(WebCircuit.computed(board, devices, s.charges, maxParts), s.runtime);
     }

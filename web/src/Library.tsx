@@ -80,7 +80,7 @@ export function Library({
             const values = boardValues(new FormData(e.currentTarget))
             if (!validSize(values.cols, values.rows)) return
             const next = { ...current, ...values }
-            if ((next.cols < current.cols || next.rows < current.rows) && invalidPlacementIndex(next) >= 0) {
+            if (invalidPlacementIndex(next, 'restore') >= 0) {
               block(true)
               return
             }
@@ -97,8 +97,8 @@ export function Library({
           {blocked && (
             <p role="alert">
               {t(
-                'Some parts would be outside the board. Move them first or choose a larger size.',
-                '部分元件会超出底板。请先移动元件或选择更大的尺寸。',
+                'Check board overlaps and parts outside the new size.',
+                '请检查底板是否重叠或元件是否超出新尺寸。',
               )}
             </p>
           )}
@@ -149,7 +149,7 @@ export function Library({
         {storage} · {project.branches.length}{' '}
         {t(project.branches.length === 1 ? 'branch' : 'branches', '个分支')}
       </p>
-      {b.mode === '3d' && (
+      {b.mode === '3d' && !b.noBase && (
         <button className="entry" onClick={() => edit(true)}>
           <Grid3X3 />
           {t('Baseboard', '底板')}

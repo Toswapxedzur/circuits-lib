@@ -1,5 +1,8 @@
+import { ledModels } from './ledColors'
 import { Matrix3, Matrix4, Vector3 } from 'three'
 import { elevation } from './partState'
+import { mountIndex } from './mounts'
+import { isTube } from './opticalParts'
 import { standPose, standSpec } from './stands'
 import type { Board, Part } from './types'
 import { poseOf } from './worldModel'
@@ -8,8 +11,7 @@ const pickups = new Map([
   ['laser', 1],
   ['spotlight', 0.65],
   ['collimator', 1],
-  ['led', 0.35],
-  ['led_green', 0.35],
+  ...ledModels.map((model) => [model, 0.35] as const),
   ['rgb', 0.35],
   ['lamp', 0.2],
   ['lamp_3v', 0.2],
@@ -17,7 +19,7 @@ const pickups = new Map([
 ])
 export const isFibreSource = (model: string) => pickups.has(model)
 export const isFibreTarget = (model: string) =>
-  model === 'photodiode' || model === 'collimator' || !!standSpec(model)?.tube
+  model === 'photodiode' || model === 'collimator' || isTube(model)
 
 export interface FibreEnd {
   at: Vector3
@@ -36,14 +38,22 @@ export interface FibreRoute {
 }
 
 const translation = (y: number, z = 0) => new Matrix4().makeTranslation(0, y, z)
+function tubeSocket(board: Board, p: Part) {
+  if (p.model !== 'tube_insert') return standSpec(p.model)
+  const host = p.mount && mountIndex(board).byId.get(p.mount.host)
+  const width = host && standSpec(host.model)?.width
+  return width ? standSpec('tube_' + width) : undefined
+}
 export function endOf(board: Board, part: Part): FibreEnd {
   let pose = poseOf(board, part)
   let adapter: string | undefined
   const name = part.model
-  const spec = standSpec(name)
+  const spec = tubeSocket(board, part)
   if (spec?.tube) {
     adapter = '$fibre_tube' + spec.width
-    pose = standPose(board, part).multiply(translation(0, -0.75 * spec.width))
+    // A separately fitted tube already carries the bearing rotation.
+    pose = name === 'tube_insert' ? pose.multiply(translation(spec.pivot)) : standPose(board, part)
+    pose.multiply(translation(0, -0.75 * spec.width))
     pose.multiply(new Matrix4().makeRotationY(Math.PI))
   } else if (name === 'collimator') {
     // The removable collimator already includes the six-pixel socket.
@@ -212,7 +222,7 @@ export function suggestedLinks(board: Board, source: Part, target: Part) {
   const direct = exit(ends[0]).distanceTo(exit(ends[1])) / step
   // Reserve five links of travel for the moving tube. The reference
   // laser-to-12px-lens fit then starts with its original 20 links.
-  const slack = Math.max(direct * 0.15, standSpec(target.model)?.tube ? 5 : 0)
+  const slack = Math.max(direct * 0.15, isTube(target.model) ? 5 : 0)
   const count = Math.min(128, Math.max(3, Math.ceil(direct + slack)))
   for (let n = count; n <= Math.min(128, count + 24); n++)
     if (solve(ends, n, board.gravity).status === 'connected') return n
@@ -241,7 +251,9 @@ export function fibreRoute(board: Board, source: Part): FibreRoute | undefined {
   const efficiency = route.status === 'connected' ? 0.9 * pickups.get(source.model)! : 0
   let output: Matrix4 | undefined
   if (efficiency && target.model !== 'photodiode') {
-    const depth = target.model === 'collimator' ? 0 : 1.5 * standSpec(target.model)!.width
+    const spec = tubeSocket(board, target)
+    if (target.model !== 'collimator' && !spec) return
+    const depth = spec ? 1.5 * spec.width : 0
     output = ends[1].pose
       .clone()
       .multiply(new Matrix4().makeRotationY(Math.PI))

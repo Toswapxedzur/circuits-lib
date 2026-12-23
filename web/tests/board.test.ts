@@ -20,10 +20,11 @@ const part = (model: string, x = 0, z = 0, y = 0, turn = 0): Part => ({ id: mode
 
 test('all registered physical terminals can be pinned to a socket in every orientation', () => {
   assert.equal(schematic.length, 21)
-  assert.equal(catalog.length, 148)
+  assert.equal(catalog.length, 166)
   assert.equal(new Set(physical).size, physical.length)
   assert.deepEqual([...physical].sort(), catalog.map((c) => c.model).sort())
   for (const { model } of catalog) {
+    if (model === 'baseboard') continue // Targets the ground, not a socket.
     const count = anchorPoints(part(model)).length / 2
     assert.ok(count >= 1)
     for (let i = 0; i < count; i++) {
@@ -161,7 +162,12 @@ test('demo can be assembled in order and the switch powers both parallel branche
 
 test('placed parts can rotate on the post lattice even with a half-pitch centre', () => {
   for (const { model } of catalog) {
-    const base = { ...board(), rows: 20, cols: 20 }
+    const base = {
+      ...board(),
+      rows: 20,
+      cols: 20,
+      noBase: model === 'baseboard' ? (true as const) : undefined,
+    }
     const { part: p } = snap(base, model, 120, 120, 0, 0)
     const rotated = rotateSnap({ ...base, parts: [p] }, p)
     assert.equal(rotated.parts[0].turn, 1, model)

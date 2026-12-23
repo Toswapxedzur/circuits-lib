@@ -12,9 +12,13 @@ import {
   validLeads,
 } from './cables'
 import { bayYaw, groundY, supportHeight } from './scenery'
+import { HandCrank } from './handCrank'
 import { CameraMotion } from './cameraMotion'
 import { blockedEdit } from './clearance'
-import { placeAlongRay, clipAlongRay } from './placementRay'
+import { initialPlate, defaultPanel } from './panels'
+import { panelAlongRay, reshape } from './panelPlacement'
+import { uid } from './worlds'
+import { placeAlongRay, clipAlongRay, attachmentFrame } from './placementRay'
 import { aimGrab, beginGrab } from './grab'
 import {
   coverOn,
@@ -38,7 +42,7 @@ import { potentials, powerInfo, terminalAt, terminalInfo } from './probes'
 import { t } from './i18n'
 import { message } from './messages'
 import { cellPose, poseOf, reconcile } from './worldModel'
-import { Box3, MathUtils, Plane, Raycaster, Vector2, Vector3 } from 'three'
+import { Box3, MathUtils, Matrix3, Plane, Raycaster, Vector2, Vector3 } from 'three'
 import type { Renderer } from './render'
 import { isExpansion, anchorPoints, momentary, toggled, visualBounds } from './board'
 import { isOptic, opticYaw } from './opticalParts'
@@ -60,6 +64,7 @@ export interface SceneProps extends EditorProps {
   selection?: string[]
   pickItem?: (p: Part) => void
   inspect?: (p: Part, mode: 'body' | 'object' | 'terminal', pin: number, add: boolean) => void
+  crank?: (id: string, rate: number) => void
   dragging?: (active: boolean) => void
   rotateKey?: string
   spin?: (turn: number) => void
@@ -75,7 +80,7 @@ const point = (e: PointerEvent) => new Vector2(e.clientX, e.clientY)
 interface Gesture {
   hit?: NonNullable<ReturnType<Renderer['pick']>>
   pin?: number
-  wire?: number[]
+  wire?: { origin: Part; pins: number[] }
   pointer: number
   start: Vector2
   prev: Vector2
@@ -101,6 +106,7 @@ interface Gesture {
     | 'wire'
     | 'cell'
     | 'press'
+    | 'crank'
     | 'slide'
     | 'spin'
     | 'tilt'
@@ -110,6 +116,7 @@ interface Gesture {
     | 'place'
   part?: Part
   anchor?: Vector3
+  faceAnchor?: Vector3
   last?: number
   control?: number
 }
@@ -117,6 +124,7 @@ interface Gesture {
 export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => SceneProps) {
   const camera = r.camera
   const travel = new CameraMotion()
+  const crank = new HandCrank((id, rate) => props().crank?.(id, rate))
   const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)')
   let graphics = loadGraphics()
   r.setOptions({ graphics })
@@ -144,6 +152,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     depthIndex = 0
   let externalItem: { grab?: Vector3; x: number; y: number; model: string; parts?: Part[] } | undefined
   let externalParts: Part[] | undefined
+  let plateId = uid()
   let stack = 0,
     layer: number | undefined
   const box = document.createElement('div')
@@ -176,6 +185,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       if (result?.reason) props().notice(message(result.reason))
       return false
     }
+    if (result.part.id === plateId) plateId = uid()
     release = result.group ?? [result.part]
     props().change(drop(props().board, release))
     return true
@@ -212,6 +222,13 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     if (refresh)
       highlight = hover && !s.tool && !gesture && !s.blocked ? r.pick(project(hover), undefined, stack) : null
     net = []
+    const live = { ...s.board, runtime: s.runtime ?? s.board.runtime }
+    function projectPin(p: Part, x: number, y: number, z: number) {
+      const frame = p.boardId && attachmentFrame(live, p)
+      if (!frame) return projectPoint(x, y, z)
+      const q = new Vector3(x, y, z).applyMatrix4(frame)
+      return projectPoint(q.x, q.y, q.z)
+    }
     let used = 0
     function tag(text: string, x: number, y: number, kind = '') {
       let el = hints.children[used++] as HTMLElement
@@ -269,8 +286,8 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         [24, 0],
         [0, 24],
       ]) {
-        const a = projectPoint(gx - dx, gy, gz - dz),
-          b = projectPoint(gx + dx, gy, gz + dz)
+        const a = projectPin(preview.part, gx - dx, gy, gz - dz),
+          b = projectPin(preview.part, gx + dx, gy, gz + dz)
         if (!a || !b) continue
         tag('', a[0], a[1], 'guide')
         const line = hints.children[used - 1] as HTMLElement
@@ -280,7 +297,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       for (const part of preview.group ?? [preview.part]) {
         const pins = flexible(part) ? studPins(part) : contacts(part, false)
         for (let j = 0; j < pins.length; j += 2) {
-          const pt = projectPoint(pins[j], part.y + 5, pins[j + 1])
+          const pt = projectPin(part, pins[j], part.y + 5, pins[j + 1])
           if (pt && preview.valid) tag('', pt[0], pt[1], 'post')
         }
       }
@@ -298,7 +315,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     } else if (highlight && hover) {
       const p = s.board.parts.find((p) => p.id === highlight!.id)
       if (p) {
-        const pin = terminalAt(p, highlight.point),
+        const pin = terminalAt(p, highlight.point, live),
           r = s.readings[p.id]
         const text =
           pin >= 0
@@ -312,14 +329,16 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
               ? p.model === 'voltmeter'
                 ? r.voltage.toFixed(3) + ' V'
                 : (r.current * 1000).toFixed(2) + ' mA'
-              : powerInfo(p, s.readings)
+              : highlight.channel === 'crank' && s.crank && !p.loose
+                ? t('Hold to crank or tap to set the pace', '按住手摇，或连续点按控制转速')
+                : powerInfo(p, s.readings)
         if (text && p.id !== s.selected) tag(text, hover.x, hover.y - 38)
       }
     }
     if (keys.has('AltLeft') || keys.has('AltRight')) {
       const host = s.board.parts.find((p) => p.id === highlight?.id)
       if (host && highlight) {
-        const pin = terminalAt(host, highlight.point)
+        const pin = terminalAt(host, highlight.point, live)
         if (pin >= 0) {
           const plan = devices({ ...s.board, runtime: s.runtime }, false, false)
           net = network(plan, true)(host.id, pin, contacts(host, true)).split(' ')
@@ -327,7 +346,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       }
       for (const p of s.board.parts) {
         const label = powerInfo(p, s.readings)
-        const pt = label && projectPoint(p.x, visualBounds(p)[4] + 1, p.z)
+        const pt = label && projectPin(p, p.x, visualBounds(p)[4] + 1, p.z)
         if (pt) tag(label, pt[0], pt[1], 'probe')
       }
     }
@@ -353,7 +372,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         box.union(local.set(local.min.fromArray(b), local.max.fromArray(b, 3)).applyMatrix4(cell))
         if (focus) continue
       }
-      if (p.loose || p.mount || live.runtime?.rotors[p.id]) {
+      if (p.loose || p.boardId || p.mount || live.runtime?.rotors[p.id]) {
         const b = visualBounds({ ...p, x: 0, y: 0, z: 0, turn: 0 })
         box.union(local.set(local.min.fromArray(b), local.max.fromArray(b, 3)).applyMatrix4(poseOf(live, p)))
       } else {
@@ -385,6 +404,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     // half-pitch edge, especially on a single row or column.
     const bounds = new Box3(new Vector3(-6, -2, -6), new Vector3(board.cols * 12 - 6, 1, board.rows * 12 - 6))
     const point = new Vector3()
+    if (board.noBase && board.parts.length) bounds.makeEmpty()
     includeParts(bounds, board.parts)
     bounds.getCenter(target)
     target.y = Math.max(2, target.y)
@@ -501,7 +521,12 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       turn = externalItem ? externalTurn : s.turn,
       terminal = externalItem ? 0 : s.terminal
     const g = gesture
-    const live = { ...board, runtime: s.runtime }
+    const live = { ...board, runtime: s.runtime ?? board.runtime }
+    function facePoint(p: Part, y: number) {
+      const frame = attachmentFrame(live, p)
+      if (!frame) return plane(y)
+      return ray.ray.clone().applyMatrix4(frame.invert()).intersectPlane(new Plane(up, -y), new Vector3())
+    }
     function accessory(parts: Part[], angle: number): Placement | undefined {
       const p = parts[0]
       const roll = rollOffset + (p.mount?.twist ?? (p.turn * Math.PI) / 2) + ((angle - p.turn) * Math.PI) / 2
@@ -566,10 +591,10 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     }
     if (g?.moved && g.part && g.kind === 'wire') {
       project(pos)
-      const at = plane(g.part.y + 5)
+      const at = facePoint(g.part, g.part.y + 5)
       const pins = contacts(g.part, true),
         i = g.pin! * 2
-      return at ? wireRun(board, pins[i], pins[i + 1], at.x, at.z) : undefined
+      return at ? wireRun(live, pins[i], pins[i + 1], at.x, at.z, g.part) : undefined
     }
     if (g?.kind === 'cable' && (g.moved || g.rotated) && g.part) {
       const p = g.part
@@ -582,21 +607,25 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         const valid = validLeads(board, [oriented]) < 0
         return { part: oriented, valid, reason: valid ? undefined : t('Beyond cable length', '超过线长') }
       }
+      const frame = attachmentFrame(live, p)
+      const anchor = g.faceAnchor ?? g.anchor!
       // Cast from the connector pivot, preserving where the clip was grabbed.
       if (kind === 'end') {
-        const offset = g
-          .anchor!.clone()
+        const offset = anchor
+          .clone()
           .sub(endPoint(p, i, board.parts))
           .applyAxisAngle(up, ((g.turn ?? 0) * Math.PI) / 2)
+        if (frame) offset.applyMatrix3(new Matrix3().setFromMatrix4(frame))
         ray.ray.origin.sub(offset)
-        if (connector(p, i)) return clipAlongRay(board, oriented, i, ray.ray, depthIndex, layer)
+        if (connector(p, i)) return clipAlongRay(live, oriented, i, ray.ray, depthIndex, layer)
       }
       const hit = kind === 'end' ? r.pickRay(ray, p.id, depthIndex) : r.pick(ndc, p.id)
       const host = hit && board.parts.find((q) => q.id === hit.id)
       const lead = structuredClone(leadOf(oriented)),
         plug = p.model === 'audio' && i === 0
-      const pin = host && hit ? terminalAt(host, hit.point) : -1
-      const point = hit?.point.clone() ?? plane(kind === 'end' ? 2 : Math.max(0.55, g.anchor!.y))
+      const pin = host && hit ? terminalAt(host, hit.point, live) : -1
+      const point = hit?.point.clone() ?? facePoint(p, kind === 'end' ? 2 : Math.max(0.55, anchor.y))
+      if (hit && frame) point?.applyMatrix4(frame.invert())
       if (!point) return
       if (hit) point.y += kind === 'end' ? 1.5 : 0.55
       const at = local(p, point)
@@ -604,6 +633,8 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         const connect =
           host &&
           !host.loose &&
+          host.boardId === p.boardId &&
+          host.under === p.under &&
           !(p.model === 'audio' && i === 1) &&
           (plug ? audioHost(host) && pin < 0 : pin >= 0)
         if (connect) lead.ends[i] = { at, target: host.id, pin: plug ? -1 : pin }
@@ -639,11 +670,14 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         return
       }
       if (!g.clone && group.some((q) => q.locked || !board.parts.includes(q))) return
+      if (group[0].panel) return panelAlongRay(live, group, ray.ray, g.turn ?? p.turn, g.anchor, layer)
       if (guided(group[0].model) && group.every((q, i) => !i || q.mount))
         return accessory(group, g.turn ?? p.turn)
       if (group.some((q) => q.loose)) return
+      const frame = g.faceAnchor && attachmentFrame(live, p)
       return placeAlongRay(live, group, ray.ray, g.turn ?? p.turn, {
-        grab: g.anchor,
+        grab: frame ? g.faceAnchor!.clone().applyMatrix4(frame) : g.anchor,
+        grabSource: p,
         layer: layer ?? (!g.moved && depthIndex === 0 ? Math.min(...group.map((q) => q.y)) : undefined),
         cycle: depthIndex,
       })
@@ -653,13 +687,28 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     const replacing = layer === undefined && (g?.replace || keys.has('AltLeft') || keys.has('AltRight'))
     const hit = replacing || g?.wire ? r.pick(ndcAt(pos)) : null
     const support = hit && board.parts.find((p) => p.id === hit.id)
-    const at = plane(layer ?? (support ? support.y + 5 : 0))
+    const wire = g?.wire
+    const sameFace =
+      wire && support && support.boardId === wire.origin.boardId && support.under === wire.origin.under
+    const at =
+      wire && facePoint(wire.origin, layer ?? (sameFace && support.model !== 'baseboard' ? support.y + 5 : 0))
     const carry = externalItem
         ? externalParts
           ? { parts: externalParts, move: false }
           : undefined
         : s.carry,
       source = externalItem ? undefined : s.source
+    if (tool === 'baseboard') {
+      const parts = carry?.parts ?? [
+        reshape(
+          { ...source, model: tool, id: plateId, x: 0, y: 0, z: 0, turn: 0 },
+          source?.panel ?? defaultPanel,
+        ),
+      ]
+      const root = parts[0]
+      const grab = externalItem?.grab?.clone().add(new Vector3(root.x, root.y, root.z))
+      return panelAlongRay(live, parts, ray.ray, turn, grab, layer)
+    }
     if (carry) {
       if (carry.move && carry.parts.some((p) => !board.parts.includes(p))) return
       const root = carry.parts[0]
@@ -675,8 +724,8 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     }
     if (guided(tool))
       return accessory([placement({ ...board, parts: [] }, tool, 0, 0, 0, 0, source).part], turn)
-    if (at && g?.wire && g.moved && !g.replace) {
-      const run = wireRun(board, g.wire[0], g.wire[1], at.x, at.z)
+    if (at && wire && g?.moved && !g.replace) {
+      const run = wireRun(live, wire.pins[0], wire.pins[1], at.x, at.z, wire.origin)
       if (run) return run
     }
     if (
@@ -699,7 +748,14 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         0,
         source,
       ).part
-      const candidate = { ...replacement, id: support.id, y: support.y, group: support.group }
+      const candidate = {
+        ...replacement,
+        id: support.id,
+        y: support.y,
+        group: support.group,
+        boardId: support.boardId,
+        under: support.under,
+      }
       const matches = (top: boolean) =>
         JSON.stringify(contacts(candidate, top)) === JSON.stringify(contacts(support, top))
       if (matches(false) && matches(true) && contacts(candidate, false).length) {
@@ -728,8 +784,12 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
   function measure(g: Gesture, pos: Vector2) {
     project(pos)
     const p = g.part!
+    const s = props()
+    const frame = attachmentFrame({ ...s.board, runtime: s.runtime ?? s.board.runtime }, p)
+    const anchor = g.faceAnchor ?? g.anchor!
+    if (frame) ray.ray.applyMatrix4(frame.invert())
     if (g.kind === 'spin') {
-      const at = plane(g.anchor!.y)
+      const at = plane(anchor.y)
       if (!at) return
       return Math.atan2(p.z - at.z, at.x - p.x)
     }
@@ -738,7 +798,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       const angle = (p.turn * Math.PI) / 2
       const normal = new Vector3(1, 0, 0).applyAxisAngle(up, angle)
       if (Math.abs(ray.ray.direction.dot(normal)) < 0.001) return
-      const sweep = new Plane().setFromNormalAndCoplanarPoint(normal, g.anchor!)
+      const sweep = new Plane().setFromNormalAndCoplanarPoint(normal, anchor)
       const at = ray.ray.intersectPlane(sweep, new Vector3())
       if (!at) return
       const h = p.model === 'laser' ? 11.5 : p.model === 'electromagnet' ? 12.5 : 15.5
@@ -748,7 +808,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     // Closest point on the slider axis through the exact surface grab.
     const axis = new Vector3(1, 0, 0).applyAxisAngle(up, (p.turn * Math.PI) / 2)
     const { origin, direction } = ray.ray
-    const delta = origin.clone().sub(g.anchor!)
+    const delta = origin.clone().sub(anchor)
     const dot = axis.dot(direction)
     if (Math.abs(dot) < 0.9999) return (delta.dot(axis) - dot * delta.dot(direction)) / (1 - dot * dot)
   }
@@ -774,6 +834,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     } else s.change(drop(s.board, [{ ...p, grab: undefined }]), 'grab')
   }
   function cancel() {
+    crank.cancel()
     if (gesture?.kind === 'grab') releaseBody(gesture)
     guidance = undefined
     rollOffset = 0
@@ -809,7 +870,32 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     const g: Gesture = { pointer: e.pointerId, start, prev: start, moved: false, kind: 'look' }
     g.hit = hit ?? undefined
     g.add = e.ctrlKey || e.metaKey
-    if (e.button === 0 && g.add) {
+    const now = performance.now()
+    const again = crank.repeat(now, start.x, start.y)
+    const previous = again ? s.board.parts.find((part) => part.id === again) : undefined
+    // A subsequent tap may land on the board as the handle rotates.
+    // Never steal a click from another component or a modifier gesture.
+    const handle =
+      hit?.channel === 'crank'
+        ? p
+        : !hit || hit.id === '$base' || hit.id === again || hit.id === previous?.boardId
+          ? previous
+          : undefined
+    if (
+      e.button === 0 &&
+      !s.blocked &&
+      !g.add &&
+      !e.altKey &&
+      !s.tool &&
+      !keys.has('KeyM') &&
+      s.crank &&
+      handle?.model === 'generator' &&
+      !handle.loose
+    ) {
+      g.kind = 'crank'
+      g.part = handle
+      crank.press(handle.id, now, start.x, start.y)
+    } else if (e.button === 0 && g.add) {
       g.kind = p ? 'toggle' : 'box'
       g.part = p
     } else if (e.button === 1 || (e.altKey && !p && !(s.tool && layer !== undefined))) g.kind = 'pan'
@@ -819,7 +905,11 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         g.replace = e.altKey
         if (/^wire_[1-7]$/.test(s.tool) && !s.carry) {
           const shadow = previewAt(start)
-          if (shadow) g.wire = anchorPoints(shadow.part).slice(2 * s.terminal, 2 * s.terminal + 2)
+          if (shadow)
+            g.wire = {
+              origin: shadow.part,
+              pins: anchorPoints(shadow.part).slice(2 * s.terminal, 2 * s.terminal + 2),
+            }
         }
       } else if (p && hit) {
         g.part = p
@@ -830,7 +920,10 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         const pivot = mountAnchor({ ...s.board, runtime: s.runtime }, p)
         if (pivot) g.mountOffset = g.anchor.clone().sub(pivot)
         g.kind = p.loose || hit.channel === 'ejected' ? 'look' : 'move'
-        g.pin = terminalAt(p, g.anchor)
+        const live = { ...s.board, runtime: s.runtime ?? s.board.runtime }
+        const frame = attachmentFrame(live, p)
+        if (frame) g.faceAnchor = g.anchor.clone().applyMatrix4(frame.invert())
+        g.pin = terminalAt(p, g.anchor, live)
         g.clone = e.altKey
         const members = s.dragMembers?.(p) ?? [p]
         let root = p
@@ -1021,7 +1114,10 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     const slot = Number(
       document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-slot]')?.dataset.slot,
     )
-    if (g.kind === 'grab' && g.moved) {
+    if (g.kind === 'crank') {
+      crank.release(performance.now())
+      if (!g.moved) select(null)
+    } else if (g.kind === 'grab' && g.moved) {
       const result = previewAt(at(e))
       releaseBody(g, result?.valid ? result.part : undefined)
     } else if ((g.kind === 'fibre' && g.moved) || (g.kind === 'place' && props().tool === 'fiber')) {
@@ -1049,6 +1145,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       else if (result) {
         if (!result.valid) notice(message(result.reason!))
         else {
+          if (result.part.id === plateId) plateId = uid()
           release = result.group ?? [result.part]
           change(drop(board, release))
           if (props().carry) props().placed?.()
@@ -1078,7 +1175,8 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
           )
       }
     } else if (!g.moved) {
-      select(null)
+      if (g.hit?.id === '$base' && !board.noBase) props().inspect?.(initialPlate(board), 'body', -1, false)
+      else select(null)
     }
     if (g.kind !== 'place') rollOffset = 0
     gesture = undefined
@@ -1092,6 +1190,29 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
   canvas.addEventListener('pointerdown', down, options)
   canvas.addEventListener('pointermove', move, options)
   canvas.addEventListener('pointerup', upEvent, options)
+  canvas.addEventListener(
+    'lostpointercapture',
+    (e) => {
+      if (gesture?.kind !== 'crank' || gesture.pointer !== e.pointerId) return
+      pointers.delete(e.pointerId)
+      cancel()
+    },
+    options,
+  )
+  const stopHand = () => {
+    if (gesture?.kind === 'crank') {
+      pointers.delete(gesture.pointer)
+      cancel()
+    } else crank.cancel()
+  }
+  window.addEventListener('pagehide', stopHand, options)
+  document.addEventListener?.(
+    'visibilitychange',
+    () => {
+      if (document.hidden) stopHand()
+    },
+    options,
+  )
   canvas.addEventListener(
     'pointercancel',
     (e) => {
@@ -1114,6 +1235,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     'dblclick',
     (e) => {
       if (props().tool || e.button !== 0 || props().flying) return
+      if (crank.repeat(performance.now(), e.clientX, e.clientY)) return
       const hit = r.pick(project(new Vector2(e.clientX, e.clientY)))
       if (hit) {
         const p = props().board.parts.find((q) => q.id === hit.id)
@@ -1235,6 +1357,8 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     previewKey = ''
   function tick(now: number) {
     const s = props()
+    if (s.blocked || s.board.mode !== '3d') stopHand()
+    else crank.sample(now)
     const active = !!(
       externalItem ||
       (gesture &&
@@ -1294,7 +1418,25 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       if (prev?.shadows !== s.shadows) r.setOptions({ shadows: s.shadows })
       if (fibreFirst && !availableSocket(s.board, fibreFirst)) fibreFirst = undefined
       if (gesture?.kind === 'grab' && gesture.moved && hover && dirty) holdBody(gesture, hover)
-      if (guidance && dynamic && prev?.runtime !== s.runtime) dirty = true
+      if (
+        dynamic &&
+        prev?.runtime !== s.runtime &&
+        (guidance ||
+          (hover &&
+            s.board.parts.some((p) => {
+              if (!p.panel || !p.loose) return false
+              const a = prev?.runtime?.bodies[p.id],
+                b = s.runtime?.bodies[p.id]
+              return (
+                a !== b &&
+                (!a ||
+                  !b ||
+                  a.position.some((v, i) => v !== b.position[i]) ||
+                  a.rotation.some((v, i) => v !== b.rotation[i]))
+              )
+            })))
+      )
+        dirty = true
       if (!hover || (s.blocked && !externalItem)) {
         preview = undefined
         guidance = undefined
@@ -1335,7 +1477,9 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       }
       const pending = preview?.valid ? (preview.group ?? [preview.part]) : []
       if (pending.some((p) => isOptic(p.model) || /^(panel_|tube_|collimator)/.test(p.model))) {
-        const key = pending.map((p) => [p.model, p.x, p.y, p.z, p.turn, p.control].join('/')).join('|')
+        const key = pending
+          .map((p) => [p.model, p.boardId, p.under, p.x, p.y, p.z, p.turn, p.control].join('/'))
+          .join('|')
         if (
           key !== previewKey ||
           scene !== previousScene ||

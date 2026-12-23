@@ -1,3 +1,4 @@
+import { isColorLed } from './ledColors'
 import { Choice as Dropdown, Field } from './Controls'
 import { t, language } from './i18n'
 import { useMemo } from 'react'
@@ -181,7 +182,7 @@ export function PhysicsInspector({ p, editor, update, section }: Props) {
     <>
       {width && section !== 'other' && (
         <>
-          {p.model !== 'signal' && (
+          {p.model !== 'signal' && !isColorLed(p.model) && (
             <Choice
               title={t('Light tint', '光源颜色')}
               empty={t('Original', '原色')}
