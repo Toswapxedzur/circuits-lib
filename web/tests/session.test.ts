@@ -251,6 +251,50 @@ test('only accepted poses seed a worker after pause, edits, reset and branch cha
   }
 })
 
+test('explicit pause freezes motion between steps and discards an in-flight solve', async () => {
+  const s = new Session(ejected())
+  try {
+    s.start()
+    await delay(10)
+    const worker = WorkerStub.last
+    s.run()
+    worker.done({}, flight(16))
+    await delay(70)
+    assert.equal(worker.steps, 1)
+    assert.deepEqual(s.get().runtime, flight(17))
+    s.step()
+    await delay(10)
+    assert.equal(worker.physics, false)
+    worker.done({}, flight(16))
+    const checkpoint = s.snapshot()
+    assert.equal(checkpoint.frozen, true)
+    s.restore(checkpoint)
+    const held = {
+      ...s.get().board.parts[0],
+      grab: {
+        local: [0, 0, 0] as [number, number, number],
+        target: [1, 2, 3] as [number, number, number],
+        turn: 0,
+      },
+    }
+    s.change({ ...s.get().board, parts: [held] }, 'grab')
+    await delay(70)
+    assert.equal(s.get().tick, checkpoint.tick)
+    assert.deepEqual(s.get().runtime, flight(16))
+    s.change({ ...checkpoint.board, title: 'Paused' })
+    await delay(70)
+    assert.equal(worker.steps, 2)
+    assert.deepEqual(s.get().runtime, flight(16))
+    s.run()
+    await delay(10)
+    assert.equal(WorkerStub.last.steps, 1)
+    assert.equal(WorkerStub.last.physics, false)
+    assert.ok(!s.snapshot().frozen)
+  } finally {
+    s.stop()
+  }
+})
+
 test('paused bodies settle independently, retain electrical feedback and wake after an edit', async () => {
   const w = { ...ejected(), running: false }
   const s = new Session(w)
@@ -612,6 +656,51 @@ test('only a successful join changes design identity and reconnect keeps the joi
     s.switchMode('shared')
     SocketStub.last.state(0)
     assert.equal(s.get().id, joined)
+  } finally {
+    s.stop()
+  }
+})
+
+test('shared player samples coalesce with the cursor and stay out of saved worlds', async () => {
+  const s = new Session({ ...world(demo()), running: false }, { save: () => {}, recover: () => {} })
+  try {
+    s.start()
+    s.switchMode('shared')
+    const socket = SocketStub.last
+    socket.onopen!()
+    socket.state(0)
+    const pose = { x: 5, y: 20, z: 3, yaw: -1.5, pitch: 1, skin: 3, flying: false }
+    const original = s.get()
+    s.player(pose)
+    s.presence({ x: 0.3, y: 0.7 }, 'p0')
+    pose.x = 9
+    s.player(pose)
+    await delay(80)
+    assert.equal(socket.sent.length, 2)
+    assert.deepEqual(JSON.parse(socket.sent[1]), {
+      type: 'presence',
+      x: 0.3,
+      y: 0.7,
+      selected: 'p0',
+      player: pose,
+    })
+    s.presence(null, null)
+    await delay(80)
+    assert.deepEqual(JSON.parse(socket.sent[2]), { type: 'presence', player: pose })
+    s.player({ ...pose })
+    await delay(80)
+    assert.equal(socket.sent.length, 3)
+    assert.equal(s.get(), original)
+    const event = { type: 'presence', id: 2, player: pose }
+    socket.receive(event)
+    const received = s.get()
+    assert.deepEqual(received.collaborators[0].player, pose)
+    socket.receive(event)
+    assert.equal(s.get(), received)
+    assert.equal('collaborators' in s.snapshot(), false)
+    socket.receive({ type: 'departure', id: 2 })
+    assert.deepEqual(s.get().collaborators, [])
+    assert.equal(s.get().revision, 0)
   } finally {
     s.stop()
   }

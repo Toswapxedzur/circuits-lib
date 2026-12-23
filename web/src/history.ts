@@ -463,12 +463,16 @@ export function sanitizeProject(p: Project): Project {
       board: cleanBoard(board),
     })),
     branches: p.branches.map(({ name, head, world: w }) => {
-      const { id, running, charges, tick, saved, runtime } = w
+      const { id, running, frozen, charges, tick, saved, runtime } = w
       const releasedBoard = released(w.board)
       const board = cleanBoard(releasedBoard)
       const lights = releasedBoard === w.board ? w.lights : undefined
       const mode = w.mode === 'shared' ? 'local' : w.mode
-      return { name, head, world: { id, board, mode, running, charges, tick, lights, runtime, saved } }
+      return {
+        name,
+        head,
+        world: { id, board, mode, running, ...(frozen && { frozen }), charges, tick, lights, runtime, saved },
+      }
     }),
   }
 }
@@ -496,11 +500,12 @@ const capacitors = new Set(
 )
 const sensors = new Set(['photo', 'photodiode', 'solar_panel'])
 function validateWorld(w: World, id: string) {
-  fields(w, ['id', 'board', 'mode', 'running', 'charges', 'tick', 'lights', 'runtime', 'saved'])
+  fields(w, ['id', 'board', 'mode', 'running', 'frozen', 'charges', 'tick', 'lights', 'runtime', 'saved'])
   if (
     w.id !== id ||
     !['local', 'cloud'].includes(w.mode) ||
     typeof w.running !== 'boolean' ||
+    (w.frozen !== undefined && (w.frozen !== true || w.running)) ||
     !nonnegative(w.tick) ||
     !nonnegative(w.saved)
   )

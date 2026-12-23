@@ -1,4 +1,4 @@
-// Open Bay, CircuitsLib Design 682e6b5, docs/renders/ground.
+// Open Bay, CircuitsLib Design f0b8c6c, docs/renders/ground.
 // Loaded with the 3D editor. Headless solvers never need the tile or shaders.
 import * as T from 'three'
 import fragment from './ground.frag?raw'
@@ -6,16 +6,24 @@ import clouds from './clouds.glsl?raw'
 import islands from './islands.glsl?raw'
 import weather from './weather.glsl?raw'
 import tile from './glass.png'
+import skyline from './relief.png'
 import { glassOrigin, groundY, presets } from '../../scenery'
 import type { Graphics } from '../../viewSettings'
 
 export async function createBay() {
-  const field = await new T.TextureLoader().loadAsync(tile)
+  const loader = new T.TextureLoader()
+  const [field, relief] = await Promise.all([loader.loadAsync(tile), loader.loadAsync(skyline)])
+  // The bottom angular row comes first. Keep discrete material and snow bits intact.
+  relief.flipY = false
+  relief.generateMipmaps = false
+  relief.magFilter = relief.minFilter = T.NearestFilter
+  relief.wrapS = T.RepeatWrapping
   field.magFilter = T.NearestFilter
   field.minFilter = T.LinearMipMapLinearFilter
   field.wrapS = field.wrapT = T.RepeatWrapping
   const uniforms = {
     field: { value: field },
+    relief: { value: relief },
     origin: { value: new T.Vector2() },
     halfBoard: { value: new T.Vector2() },
     ground: { value: groundY },
@@ -78,6 +86,7 @@ export async function createBay() {
       mesh.material.dispose()
       mesh.geometry.dispose()
       field.dispose()
+      relief.dispose()
     },
   }
 }

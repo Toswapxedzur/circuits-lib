@@ -9,8 +9,8 @@ uniform float opacity, mood, clouds, ground;
 
 vec2 sun;
 vec2 discOffset;
-#include "clouds.glsl"
 #include "islands.glsl"
+#include "clouds.glsl"
 #include "weather.glsl"
 
 vec3 palette(vec3 clear, vec3 dusk, vec3 mist) {
@@ -20,15 +20,9 @@ vec3 palette(vec3 clear, vec3 dusk, vec3 mist) {
 // A single world-space direction anchors the sun, the reflection and shadows.
 const vec2 across=vec2(.8772685,-.48);
 const vec2 ahead=vec2(-.48,-.8772685);
-// Extend the original forward-facing projection around a full turn.
-// The tangent section preserves the hand-drawn silhouettes at the horizon.
 float heading(vec3 d) {
     if(length(d.xz)<.00001) return 0.;
     return atan(dot(d.xz,across),dot(d.xz,ahead));
-}
-float panorama(float angle) {
-    float a=abs(angle);
-    return sign(angle)*(tan(min(a,.62))+max(a-.62,0.));
 }
 
 float shine(){
@@ -73,7 +67,7 @@ vec3 ocean(vec2 uv,vec4 film) {
     float offset=(film.r-.612)*min(opacity,1.);
     float band=floor(y*324.);
     vec2 mirror=vec2(uv.x+offset*.043+.006*sin(.83*band),y*.97+.002*cos(.66*band));
-    sea=mix(sea,addIslands(sea,mirror,mood,sun),.5*(1.-smoothstep(0.,.11,y)));
+    sea=mix(sea,addIslands(sea,mirror,mood,sun),.52*(1.-smoothstep(0.,.20,y)));
     float lane=abs(uv.x-sun.x+offset*.105);
     float width=.063+.24*y;
     if(mood==3.)width*=.47;
@@ -118,11 +112,13 @@ void main(){
     vec3 ray=cameraRay*mat3(viewMatrix);
     float angle=heading(ray);
     float a=heading(skyLight);
-    vec2 uv=vec2(panorama(angle),ray.y/max(.01,length(ray.xz)*cos(min(abs(angle),.62))));
-    sun=vec2(panorama(a),skyLight.y/max(.01,length(skyLight.xz)*cos(min(abs(a),.62))));
+    vec2 uv=vec2(angle,asin(clamp(ray.y,-1.,1.)));
+    // Wrap the sun relative to the ray so glints and clouds meet at the rear seam.
+    sun=vec2(angle+atan(sin(a-angle),cos(a-angle)),asin(clamp(skyLight.y,-1.,1.)));
     // Measure the disc in a tangent frame, including a custom overhead sun.
     vec3 tangent=normalize(vec3(cos(a)*across.x-sin(a)*ahead.x,0.,cos(a)*across.y-sin(a)*ahead.y));
-    discOffset=vec2(dot(ray,tangent),dot(ray,cross(tangent,skyLight)))/max(.001,dot(ray,skyLight));
+    float facing=dot(ray,skyLight);
+    discOffset=facing>0. ? vec2(dot(ray,tangent),dot(ray,cross(tangent,skyLight)))/facing : vec2(100.);
     float height=cameraPosition.y-ground;
     float t=max(0.,height)/max(.000001,-ray.y);
     vec2 travel=ray.xz*t;
@@ -133,8 +129,6 @@ void main(){
     gl_FragDepth=1.;
     if(ray.y>=0.)base=daylight(uv);
     else {
-        // Wrap the glint with the sun when looking across the rear seam.
-        sun.x=uv.x+panorama(atan(sin(a-angle),cos(a-angle)));
         base=ocean(uv,surface);
         float z=t*cameraRay.z;
         if(z<-.0001)gl_FragDepth=clamp(.5-.5*(projectionMatrix[2].z+projectionMatrix[3].z/z),0.,1.);

@@ -21,7 +21,11 @@ import { Previews } from './previews'
 import { vertex, fragment } from './shader'
 import { FieldOverlay } from './fieldOverlay'
 
+import { Players } from './players'
+import type { PlayerPose } from '../player'
 export interface Overlay {
+  self?: PlayerPose
+  players?: Record<string, PlayerPose>
   release?: Part[]
   direct?: string
   tick?: number
@@ -172,6 +176,15 @@ export async function createRenderer(
     typeof matchMedia !== 'undefined' ? matchMedia('(prefers-reduced-motion: reduce)') : undefined
   const optics = new Optics(instances.scene, models.get('$light')!.solid!)
   const fields = new FieldOverlay(instances.scene, models.get('$light')!.solid!)
+  const players = size
+    ? undefined
+    : new Players(
+        instances.scene,
+        () => {
+          shadowDirty = true
+        },
+        solid,
+      )
   const previews = new Previews(gl, models, atlas, octant, clouds)
   let wasPreview = false
   let lastEditing: boolean | undefined
@@ -299,6 +312,7 @@ export async function createRenderer(
           direct: overlay.direct,
         },
       )
+      players?.update(overlay.self, overlay.players ?? {}, dt)
       size?.fit?.(camera, instances.bounds)
       if (moving) shadowDirty = true
       // Moving the eye and interacting with a preview never invalidate a
@@ -355,6 +369,7 @@ export async function createRenderer(
     },
     dispose() {
       canvas.removeEventListener('webglcontextrestored', restored)
+      players?.dispose()
       previewQueue.dispose()
       fields.dispose()
       fibres.dispose()

@@ -51,7 +51,11 @@ void main(){
     detector = vec4(instanceColor, sensor);
   #endif
   vec4 wp = world * vec4(position,1.);
-  faceUV = vec2(uv.x,(octant+uv.y)*.25);
+  #ifdef PLAYER
+    faceUV = uv;
+  #else
+    faceUV = vec2(uv.x,(octant+uv.y)*.25);
+  #endif
   worldPosition = wp.xyz;
   worldNormal = mat3(world)*normal;
   gl_Position = projectionMatrix * (viewMatrix * wp);
@@ -122,6 +126,11 @@ void main() {
     light += ((panelPoint.y > .0001 || panelPoint.y < -2.0001) ? .22*abs(n.y) : .085) * ambientLight;
   #endif
   float visibility=shadows?shadowFactor(n):1.;
+  #ifdef PLAYER
+    // The D4 skin carries paint only. Give each moving face a sky and sun
+    // response in place of the kit's baked directional lighting.
+    light *= .93 + .14*n.y + .32*max(0., dot(n,sun));
+  #endif
   if(weather.x>=0.){
     // Design's Open Bay light and bounce affect ambient paint only.
     float dusk=float(weather.x==1.);

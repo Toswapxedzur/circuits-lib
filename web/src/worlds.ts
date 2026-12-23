@@ -13,6 +13,8 @@ export interface World {
   mode: Mode
   room?: string
   running: boolean
+  /** Explicit time stop. Older, unsimulated layouts can still settle under gravity. */
+  frozen?: boolean
   charges: Charges
   lights?: LightLevels
   tick: number
@@ -97,6 +99,7 @@ function sameContent(a: World, b: World) {
   return (
     a.tick === b.tick &&
     a.running === b.running &&
+    !!a.frozen === !!b.frozen &&
     a.mode === b.mode &&
     a.room === b.room &&
     JSON.stringify(a.board) === JSON.stringify(board) &&
@@ -212,7 +215,11 @@ export function validate(b: Board) {
 export function exported(w: World) {
   const { charges, tick, running } = w
   // Invites and room access keys never travel with a downloaded circuit.
-  return JSON.stringify({ format: 'circuitslib-1', ...checkpoint(w), charges, tick, running }, null, 2)
+  return JSON.stringify(
+    { format: 'circuitslib-1', ...checkpoint(w), charges, tick, running, frozen: w.frozen },
+    null,
+    2,
+  )
 }
 export function imported(raw: unknown): World {
   const input = raw as World & { format: string }
@@ -238,5 +245,6 @@ export function imported(raw: unknown): World {
     charges,
     tick: Number.isSafeInteger(input.tick) && input.tick >= 0 ? input.tick : 0,
     running: !!input.running,
+    frozen: (!input.running && input.frozen === true) || undefined,
   }
 }

@@ -85,15 +85,21 @@ export function Hotbar({
   renderer,
   update,
   stored = {},
+  menu,
   open,
   flat,
 }: {
   stored?: Record<number, Part[]>
   flat: boolean
   update: (deck: string[], index: number) => void
+  menu?: () => void
   open: () => void
 } & DeckProps) {
   const legacyDrag = useRef(0)
+  const timer = useRef(0),
+    held = useRef(false)
+  const cancel = () => window.clearTimeout(timer.current)
+  useEffect(() => cancel, [])
   return (
     <nav className={'hotbar surface' + (flat ? ' legacy-slots' : '')} aria-label={t('Hotbar', '快捷栏')}>
       {(flat ? deck.slice(1) : [...deck.slice(1, 10), '']).map((m, j) => {
@@ -122,11 +128,28 @@ export function Hotbar({
               next[n] = deck[from]
               update(next, index === n ? from : index === from ? n : index)
             }}
+            onPointerDown={(e) => {
+              held.current = false
+              if (!n && e.button === 0 && menu) {
+                cancel()
+                timer.current = window.setTimeout(() => {
+                  held.current = true
+                  menu()
+                }, 500)
+              }
+            }}
+            onPointerLeave={cancel}
+            onPointerCancel={cancel}
+            onPointerUp={cancel}
             data-slot={n}
             data-model={m}
             aria-pressed={index === n}
-            label={n + ' · ' + title}
+            label={n + ' · ' + title + (!n && menu ? t(' · Hold for menu', ' · 长按打开菜单') : '')}
             onClick={(e) => {
+              if (held.current) {
+                held.current = false
+                return
+              }
               e.currentTarget.blur()
               choose(index === n ? 0 : n)
               if (n && !m) open()
@@ -246,9 +269,11 @@ export function Drawer(props: DrawerProps) {
       }
       if (e.target instanceof HTMLInputElement && !['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) return
       if (['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
-        const n =
-          (focus + (['ArrowDown', 'ArrowRight'].includes(e.key) ? 1 : -1) + parts.length) %
-          (parts.length || 1)
+        const grid = document.querySelector('.part-library .tray')
+        const cols = grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').length : 1
+        const step =
+          e.key === 'ArrowDown' ? cols : e.key === 'ArrowUp' ? -cols : e.key === 'ArrowRight' ? 1 : -1
+        const n = (((focus + step) % (parts.length || 1)) + parts.length) % (parts.length || 1)
         point(n)
         document.getElementById('item-' + n)?.scrollIntoView({ block: 'nearest' })
       } else if (

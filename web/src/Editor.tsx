@@ -1,31 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 
-import {
-  SlidersHorizontal,
-  Trash2,
-  Copy,
-  Aperture,
-  Box,
-  ChevronDown,
-  CircleHelp,
-  Crosshair,
-  Focus,
-  Grid2X2,
-  Layers,
-  Maximize,
-  Minus,
-  MousePointer2,
-  Pause,
-  Play,
-  Plus,
-  Redo2,
-  RotateCcw,
-  RotateCw,
-  SkipForward,
-  Sun,
-  Undo2,
-  X,
-} from 'lucide-react'
+import { Trash2, Copy, Aperture, Box, Focus, Layers, Minus, Plus, Sun, MousePointer2, X } from 'lucide-react'
 import { invalidPlacementIndex, rotateSnap, terminals } from './board'
 
 import { displaySun } from './viewSettings'
@@ -33,7 +8,7 @@ import { createRenderer, type Renderer } from './render'
 import { viewport, type SceneProps, type View } from './viewport'
 import { Button, label, Panel } from './ui'
 import { Library } from './Library'
-import { Simulation, modes } from './Simulation'
+import { Simulation } from './Simulation'
 import { localizedCopyLabel, t } from './i18n'
 import { message as localizeMessage } from './messages'
 import { Inspector } from './Inspector'
@@ -45,12 +20,11 @@ import { anchorPoints } from './board'
 import { Context, type Target } from './Context'
 import type { Part } from './types'
 import FlatEditor, { rotateFlat } from './flat'
-import { GitBranch, Activity, Earth } from 'lucide-react'
+
 import type { DocumentSession } from './Workspace'
 import { History } from './BranchPanel'
 import { Environment } from './Environment'
 import { Instruments } from './Instruments'
-import { BellSound } from './BellSound'
 import { PublicationBar } from './Community'
 import { Shortcuts, readKeys } from './Shortcuts'
 import './editor.css'
@@ -65,17 +39,8 @@ import { isColorLed } from './ledColors'
 import { flexible, rotateEnd, relink } from './cables'
 import { startDrag, templates, saveTemplates, type Templates } from './slotDrag'
 let clipboard: Part[] = []
-type Menu =
-  | 'worlds'
-  | 'simulation'
-  | 'help'
-  | 'view'
-  | 'parts'
-  | 'history'
-  | 'environment'
-  | 'instruments'
-  | 'shortcuts'
-  | 'stats'
+import { CameraOptions, CharacterMenu, GameMenu, type Menu } from './GameMenu'
+import { nextPerspective, readSkin, skinKey, type Perspective } from './player'
 export function Editor({
   doc,
   user,
@@ -91,7 +56,12 @@ export function Editor({
   const mayEdit =
     !item || item.kind === 'assignment' || item.kind === 'challenge' || (item.permission === 'edit' && !!user)
   const [present, presenting] = useState(false)
-  const [dragging, setDragging] = useState(false)
+  const [perspective, setPerspective] = useState<Perspective>('first')
+  const [skin, setSkin] = useState(readSkin)
+  const [hidden, inventory] = useState(false)
+  const fromGame = useRef(false)
+  const twoFingerTap = useRef(0)
+  const lockRequested = useRef(false)
   const [keys, bind] = useState(readKeys)
   const storage = doc.copy.record.owner
     ? doc.copy.record.dirty
@@ -154,7 +124,7 @@ export function Editor({
   const group = b.parts.filter((q) => activeIds.has(q.id))
   const selection = group.map((q) => q.id)
   const p = group.find((q) => q.id === selected) ?? group.at(-1)
-  const ModeIcon = modes[s.mode].icon
+
   function notice(m: string) {
     say(m)
     clearTimeout(timeout.current)
@@ -286,15 +256,36 @@ export function Editor({
     remember(q.model)
   }
   function close() {
+    fromGame.current = false
     show(undefined)
   }
+  function openGame() {
+    stopDrag.current?.()
+    fromGame.current = false
+    show('game')
+  }
+  function subMenu(next: Menu) {
+    fromGame.current = true
+    show(next)
+  }
+  function back() {
+    if (fromGame.current && menu !== 'game') openGame()
+    else close()
+  }
+  useEffect(() => {
+    if (menu && document.pointerLockElement === canvas.current && canvas.current) document.exitPointerLock?.()
+  }, [menu])
+
   function toggle(panel: Menu) {
-    if (menu === panel) close()
+    if (menu === panel) back()
     else show(panel)
   }
   function view(type: View) {
     if (flat) fit((v) => v + 1)
-    else controls.current?.view(type)
+    else {
+      if (!['closer', 'farther'].includes(type)) setPerspective('first')
+      controls.current?.view(type)
+    }
   }
   function rotate() {
     if (tool) {
@@ -430,7 +421,14 @@ export function Editor({
       }
     },
     rotateKey: keys.rotate,
-    dragging: setDragging,
+    perspective,
+    skin,
+    hideHints: present || hidden,
+    players:
+      s.mode === 'shared'
+        ? Object.fromEntries(s.collaborators.flatMap((q) => (q.player ? [[q.id, q.player]] : [])))
+        : undefined,
+    presence: s.mode === 'shared' ? session.player : undefined,
     spin: (v) => {
       rotateTool(v)
     },
@@ -466,7 +464,12 @@ export function Editor({
   })
   useEffect(() => {
     doc.start()
-    const lock = () => fly(document.pointerLockElement === canvas.current)
+    const lock = () => {
+      const captured = document.pointerLockElement === canvas.current
+      if (!captured && lockRequested.current && !current.current.blocked) openGame()
+      lockRequested.current = captured
+      fly(captured)
+    }
     document.addEventListener('pointerlockchange', lock)
 
     window.addEventListener('pagehide', session.persist)
@@ -526,18 +529,31 @@ export function Editor({
       if (e.isComposing || e.keyCode === 229) return
       if (document.querySelector('dialog[open]')) return
       if (e.key === 'Escape') {
+        if (e.defaultPrevented || e.repeat) return
         e.preventDefault()
         if (present) {
           presenting(false)
           return
         }
-        if (menu) close()
-        else {
-          if (inside) {
-            enter(undefined)
-            select(null)
-          } else if (isolated) isolate(undefined)
-          else choose(0)
+        if (menu) back()
+        else openGame()
+        return
+      }
+      if (!e.altKey && !e.ctrlKey && !e.metaKey && ['F1', 'F2', 'F4', 'F5'].includes(e.key)) {
+        e.preventDefault()
+        if (e.repeat) return
+        if (e.key === 'F1') {
+          if (menu) close()
+          inventory((v) => !v)
+        } else if (e.key === 'F2' && s.connection === 'connected') {
+          session.run()
+          if (!menu) notice(s.running ? t('Time paused', '时间已暂停') : t('Time resumed', '时间继续'))
+        } else if (!flat && e.key === 'F5') {
+          setPerspective(nextPerspective)
+        } else if (!flat && e.key === 'F4' && !present) {
+          if (menu === 'character') back()
+          else if (menu === 'game') subMenu('character')
+          else toggle('character')
         }
         return
       }
@@ -576,7 +592,7 @@ export function Editor({
       if (k === keys.parts && mayEdit) {
         e.preventDefault()
         if (e.target instanceof HTMLButtonElement) e.target.blur()
-        if (flying) document.exitPointerLock()
+        inventory(false)
         toggle('parts')
         return
       }
@@ -623,7 +639,7 @@ export function Editor({
     const p = new DOMPoint(x, z).matrixTransform(matrix)
     return [p.x, p.y]
   }
-  const offline = s.connection !== 'connected'
+
   const error =
     (s.error && localizeMessage(s.error)) ||
     (!flat && failure && t('3D needs WebGL 2 and the board assets.', '3D 模式需要 WebGL 2 和拼装板资源。')) ||
@@ -635,6 +651,25 @@ export function Editor({
   return (
     <main
       data-theme="dark"
+      onTouchStartCapture={(e) => {
+        // Wait for a tap to finish so pinch zoom and two-finger pans keep working.
+        twoFingerTap.current =
+          !menu && e.touches.length === 2 && e.target instanceof Element && !e.target.closest('.editorUi')
+            ? performance.now()
+            : 0
+      }}
+      onTouchMoveCapture={() => {
+        twoFingerTap.current = 0
+      }}
+      onTouchCancelCapture={() => {
+        twoFingerTap.current = 0
+      }}
+      onTouchEndCapture={() => {
+        if (!twoFingerTap.current || performance.now() - twoFingerTap.current > 350) return
+        twoFingerTap.current = 0
+        presenting(false)
+        openGame()
+      }}
       onPointerDownCapture={(e) => {
         if (
           !flat &&
@@ -658,7 +693,13 @@ export function Editor({
         if (e.target === canvas.current || (e.target instanceof Element && e.target.closest('.flat-editor')))
           left(e.clientX > innerWidth * 0.65)
       }}
-      className={[flying ? 'fly' : '', present ? 'presenting' : '', item ? 'published' : ''].join(' ')}
+      className={[
+        menu ? 'world-menu' : '',
+        menu === 'parts' ? 'catalog' : '',
+        flying ? 'fly' : '',
+        present ? 'presenting' : '',
+        item ? 'published' : '',
+      ].join(' ')}
       onPointerMove={(e) =>
         session.presence({ x: e.clientX / innerWidth, y: e.clientY / innerHeight }, selected)
       }
@@ -674,166 +715,84 @@ export function Editor({
         aria-label={t('3D snap board', '3D 拼装板')}
       />
       {flat && <FlatEditor key={s.id} {...editor} />}
-      {flying && <Crosshair className="aim" />}
-      {s.collaborators.map((other) => {
-        const part = b.parts.find((p) => p.id === other.selected)
-        const point = part && projectPoint(part.x, part.y, part.z)
-        return (
-          <div key={other.id} className="collaborator" style={{ color: other.color }}>
-            {point && <i style={{ left: point[0], top: point[1] }} />}
-            {other.cursor && (
-              <span style={{ left: other.cursor.x * innerWidth, top: other.cursor.y * innerHeight }}>
-                <MousePointer2 fill="currentColor" />
-                <b style={{ backgroundColor: other.color }}>{other.name}</b>
-              </span>
-            )}
-          </div>
-        )
-      })}
-      {present && (
-        <Button
-          label={t('Exit presentation', '退出演示')}
-          className="float top end surface"
-          onClick={() => presenting(false)}
-        >
-          <X />
-        </Button>
-      )}
+      {flat &&
+        s.collaborators.map((other) => {
+          const part = b.parts.find((p) => p.id === other.selected)
+          const point = part && projectPoint(part.x, part.y, part.z)
+          return (
+            <div key={other.id} className="collaborator" style={{ color: other.color }}>
+              {point && <i style={{ left: point[0], top: point[1] }} />}
+              {other.cursor && (
+                <span style={{ left: other.cursor.x * innerWidth, top: other.cursor.y * innerHeight }}>
+                  <MousePointer2 fill="currentColor" />
+                  <b style={{ backgroundColor: other.color }}>{other.name}</b>
+                </span>
+              )}
+            </div>
+          )
+        })}
       <div hidden={present} className="editorUi">
         {menu && <div className="dismiss" onClick={close} />}
-        {item && (
-          <PublicationBar
-            item={item}
-            session={session}
-            user={user}
-            notice={notice}
-            remix={remix}
-            home={home}
+        {/* Lesson progress and audio stay active while playing. */}
+        <GameMenu
+          visible={menu === 'game'}
+          session={session}
+          name={b.title + localizedCopyLabel(project.copyLabel)}
+          branch={project.active}
+          skin={skin}
+          keys={keys}
+          open={subMenu}
+          close={close}
+          home={home}
+          editable={mayEdit}
+          configure={
+            canConfigure
+              ? () => {
+                  fromGame.current = true
+                  configure(tool, index, source)
+                }
+              : undefined
+          }
+          exitGroup={
+            inside || isolated
+              ? () => {
+                  enter(undefined)
+                  isolate(undefined)
+                  select(null)
+                  close()
+                }
+              : undefined
+          }
+          publication={
+            item ? (
+              <PublicationBar
+                item={item}
+                session={session}
+                user={user}
+                notice={notice}
+                remix={remix}
+                home={home}
+              />
+            ) : undefined
+          }
+        />
+        {menu === 'character' && (
+          <CharacterMenu
+            skin={skin}
+            select={(i) => {
+              setSkin(i)
+              try {
+                localStorage.setItem(skinKey, String(i))
+              } catch {
+                notice(t('Browser storage unavailable', '浏览器存储不可用'))
+              }
+            }}
+            close={back}
           />
         )}
-        <div className="float top start">
-          <div className="surface bar identity">
-            <Button label={t('Home', '主页')} onClick={home}>
-              <img src="/circuit.svg" alt="CircuitsLib" />
-            </Button>
-            {!item && (
-              <>
-                <Button
-                  label={t('Design menu', '设计菜单')}
-                  className="designMenu"
-                  aria-expanded={menu === 'worlds'}
-                  onClick={() => toggle('worlds')}
-                >
-                  <strong>
-                    {b.title}
-                    {localizedCopyLabel(project.copyLabel)}
-                  </strong>
-                  <ChevronDown />
-                </Button>
-                <Button
-                  label={t('Branches & history', '分支与历史')}
-                  className="branchButton"
-                  aria-expanded={menu === 'history'}
-                  onClick={() => toggle('history')}
-                >
-                  <GitBranch />
-                  <span className="branchName">{project.active}</span>
-                </Button>
-              </>
-            )}
-            {mayEdit && (
-              <>
-                <Button label={t('Undo (⌘Z)', '撤销 (⌘Z)')} disabled={!s.undo} onClick={() => session.undo()}>
-                  <Undo2 />
-                </Button>
-                <Button
-                  label={t('Redo (⌘Y)', '重做 (⌘Y)')}
-                  disabled={!s.redo}
-                  onClick={() => session.undo(true)}
-                >
-                  <Redo2 />
-                </Button>
-              </>
-            )}
-          </div>
-        </div>
-        <div className="float top middle surface bar transport">
-          <Button
-            className={s.running ? 'playing' : 'primary'}
-            disabled={offline}
-            label={s.running ? t('Pause', '暂停') : t('Run', '运行')}
-            onClick={session.run}
-          >
-            {s.running ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
-          </Button>
-          <Button
-            label={t('Step 50 ms', '单步运行 50 ms')}
-            disabled={s.running || offline}
-            onClick={session.step}
-          >
-            <SkipForward />
-          </Button>
-          <Button
-            label={t('Reset time, charge and motion', '重置时间、电荷和运动状态')}
-            disabled={offline}
-            onClick={session.reset}
-          >
-            <RotateCcw />
-          </Button>
-          <output title={t('Simulated time', '仿真时间')}>
-            {offline
-              ? s.connection === 'loading'
-                ? t('Connecting', '连接中')
-                : t('Offline', '已离线')
-              : s.running && !s.tick
-                ? t('Starting…', '启动中…')
-                : (s.tick * 0.05).toFixed(2) + ' s'}
-          </output>
-        </div>
-        <div className="float top end">
-          <Button
-            label={t(t('Instruments', '仪器'), '仪器')}
-            className="surface"
-            aria-expanded={menu === 'instruments'}
-            onClick={() => toggle('instruments')}
-          >
-            <Activity />
-          </Button>
-          {!item && (
-            <Button
-              label={t('Simulation', '仿真')}
-              className="surface mode"
-              aria-expanded={menu === 'simulation'}
-              onClick={() => toggle('simulation')}
-            >
-              <ModeIcon />
-              <span>
-                {modes[s.mode].title}
-                {s.mode === 'shared' ? ' · ' + s.peers : ''}
-              </span>
-              <ChevronDown />
-            </Button>
-          )}
-          <Button className="surface help" label={t('Help', '帮助')} onClick={() => toggle('help')}>
-            <CircleHelp />
-          </Button>
-        </div>
-        {mayEdit && (
-          <div className="float bottom start">
-            <Button
-              className="surface parts"
-              label={`${t('Parts', '元件')} (${keys.parts.toUpperCase()})`}
-              aria-expanded={menu === 'parts'}
-              onClick={() => toggle('parts')}
-            >
-              <Grid2X2 />
-              {t('Parts', '元件')}
-              <kbd>{keys.parts.toUpperCase()}</kbd>
-            </Button>
-          </div>
-        )}
-        {mayEdit && (!flat || deck.length > 1) && !item && (
+        {mayEdit && (!flat || deck.length > 1) && (!hidden || menu === 'parts') && (
           <Hotbar
+            menu={openGame}
             stored={stored}
             flat={flat}
             deck={deck}
@@ -844,71 +803,11 @@ export function Editor({
             open={() => show('parts')}
           />
         )}
-        {!flat && canConfigure && !menu && !dragging && (
-          <Button
-            className="float end surface drag-turn edit-placement"
-            label={t('Placement settings', '放置设置') + ' (,)'}
-            onClick={() => configure(tool, index, source)}
-          >
-            <SlidersHorizontal />
-            <kbd>,</kbd>
-          </Button>
-        )}
-        {!flat && mayEdit && (dragging || (tool && !menu)) && (
-          <Button
-            className="float end surface drag-turn"
-            label={t('Rotate', '旋转') + ' (' + keys.rotate.toUpperCase() + ')'}
-            onPointerDown={(e) => {
-              e.preventDefault()
-              if (!controls.current?.rotateDrag()) rotate()
-            }}
-            onClick={(e) => {
-              if (e.detail === 0 && !controls.current?.rotateDrag()) rotate()
-            }}
-          >
-            <RotateCw />
-            <kbd>{keys.rotate.toUpperCase()}</kbd>
-          </Button>
-        )}
-        <div className={'float bottom end surface bar views' + (flat ? ' flat' : '')}>
-          {!item && (
-            <Button
-              label={t('Environment', '环境')}
-              aria-expanded={menu === 'environment'}
-              onClick={() => toggle('environment')}
-            >
-              <Earth />
-            </Button>
-          )}
-          {!flat && (
-            <>
-              <Button className="zoom-view" label={t('Zoom out', '缩小')} onClick={() => view('farther')}>
-                <Minus />
-              </Button>
-              <Button className="zoom-view" label={t('Zoom in', '放大')} onClick={() => view('closer')}>
-                <Plus />
-              </Button>
-            </>
-          )}
-          <Button label={`${t('Fit', '适应窗口')} (${keys.fit.toUpperCase()})`} onClick={() => view('fit')}>
-            <Maximize />
-          </Button>
-          {!flat && (
-            <Button
-              label={t('View settings', '视图设置')}
-              aria-expanded={menu === 'view'}
-              onClick={() => toggle('view')}
-            >
-              <Box />
-            </Button>
-          )}
-          <BellSound key={s.id} board={b} runtime={s.runtime} />
-        </div>
-        {menu === 'history' && !item && <History project={project} apply={doc.apply} close={close} />}
+        {menu === 'history' && !item && <History project={project} apply={doc.apply} close={back} />}
         {menu === 'environment' && !item && (
-          <Environment session={session} controls={controls.current} close={close} notice={notice} />
+          <Environment session={session} controls={controls.current} close={back} notice={notice} />
         )}
-        {menu === 'shortcuts' && <Shortcuts keys={keys} bind={bind} close={close} />}
+        {menu === 'shortcuts' && <Shortcuts keys={keys} bind={bind} close={back} />}
         <Instruments
           key={s.id + '/' + project.active}
           session={session}
@@ -917,13 +816,13 @@ export function Editor({
           projectPoint={projectPoint}
           notice={notice}
           readOnly={!!item}
-          close={close}
+          close={back}
         />
         {menu === 'worlds' && !item && (
           <Library
             session={session}
             project={project}
-            close={close}
+            close={back}
             home={home}
             history={() => show('history')}
             shortcuts={() => show('shortcuts')}
@@ -935,7 +834,7 @@ export function Editor({
             storage={storage}
           />
         )}
-        {menu === 'simulation' && <Simulation session={session} close={close} invite="" notice={notice} />}
+        {menu === 'simulation' && <Simulation session={session} close={back} invite="" notice={notice} />}
         {menu === 'parts' && (
           <Drawer
             configure={(model) => configure(model)}
@@ -960,7 +859,7 @@ export function Editor({
               (draft.placed ? t('Properties', '属性') : t('Placement', '放置设置'))
             }
             side="right placement-options"
-            close={close}
+            close={back}
           >
             {draft.part.panel ? (
               <PlateFields
@@ -994,7 +893,34 @@ export function Editor({
           </Panel>
         )}
         {menu === 'view' && (
-          <Panel title={t('View', '视图')} side="view" close={close}>
+          <Panel title={t('Camera', '视角')} side="view" close={back}>
+            <CameraOptions
+              mode={perspective}
+              select={(p) => {
+                setPerspective(p)
+                close()
+              }}
+            />
+            <div className="row">
+              <button
+                onClick={() => {
+                  view('closer')
+                  close()
+                }}
+              >
+                <Plus />
+                {t('Zoom in', '放大')}
+              </button>
+              <button
+                onClick={() => {
+                  view('farther')
+                  close()
+                }}
+              >
+                <Minus />
+                {t('Zoom out', '缩小')}
+              </button>
+            </div>
             <button
               className="entry"
               onClick={() => {
@@ -1050,7 +976,7 @@ export function Editor({
           </Panel>
         )}
         {menu === 'help' && (
-          <Panel title={t('Controls', '操作说明')} side="right" close={close}>
+          <Panel title={t('Controls', '操作说明')} side="right" close={back}>
             <p>
               {flat
                 ? t(
@@ -1091,6 +1017,10 @@ export function Editor({
               ...(flat
                 ? []
                 : [
+                    [t('Toggle inventory', '显示或隐藏快捷栏'), 'F1'],
+                    [t('Character', '角色'), 'F4'],
+                    [t('Change perspective', '切换视角'), 'F5'],
+                    [t('Placement settings', '放置设置'), ','],
                     [t('Equip or put away', '拿取或放回'), '1–9, 0'],
                     [t('Temporary cursor', '临时光标'), t('Hold ', '按住 ') + keys.cursor.toUpperCase()],
                     [t('Top view', '俯视'), 'T'],
@@ -1119,8 +1049,8 @@ export function Editor({
               [t('Instruments', '仪器'), keys.lab.toUpperCase()],
               [t('History', '历史记录'), keys.history.toUpperCase()],
               [t('Present', '演示'), keys.present.toUpperCase()],
-              [t('Run / pause', '运行 / 暂停'), flat ? 'Space' : 'Enter'],
-              [t('Cursor', '光标'), 'Esc'],
+              [t('Run / pause', '运行 / 暂停'), flat ? 'Space / F2' : 'Enter / F2'],
+              [t('Game menu', '游戏菜单'), t('Esc / two fingers', 'Esc / 双指轻触')],
             ].map(([action, key]) => (
               <div className="shortcut" key={action}>
                 {action}
@@ -1164,26 +1094,6 @@ export function Editor({
             rotate={rotate}
             remove={remove}
           />
-        )}
-        {!menu && (inside || isolated) && (
-          <button
-            className="exit-edit surface"
-            onClick={() => {
-              enter(undefined)
-              isolate(undefined)
-              select(null)
-            }}
-          >
-            {inside ? t('Exit group', '退出组合') : t('Show all', '显示全部')} <kbd>Esc</kbd>
-          </button>
-        )}
-        {!menu && tool && (
-          <div className="toolName">
-            {carry && carry.parts.length > 1
-              ? t(carry.parts.length + ' parts', carry.parts.length + ' 个元件')
-              : label(tool)}{' '}
-            · {turn * 90}°
-          </div>
         )}
       </div>
       {(message || error || (!renderer && !flat)) && (

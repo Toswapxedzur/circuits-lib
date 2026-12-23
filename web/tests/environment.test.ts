@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import test from 'node:test'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { devices } from '../src/board'
@@ -395,7 +397,33 @@ test('adding the temporary cursor preserves customized shortcut letters', async 
   assert.equal(cursor, 'v')
 })
 
-import { glassOrigin, presets, supportHeight, groundY } from '../src/scenery'
+import { bayYaw, glassOrigin, presets, supportHeight, groundY } from '../src/scenery'
+
+test('Open Bay surrounds a full turn and places the sun and moon above the passes', () => {
+  const read: (bytes: Buffer) => { data: Buffer; width: number; height: number } = createRequire(
+    import.meta.url,
+  )('pngjs').PNG.sync.read
+  const map = read(readFileSync(new URL('../src/render/bay/relief.png', import.meta.url)))
+  assert.deepEqual([map.width, map.height], [2048, 96])
+  const crest = Array.from({ length: map.width }, (_, x) => {
+    let y = 0
+    while (map.data[4 * (y * map.width + x)]) y++
+    assert.ok(y >= 12 && y < map.height, `incomplete ridge at column ${x}`)
+    return y
+  })
+  for (const turn of [0, map.width / 2])
+    assert.ok(Math.abs(crest[turn] - crest[(turn + map.width - 1) % map.width]) <= 1)
+  const step = (2 * Math.PI) / map.width
+  for (const name of ['morning', 'sunset', 'night', 'snow'] as const) {
+    const [x, y, z] = displaySun(undefined, name)
+    const bearing = Math.atan2(x, -z) + bayYaw
+    const elevation = Math.atan2(y, Math.hypot(x, z))
+    assert.ok(Math.abs(bearing - presets[name].x) < 1e-8)
+    assert.ok(Math.abs(elevation - presets[name].y) < 1e-8)
+    const col = (map.width + Math.floor(bearing / step)) % map.width
+    assert.ok(elevation - 0.035 > crest[col] * step, name)
+  }
+})
 
 test('Open Bay direction, slab edges and glass phase are stable in world coordinates', () => {
   for (const name of Object.keys(presets) as (keyof typeof presets)[]) {

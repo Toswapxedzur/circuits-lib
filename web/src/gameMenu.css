@@ -1,0 +1,240 @@
+.editorUi .game-menu.asleep {
+  display: none;
+}
+.world-menu .toast {
+  z-index: 14;
+  top: 8px;
+}
+.world-menu .editorUi > .dismiss {
+  z-index: 10;
+  background: #0e142454;
+}
+.world-menu .editorUi > .panel,
+.world-menu .editorUi > .panel.drawer.part-library {
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: min(402px, 100vw - 28px);
+  max-height: calc(100dvh - 36px);
+  z-index: 11;
+  border-radius: 22px;
+  padding: 20px;
+  background: #242c3bf7;
+  box-shadow: 0 12px 54px #09132354;
+}
+.world-menu .editorUi > .panel.game-menu {
+  width: min(420px, 100vw - 24px);
+}
+.game-menu > header {
+  display: none;
+}
+.world-line,
+.world-line small,
+.world-actions,
+.world-time,
+.camera-choices {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.world-line {
+  padding: 0 2px;
+  margin-bottom: 12px;
+}
+.world-line strong,
+.world-line small,
+.game-options span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.world-line strong {
+  font-weight: 850;
+  font-size: 17px;
+  margin-left: 4px;
+  margin-right: auto;
+}
+.world-line small {
+  color: var(--muted);
+  max-width: 31%;
+  font-size: 13px;
+}
+.world-line img {
+  width: 25px;
+}
+.game-options,
+.camera-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px 10px;
+}
+.editorUi .panel.game-menu :is(.game-options, .world-time) button {
+  gap: 9px;
+  padding: 8px 9px;
+  justify-content: flex-start;
+  font-size: 14px;
+  font-weight: 750;
+  border-radius: 11px;
+  white-space: nowrap;
+}
+.game-menu button kbd {
+  margin-left: auto;
+  opacity: 0.77;
+  font-size: 11px;
+}
+.world-time {
+  margin: 0 0 10px;
+}
+.world-time button:first-child {
+  flex: 1;
+}
+.world-time button,
+.game-options button {
+  background: #ffffff0a;
+}
+.world-time button:hover,
+.game-options button:hover,
+.wardrobe button:hover {
+  background: #ffffff17;
+}
+.skin-face {
+  width: 16px;
+  height: 17px;
+  object-fit: cover;
+  object-position: 50% 5%;
+  transform: scale(1.27);
+}
+.world-actions {
+  justify-content: space-between;
+  margin-top: 17px;
+}
+.editorUi .panel .world-actions button {
+  font-size: 14px;
+  padding: 7px 10px;
+  gap: 8px;
+}
+.game-menu .pub-bar.float,
+.game-menu .pub-details.surface {
+  display: flex;
+  position: static;
+  max-width: 100%;
+  transform: none;
+  margin: 8px 0;
+  box-shadow: none;
+  background: var(--soft);
+}
+.game-menu .pub-details.surface {
+  flex-direction: column;
+  max-height: 35vh;
+  width: auto;
+}
+.world-menu .editorUi > .panel.character-menu {
+  width: min(606px, 100vw - 24px);
+}
+.wardrobe {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.editorUi .panel .wardrobe button {
+  flex-direction: column;
+  border-radius: 15px;
+  gap: 6px;
+  padding: 10px 3px;
+  font-size: 13px;
+  white-space: normal;
+}
+.wardrobe img {
+  height: clamp(74px, 18vh, 141px);
+  max-width: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 6px 7px #0b142940);
+  transition: transform 0.16s ease-out;
+}
+.wardrobe button:hover img {
+  transform: translateY(-3px);
+}
+.wardrobe button[aria-pressed='true'],
+.camera-choices button[aria-pressed='true'] {
+  background: var(--focus);
+  color: #f0f5ff;
+}
+.camera-choices {
+  margin-bottom: 10px;
+}
+.world-menu .editorUi > .panel.drawer.part-library {
+  width: min(944px, 100vw - 24px);
+  height: min(674px, 100dvh - 128px);
+  top: calc(50% - 40px);
+}
+.world-menu .part-library .tray {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 105px), 1fr));
+  grid-auto-rows: max-content;
+}
+.world-menu .part-library .tray img {
+  height: 73px;
+  width: 90px;
+  object-fit: contain;
+}
+.world-menu .part-library .tray [data-model] {
+  padding: 2px 3px 8px;
+  font-size: 13px;
+}
+.world-menu .part-library .tray .favorite-item {
+  min-height: 26px;
+}
+.world-menu .part-library .part-tabs {
+  gap: 10px;
+}
+.world-menu .part-library .part-tabs button {
+  flex: 0 1 auto;
+  padding-inline: 10px;
+}
+.world-menu .editorUi > .panel.instruments,
+.world-menu .editorUi > .panel:has(.history) {
+  width: min(630px, 100vw - 24px);
+}
+.world-menu.catalog .hotbar {
+  z-index: 12;
+}
+.world-menu:not(.catalog) .hotbar {
+  visibility: hidden;
+}
+.world-menu .board-hints {
+  visibility: hidden;
+}
+.dragging-item .world-menu .board-hints {
+  visibility: visible;
+}
+@media (max-width: 540px) {
+  .world-menu .editorUi > .panel,
+  .world-menu .editorUi > .panel.drawer.part-library {
+    padding: 14px;
+  }
+  .editorUi .panel.game-menu .game-options button {
+    font-size: 13px;
+    gap: 6px;
+    padding: 8px 6px;
+  }
+  .game-options {
+    column-gap: 6px;
+  }
+  .wardrobe {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .world-menu .part-library .tray {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .world-menu .part-library .tray img {
+    width: 80px;
+    height: 60px;
+    max-width: 100%;
+  }
+}
+@media (max-height: 480px) {
+  .world-menu .editorUi > .panel.drawer.part-library {
+    height: calc(100dvh - 90px);
+    top: calc(50% - 30px);
+    overflow: auto;
+  }
+}

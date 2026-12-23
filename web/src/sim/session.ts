@@ -2,6 +2,7 @@ import { receiveCables } from '../cables'
 import { clientDevices, devices, released } from '../board'
 import { blockedEdit } from '../clearance'
 import { settleMounts } from '../mounts'
+import type { PlayerPose } from '../player'
 import { reconcile, validateRuntime } from '../worldModel'
 import {
   design,
@@ -20,12 +21,27 @@ import type { Board, Charges, Frame, PhysicalState } from '../types'
 export const speeds = [0.25, 0.5, 1, 2, 4]
 const colors = ['#62d9ee', '#ffc36e', '#fd94bb', '#86e4a3', '#b2a1ff', '#8abaff']
 type Cursor = { x: number; y: number } | null
+function samePose(a: PlayerPose | undefined, b: PlayerPose | undefined) {
+  return (
+    a === b ||
+    (!!a &&
+      !!b &&
+      a.x === b.x &&
+      a.y === b.y &&
+      a.z === b.z &&
+      a.yaw === b.yaw &&
+      a.pitch === b.pitch &&
+      a.skin === b.skin &&
+      a.flying === b.flying)
+  )
+}
 export type Collaborator = {
   id: number
   name: string
   color: string
   cursor: Cursor
   selected: string | null
+  player?: PlayerPose
 }
 type StorageHooks = {
   save: (w: World) => void
@@ -92,6 +108,7 @@ function stateOf(w: World): State {
   const runtime = w.board.mode === '3d' ? w.runtime : undefined
   return {
     ...w,
+    frozen: (!w.running && w.frozen) || undefined,
     board: design(w.board),
     runtime,
     lights: w.lights,
@@ -142,6 +159,8 @@ export class Session {
   private saveTimer?: number
   private presenceTimer?: number
   private presenceMessage = ''
+  private pointer: { x?: number; y?: number; selected?: string } = {}
+  private localPlayer?: PlayerPose
   constructor(
     item?: World,
     private storage?: StorageHooks,
@@ -167,7 +186,19 @@ export class Session {
     const { running, mode, id, tick, charges, room, saved, runtime } = source
     const board = released(source.board)
     const lights = board === source.board ? source.lights : undefined
-    return { board, running, mode, id, tick, charges, lights, room, saved, runtime }
+    return {
+      board,
+      running,
+      ...(source.frozen && { frozen: true }),
+      mode,
+      id,
+      tick,
+      charges,
+      lights,
+      room,
+      saved,
+      runtime,
+    }
   }
   // Keep tentative edits separate from the last confirmed simulation state.
   snapshot = () => this.checkpoint(this.tentative ?? (this.sent ? this.acknowledged : undefined) ?? this.s)
@@ -287,7 +318,7 @@ export class Session {
     this.set({ frame, ...committed })
     if (frame.tick % 20 === 0 || !this.s.running) this.saveSoon()
   }
-  // Gravity continues while the electrical clock and its feedback are paused.
+  // A design opened at rest can settle without advancing the electrical clock.
   private physics(runtime: PhysicalState) {
     if (this.acknowledged) this.acknowledged = { ...this.acknowledged, runtime }
     this.set({ runtime, frame: { ...this.s.frame, lighting: undefined, runtime } })
@@ -307,6 +338,7 @@ export class Session {
     window.clearTimeout(this.timer)
     const physics = !this.s.running && !this.stepping
     if (this.s.mode !== 'local' || this.busy || (physics && !this.moving)) return
+    if (physics && this.s.frozen) return
     if (!this.worker) this.spawn()
     this.timer = window.setTimeout(
       () => {
@@ -345,6 +377,8 @@ export class Session {
     window.clearTimeout(this.presenceTimer)
     this.presenceTimer = undefined
     this.presenceMessage = ''
+    this.pointer = {}
+    this.localPlayer = undefined
     this.due = 0
     window.clearTimeout(this.timer)
     window.clearTimeout(this.retry)
@@ -413,19 +447,28 @@ export class Session {
   presence = (cursor: Cursor, selected: string | null) => {
     if (this.s.mode !== 'shared' || this.s.connection !== 'connected') return
     const point = cursor && cursor.x >= 0 && cursor.x <= 1 && cursor.y >= 0 && cursor.y <= 1 ? cursor : null
-    const message = JSON.stringify({
-      type: 'presence',
-      x: point?.x,
-      y: point?.y,
-      selected: selected ?? undefined,
-    })
-    if (message === this.presenceMessage) return
-    this.presenceMessage = message
+    this.pointer = { x: point?.x, y: point?.y, selected: selected ?? undefined }
+    this.queuePresence()
+  }
+  player = (pose: PlayerPose) => {
+    if (this.s.mode !== 'shared' || this.s.connection !== 'connected' || samePose(this.localPlayer, pose))
+      return
+    // The movement controller may reuse its mutable pose between frames.
+    const { x, y, z, yaw, pitch, skin, flying } = pose
+    this.localPlayer = { x, y, z, yaw, pitch, skin, flying }
+    this.queuePresence()
+  }
+  // Publish a single complete sample even when pointer and movement events interleave.
+  private queuePresence() {
     if (this.presenceTimer !== undefined) return
     this.presenceTimer = window.setTimeout(() => {
       this.presenceTimer = undefined
-      if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(this.presenceMessage)
-    }, 60)
+      if (this.socket?.readyState !== WebSocket.OPEN) return
+      const message = JSON.stringify({ type: 'presence', ...this.pointer, player: this.localPlayer })
+      if (message === this.presenceMessage) return
+      this.presenceMessage = message
+      this.socket.send(message)
+    }, 50)
   }
   private connect() {
     const socket = (this.socket = new WebSocket(new URL('/ws', location.href.replace(/^http/, 'ws'))))
@@ -447,6 +490,7 @@ export class Session {
                 speed: s.speed,
                 tick: s.tick,
                 running: s.running,
+                frozen: s.frozen,
               }),
         }),
       )
@@ -474,15 +518,31 @@ export class Session {
       if (this.socket !== socket) return
       const msg = JSON.parse(event.data)
       if (msg.type === 'presence' || msg.type === 'departure') {
-        const collaborators = this.s.collaborators.filter((peer) => peer.id !== msg.id)
-        if (msg.type === 'presence')
-          collaborators.push({
-            id: msg.id,
-            name: 'Player ' + msg.id,
-            color: colors[(msg.id - 1) % colors.length],
-            cursor: msg.x == null ? null : { x: msg.x, y: msg.y },
-            selected: msg.selected ?? null,
-          })
+        const peers = this.s.collaborators
+        const index = peers.findIndex((peer) => peer.id === msg.id)
+        if (msg.type === 'departure') {
+          if (index >= 0) this.set({ collaborators: peers.filter((peer) => peer.id !== msg.id) })
+          return
+        }
+        const prior = peers[index]
+        const selected = msg.selected ?? null
+        if (
+          prior &&
+          prior.cursor?.x === msg.x &&
+          prior.cursor?.y === msg.y &&
+          prior.selected === selected &&
+          samePose(prior.player, msg.player)
+        )
+          return
+        const collaborators = peers.slice()
+        collaborators[index < 0 ? peers.length : index] = {
+          id: msg.id,
+          name: 'Player ' + msg.id,
+          color: colors[(msg.id - 1) % colors.length],
+          cursor: msg.x == null ? null : { x: msg.x, y: msg.y },
+          selected,
+          player: msg.player,
+        }
         this.set({ collaborators })
       } else if (msg.type === 'error') {
         if (msg.requestId && this.sent !== msg.requestId) {
@@ -570,6 +630,7 @@ export class Session {
           peers: msg.peers,
           board: keep ? this.s.board : board,
           running: keep ? this.s.running : msg.running,
+          frozen: keep ? this.s.frozen : msg.frozen || undefined,
           charges: keep ? this.s.charges : msg.charges,
           lights: keep ? this.s.lights : lights,
           runtime: keep ? this.s.runtime : msg.runtime,
@@ -585,6 +646,7 @@ export class Session {
         this.acknowledged = {
           board,
           running: msg.running,
+          frozen: msg.frozen || undefined,
           mode: this.s.mode,
           id: this.s.id,
           tick: msg.tick,
@@ -718,9 +780,10 @@ export class Session {
     // An in-flight solve advances worker-owned motion even if its reply is
     // discarded. On resume reconfigure it from the last accepted tick.
     if (!running && this.busy) this.minimumVersion = ++this.version
+    // An explicit pause freezes motion between single steps, even across edits.
     if (!running) this.moving = hasBodies(this.s.board, this.s.runtime)
     this.stepping = false
-    this.set({ running, error: '' })
+    this.set({ running, frozen: !running || undefined, error: '' })
     this.send({ type: 'run', running })
     this.schedule()
     this.saveSoon()

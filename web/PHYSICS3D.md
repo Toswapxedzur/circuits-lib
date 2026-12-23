@@ -21,7 +21,7 @@ Stud-mounted bodies stay fixed to the board. A keyed socket locks to shaft phase
 
 ## Time and persistence
 
-A 50 ms tick first measures currents and checks current limits. Three mechanical steps at 60 Hz each include two Bullet substeps at 120 Hz. The final pose sets the optical paths, reed contacts and motor voltages. A changed circuit is measured again from the original capacitor charges. Only the final result commits. Electrical pause holds shafts and electrical readings, while loose parts can continue to move under gravity, flow and the last measured drive currents. The paused loop stops when their states stop changing.
+A 50 ms tick first measures currents and checks current limits. Three mechanical steps at 60 Hz each include two Bullet substeps at 120 Hz. The final pose sets the optical paths, reed contacts and motor voltages. A changed circuit is measured again from the original capacitor charges. Only the final result commits. Pausing time freezes both the electrical and mechanical simulation between steps. A stopped layout without an explicit pause can settle under gravity before its first run.
 
 Working copies, downloads, room state and recorder samples retain body positions, orientations, linear and angular velocities, rotor angles, speeds, torques, reed states and trips. New branches, historical restores and simulation resets start with fresh physical state. Recreating a deleted part through undo starts its motion anew. The rendering camera never advances physics.
 

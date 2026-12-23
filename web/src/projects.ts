@@ -1,6 +1,13 @@
 import { openDB, type DBSchema } from 'idb'
 import { api, ApiError } from './api'
-import { createProject, sanitizeProject, updateWorking, validateProject, working, type Project } from './history'
+import {
+  createProject,
+  sanitizeProject,
+  updateWorking,
+  validateProject,
+  working,
+  type Project,
+} from './history'
 import { list, uid, type World } from './worlds'
 
 // The local revision guards against a second tab. The server version guards
@@ -265,6 +272,7 @@ export class WorkingCopy {
     if (
       next.tick === old.tick &&
       next.running === old.running &&
+      !!next.frozen === !!old.frozen &&
       next.mode === old.mode &&
       old.board === next.board &&
       old.runtime === next.runtime &&
@@ -274,9 +282,7 @@ export class WorkingCopy {
       return
     const edited = old.board !== w.board && JSON.stringify(old.board) !== JSON.stringify(w.board)
     next.saved = edited ? Date.now() : p.saved
-    this.write(
-      updateWorking(old.board.title === next.board.title ? p : { ...p, copyLabel: undefined }, next),
-    )
+    this.write(updateWorking(old.board.title === next.board.title ? p : { ...p, copyLabel: undefined }, next))
   }
   write(project: Project) {
     this.project = project

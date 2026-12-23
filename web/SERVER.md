@@ -38,8 +38,8 @@ Connect to `/ws` and send one JSON object per text message. The editor types are
 | `open` to create | Send `shared`, `board`, `devices`, `running`, optional `charges` in coulombs, `lights`, `runtime`, `speed` and `tick`. Defaults are zero charge and tick 0. The server returns a random 32-hex-character room code and revision 0. |
 | `open` to join or reconnect | Only `room` and the matching `shared` flag are needed. The saved server state wins. A missing room never creates a new one. Use a new socket to switch rooms. |
 | `edit` | Send `revision`, `board`, `devices` and `running`. Capacitors keep their solved charge by part ID, and ticks continue. An explicit `charges` map replaces the charges and sets the tick to optional `tick` or 0. Use an empty map for reset. |
-| `run` | Send `revision` and `running`. Pausing freezes electrical time, charge and readings. Loose objects continue to move. |
-| `presence` | Share normalized pointer coordinates and a selected part ID in a live room. |
+| `run` | Send `revision` and `running`. Pausing freezes electrical and mechanical simulation between steps. A stopped checkpoint carries optional `frozen: true` in state and on open to preserve this across mode changes. |
+| `presence` | Share normalized pointer coordinates and a selected part ID in a live room. Optional player data includes eye position (x, y, z), yaw, pitch, skin index (0–7) and flying status. These transient messages are coalesced at 20 Hz. |
 | `speed` | Supply a revision and a speed of 0.25, 0.5, 1, 2 or 4. Each step advances 50 ms. |
 | `step` | Send `revision` while paused. Advance exactly one 50 ms tick and stay paused. |
 
@@ -57,7 +57,7 @@ Each command after opening may include a unique `requestId` matching `[a-zA-Z0-9
 | --- | --- |
 | `state` | Includes `room`, `shared`, `peers` including self, `revision`, `board`, `running`, `speed`, `charges`, `tick` and the 3D `runtime` when applicable. Every accepted edit, run, speed change or step increments the revision once and broadcasts state to everyone, including the optional request ID. Membership changes preserve the revision unless a departure releases a pressed button. |
 | `frame` | Includes `revision`, `tick`, `readings` keyed by device ID, `ms` for elapsed simulation work and the 3D `runtime` when applicable. Current is positive from start to end in amperes. Voltage is start minus end in volts. Capacitors include `charge`. Transistors use the collector edge. A step broadcasts state then frame. Running ticks send only frames. A join or run change can replay the last frame without advancing time. A board edit clears old readings. |
-| `physics` | While paused, the server sends updated `runtime` with the unchanged `revision` and `tick` as loose bodies move. Apply it only to the matching paused checkpoint. |
+| `physics` | For initially stopped layouts without an explicit pause, the server sends updated `runtime` with the unchanged `revision` and `tick` as loose bodies move. Apply it only to the matching paused checkpoint. |
 | `error` | Includes `message`. A stale revision, invalid edit or step while running returns an error followed by the current state to that client, without a request ID. Discard pending edits and resynchronize before trying again. Failed opens return only an error. |
 
 Each 50 ms electrical step drives three 1/60 s physics steps. If the resulting pose or a tripped component changes the devices, Java solves once more from the same starting charge. The frame reports the result at the final pose, with only 50 ms of charge evolution. Paused motion runs independently of playback speed.

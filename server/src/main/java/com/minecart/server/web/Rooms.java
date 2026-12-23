@@ -37,7 +37,7 @@ final class Rooms implements AutoCloseable {
     private static final String SOLVE_ERROR = "ngspice could not solve this circuit. Check the wiring and source values.";
     private static final String WORLD_ERROR = "The server could not simulate this 3D world.";
     private static final Set<String> MESSAGE_KEYS = Set.of("type", "room", "shared", "revision", "requestId",
-            "board", "devices", "charges", "restore", "running", "tick", "speed", "lights", "runtime");
+            "board", "devices", "charges", "restore", "running", "frozen", "tick", "speed", "lights", "runtime");
     private static final long MAX_INTEGER = 9_007_199_254_740_991L;
     private final Path directory;
     private final int maxParts;
@@ -81,6 +81,7 @@ final class Rooms implements AutoCloseable {
         double speed = 1;
         double stepsDue;
         boolean settled;
+        boolean frozen;
         Map<String, Reading> seed;
         WebCircuit circuit;
         Snapshot snapshot;
@@ -101,6 +102,7 @@ final class Rooms implements AutoCloseable {
                     "shared", s.shared, "board", s.board, "revision", s.revision, "running", s.running,
                     "charges", s.charges, "tick", s.tick)).getAsJsonObject();
             state.addProperty("speed", speed);
+            if (frozen) state.addProperty("frozen", true);
             if (s.runtime != null) state.add("runtime", s.runtime);
             Map<String, Reading> feedback = s.readings != null ? s.readings : seed;
             if (feedback != null) {
@@ -126,10 +128,9 @@ final class Rooms implements AutoCloseable {
             for (Channel peer : peers) send(peer, message);
         }
 
-        // Client-supplied metadata is confined to the cursor and selected part. The
-        // server assigns the peer id, and presence never competes for an edit revision.
+        // The server assigns the peer id. Avatars never enter runtime or edit history.
         void updatePresence(Channel client, JsonObject input) {
-            require(snapshot.shared && Set.of("type", "x", "y", "selected").containsAll(input.keySet()));
+            require(snapshot.shared && Set.of("type", "x", "y", "selected", "player").containsAll(input.keySet()));
             JsonObject event = new JsonObject();
             event.addProperty("type", "presence");
             event.addProperty("id", ids.get(client));
@@ -141,6 +142,18 @@ final class Rooms implements AutoCloseable {
                 String selected = string(input, "selected");
                 require(selected.matches("[a-zA-Z0-9_-]{1,64}"));
                 event.addProperty("selected", selected);
+            }
+            if (input.has("player")) {
+                JsonObject pose = input.getAsJsonObject("player");
+                require(pose.size() == 7);
+                JsonObject avatar = new JsonObject();
+                for (String axis : new String[]{"x", "y", "z"})
+                    avatar.addProperty(axis, bounded(pose, axis, -1e8, 1e8));
+                avatar.addProperty("yaw", bounded(pose, "yaw", -1e6, 1e6));
+                avatar.addProperty("pitch", bounded(pose, "pitch", -Math.PI / 2, Math.PI / 2));
+                avatar.addProperty("skin", integer(pose, "skin", 0, 7));
+                avatar.addProperty("flying", bool(pose, "flying"));
+                event.add("player", avatar);
             }
             String message = JSON.toJson(event);
             if (message.equals(presence.put(client, message))) return;
@@ -169,9 +182,13 @@ final class Rooms implements AutoCloseable {
     }
 
     private static double fraction(JsonObject input, String key) {
+        return bounded(input, key, 0, 1);
+    }
+
+    private static double bounded(JsonObject input, String key, double min, double max) {
         require(input.has(key) && input.getAsJsonPrimitive(key).isNumber());
         double n = input.get(key).getAsDouble();
-        require(n >= 0 && n <= 1);
+        require(n >= min && n <= max);
         return n;
     }
 
@@ -310,6 +327,7 @@ final class Rooms implements AutoCloseable {
                     circuit.devices, circuit.charges(), readings, ms);
             Room room = new Room(id, circuit, initial);
             room.speed = rate;
+            room.frozen = !running && input.has("frozen") && bool(input, "frozen");
             if (input.has("lights")) {
                 // Retain the accepted local optical feedback for the next native tick.
                 var lights = input.getAsJsonObject("lights");
@@ -402,6 +420,7 @@ final class Rooms implements AutoCloseable {
             room.settled = false;
         }
         if (rate || reset || running != s.running) room.stepsDue = 0;
+        if ("run".equals(type) || running != s.running) room.frozen = !running;
         room.circuit = next;
         room.snapshot = updated;
     }
@@ -468,6 +487,7 @@ final class Rooms implements AutoCloseable {
     private void settle(Room room) {
         Snapshot s = room.snapshot;
         if (room.settled || s.runtime == null || (s.runtime.getAsJsonObject("bodies").isEmpty() && !s.runtime.has("cords"))) return;
+        if (room.frozen) return;
         Setup next = motion(room, s.readings, true);
         room.settled = next.runtime.get("bodies").equals(s.runtime.get("bodies"))
                 && java.util.Objects.equals(next.runtime.get("cords"), s.runtime.get("cords"));

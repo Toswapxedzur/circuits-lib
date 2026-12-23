@@ -59,8 +59,7 @@ const hints: Record<Layer, () => string> = {
     t('Estimated resistive losses. Brighter means more watts.', '估算电阻损耗。越亮表示损耗功率越大。'),
   field: () =>
     t('Local magnetic direction · ⊙ out of board · ⊗ into board.', '局部磁场方向 · ⊙ 垂直向外 · ⊗ 垂直向内'),
-  light: () =>
-    t('Laser beams and light paths reaching sensors.', '显示激光束和到达传感器的光路。'),
+  light: () => t('Laser beams and light paths reaching sensors.', '显示激光束和到达传感器的光路。'),
 }
 
 const format = (value: number) => String(Number(value.toPrecision(4)))
@@ -390,8 +389,8 @@ export function Instruments({ session, open, close, selected, projectPoint, noti
                 ? playback.source === 'Recording'
                   ? t('Recording', '实验记录')
                   : t('History', '历史记录')
-                : t('Live', '实时')}{' '}
-              · {sample ? seconds(sample.tick) : '—'} s
+                : t('Live', '实时')}
+              {playback && sample && ' · ' + seconds(sample.tick) + ' s'}
             </strong>
             {playback && <button onClick={() => seek(undefined)}>{t('Live', '实时')}</button>}
             {local && (

@@ -49,8 +49,14 @@ import { isOptic, opticYaw } from './opticalParts'
 import type { Board, EditorProps, Part } from './types'
 import { loadGraphics, type CameraPosition, type Graphics } from './viewSettings'
 
+import { framePlayer, playerPose, type Perspective, type PlayerPose } from './player'
 export type View = 'horizon' | 'focus' | 'fit' | 'top' | 'closer' | 'farther'
 export interface SceneProps extends EditorProps {
+  perspective?: Perspective
+  skin?: number
+  presence?: (p: PlayerPose) => void
+  players?: Record<string, PlayerPose>
+  hideHints?: boolean
   tick?: number
   speed?: number
   inside?: string
@@ -123,6 +129,8 @@ interface Gesture {
 
 export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => SceneProps) {
   const camera = r.camera
+  const eye = new Vector3()
+  const perspective = () => props().perspective ?? 'first'
   const travel = new CameraMotion()
   const crank = new HandCrank((id, rate) => props().crank?.(id, rate))
   const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)')
@@ -352,11 +360,10 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     }
     while (hints.childElementCount > used) hints.lastElementChild!.remove()
   }
-  function position() {
+  function position(mode = perspective()) {
     const offset = new Vector3().setFromSphericalCoords(distance, Math.PI / 2 - elevation, yaw)
-    camera.position.copy(target).add(offset)
-    camera.rotation.set(-elevation, yaw, 0, 'YXZ')
-    camera.updateMatrixWorld()
+    eye.copy(target).add(offset)
+    framePlayer(camera, eye, yaw, elevation, mode)
     dirty = true
   }
   // Camera fitting follows bodies after they leave the board. The ejected
@@ -409,7 +416,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     bounds.getCenter(target)
     target.y = Math.max(2, target.y)
     distance = 1
-    position()
+    position('first')
     // Fit all corners, accounting for perspective and the floating controls.
     const k = Math.tan((camera.fov * Math.PI) / 360)
     const w = k * aspect * (width < 640 ? 0.94 : 0.89),
@@ -425,13 +432,14 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
           distance = Math.max(distance, p.z + Math.max(Math.abs(p.x) / w, Math.abs(p.y) / h))
         }
     if (horizon) distance *= 1.18
-    position()
+    position('first')
     // Perspective makes the front edge larger. Center the projected footprint.
     for (const corner of corners) corner.project(camera)
     const { x: centerX, y: centerY } = bounds.setFromPoints(corners).getCenter(point)
     // Keep the full sky above low builds while leaving the hotbar clear.
     const offsetY = horizon ? clamp(0, bounds.max.y - h / k, bounds.min.y + h / k) : centerY
     camera.setViewOffset(width, height, (width * centerX) / 2, (-height * offsetY) / 2, width, height)
+    framePlayer(camera, eye, yaw, elevation, perspective())
   }
   let zoomTarget: number | undefined
   function zoom(ratio: number) {
@@ -1005,9 +1013,8 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     zoomTarget = undefined
     yaw -= dx * 0.005
     elevation += dy * 0.005
-    camera.rotation.set(-elevation, yaw, 0, 'YXZ')
-    target.copy(camera.position).addScaledVector(camera.getWorldDirection(new Vector3()), distance)
-    camera.updateMatrixWorld()
+    target.copy(eye).sub(new Vector3().setFromSphericalCoords(distance, Math.PI / 2 - elevation, yaw))
+    framePlayer(camera, eye, yaw, elevation, perspective())
     dirty = true
   }
   function rotatableEnd(g: Gesture) {
@@ -1385,6 +1392,10 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         pointers.clear()
       }
       if (reset || width !== canvas.clientWidth || height !== canvas.clientHeight) fit()
+      if (prev?.perspective !== s.perspective) {
+        framePlayer(camera, eye, yaw, elevation, perspective())
+        dirty = true
+      }
       if (reset) zoomTarget = undefined
       if (zoomTarget !== undefined) {
         const factor = !reduced || reduced.matches ? 1 : 1 - Math.exp(-dt * 25)
@@ -1414,6 +1425,18 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         const speed = s.flying ? 96 : distance * Math.tan((camera.fov * Math.PI) / 360) * 1.8
         target.addScaledVector(step.applyAxisAngle(up, yaw), speed)
         position()
+      }
+      const pose = playerPose(eye, yaw, elevation, s.skin ?? 0, s.flying || step.lengthSq() > 0 || eye.y > 28)
+      s.presence?.(pose)
+      const players: Record<string, PlayerPose> = {}
+      for (const [id, player] of Object.entries(s.players ?? {})) {
+        if (
+          (camera.position.x - player.x) ** 2 +
+            (camera.position.y - player.y) ** 2 +
+            (camera.position.z - player.z) ** 2 >
+          100
+        )
+          players[id] = player
       }
       if (prev?.shadows !== s.shadows) r.setOptions({ shadows: s.shadows })
       if (fibreFirst && !availableSocket(s.board, fibreFirst)) fibreFirst = undefined
@@ -1494,6 +1517,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         optical = undefined
         previewKey = ''
       }
+      hints.hidden = !!s.hideHints
       hintsAt(
         s,
         dirty ||
@@ -1514,6 +1538,8 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         s.running,
         {
           optical,
+          self: perspective() !== 'first' ? pose : undefined,
+          players,
           direct:
             gesture?.moved && (gesture.kind === 'slide' || gesture.kind === 'spin')
               ? gesture.part?.id

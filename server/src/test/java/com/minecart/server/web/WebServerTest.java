@@ -520,15 +520,87 @@ class WebServerTest {
         }
     }
 
-    @Test void pausedGravityAndSingleStepsShareOneRuntimeWithoutAcceptingPeerPoses() {
-        JsonObject open = JsonParser.parseString("""
+    private static final String DROP = """
                 {"type":"open","shared":true,"running":false,"tick":7,"speed":0.25,
                  "board":{"title":"Drop","cols":8,"rows":8,"mode":"3d","parts":[
                   {"id":"m","model":"magnet","x":24,"y":0,"z":24,"turn":0,"loose":true}]},
                  "devices":[{"id":"m","kind":"NONE","xz":[],"params":[]}],
                  "runtime":{"bodies":{"m":{"position":[24,80,24],"rotation":[0,0,0,1],
                     "velocity":[0,0,0],"angular":[0,0,0]}},"rotors":{},"reeds":{}}}
-                """).getAsJsonObject();
+                """;
+
+    @Test void playerMovementIsValidatedAndRelayedOnlyAsPresence() throws Exception {
+        String pose = """
+                {"x":-40,"y":12.5,"z":103,"yaw":-2.8,"pitch":0.6,"skin":7,"flying":true}
+                """;
+        String packet = "{\"type\":\"presence\",\"x\":0.5,\"y\":0.8,\"selected\":\"m\",\"player\":%s}";
+        try (Peer a = new Peer()) {
+            a.send(DROP);
+            String room = a.expect("state").get("room").getAsString();
+            a.send(packet.formatted(pose));
+            // Wait for a response on this socket before the late join.
+            a.send("{\"type\":\"run\",\"revision\":0,\"running\":false}");
+            assertEquals(1, a.expect("state").get("revision").getAsInt());
+            int id;
+            try (Peer b = new Peer()) {
+                b.send(join(room, true));
+                assertEquals(a.expect("state"), b.expect("state"));
+                JsonObject initial = b.expect("presence");
+                assertEquals(JsonParser.parseString(pose), initial.get("player"));
+                assertEquals("m", initial.get("selected").getAsString());
+                for (String invalid : new String[]{pose.replace("-40", "1e300"), pose.replace("0.6", "2"),
+                        pose.replace(":7", ":8"), pose.replace(":7", ":1.5"), pose.replace("true", "1"),
+                        pose.replace("\"yaw\"", "\"id\""), pose.replace("{", "{\"extra\":0,")}) {
+                    b.send(packet.formatted(invalid));
+                    b.expect("error");
+                    assertEquals(1, b.expect("state").get("revision").getAsInt());
+                }
+                b.send(packet.formatted(pose));
+                JsonObject other = a.expect("presence");
+                id = other.get("id").getAsInt();
+                assertNotEquals(initial.get("id"), other.get("id"));
+                String moved = pose.replace("-40", "22").replace("true", "false");
+                b.send(packet.formatted(moved));
+                JsonObject update = a.expect("presence");
+                assertEquals(other.get("id"), update.get("id"));
+                assertEquals(JsonParser.parseString(moved), update.get("player"));
+            }
+            assertEquals(id, a.expect("departure").get("id").getAsInt());
+            JsonObject state = a.expect("state");
+            assertEquals(1, state.get("revision").getAsInt());
+            assertEquals(7, state.get("tick").getAsInt());
+            assertFalse(state.has("player"));
+        }
+    }
+
+    @Test void explicitPauseFreezesRoomMotionBetweenSteps() {
+        EmbeddedChannel a = new EmbeddedChannel();
+        try (Rooms rooms = new Rooms(temp.resolve("freeze"), 16)) {
+            rooms.receive(a, DROP.replace("\"running\":false", "\"running\":true"));
+            next(a);
+            rooms.receive(a, "{\"type\":\"run\",\"revision\":0,\"running\":false}");
+            JsonObject paused = next(a);
+            assertTrue(paused.get("frozen").getAsBoolean());
+            rooms.tick();
+            assertNull(a.readOutbound());
+            rooms.receive(a, "{\"type\":\"step\",\"revision\":1}");
+            JsonObject step = next(a);
+            assertTrue(height(step) < height(paused));
+            assertEquals(8, next(a).get("tick").getAsInt());
+            rooms.tick();
+            assertNull(a.readOutbound());
+            rooms.receive(a, "{\"type\":\"run\",\"revision\":2,\"running\":true}");
+            next(a);
+            next(a);
+            for (int i = 0; i < 4; i++) rooms.tick();
+            assertTrue(height(next(a)) < height(step));
+        } finally {
+            a.finishAndReleaseAll();
+        }
+    }
+
+    @Test void pausedGravityAndSingleStepsShareOneRuntimeWithoutAcceptingPeerPoses() {
+        JsonObject open = JsonParser.parseString(DROP).getAsJsonObject();
         EmbeddedChannel a = new EmbeddedChannel();
         EmbeddedChannel b = new EmbeddedChannel();
         try (Rooms rooms = new Rooms(temp.resolve("drop"), 16)) {
