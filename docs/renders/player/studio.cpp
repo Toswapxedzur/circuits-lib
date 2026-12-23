@@ -66,7 +66,27 @@ float shade(V p,V n,int id,float edge,int seed){
     // Thin occlusion line in the drawing only, no gap or bevel in the mesh.
     return base-48*std::max(0.f,1-edge/.105f);
 }
-int main(){
+// Optional atlas lookup pass. Each sample records the part, face and two
+// integer texel coordinates plus neutral lighting for the skin renderer.
+struct Sample { unsigned char light,face,u,v; };
+Sample sample(int id,V q,V n){
+    const Box& box=boxes[id];
+    V a=box.point(q),r=box.r,m=box.local(n);
+    int f;float u,v,w,h;
+    if(std::abs(m.x)>.5f){
+        f=m.x>0?0:1;u=-m.x*a.z;v=-a.y;w=r.z;h=r.y;
+    }else if(std::abs(m.y)>.5f){
+        f=m.y>0?2:3;u=a.x;v=m.y*a.z;w=r.x;h=r.z;
+    }else{
+        f=m.z>0?4:5;u=m.z*a.x;v=-a.y;w=r.x;h=r.y;
+    }
+    auto index=[](float x,float radius){
+        return (unsigned char)std::clamp(int(x+radius),0,int(2*radius)-1);
+    };
+    return {0,(unsigned char)(id*6+f),index(u,w),index(v,h)};
+}
+int main(int argc,char**){
+    bool atlas=argc>1;
     V a=vertical.cross(light).unit(),b=light.cross(a);
     for(int j=0;j<count;j++){
         float f=(j+.5f)/count,r=std::sqrt(f),phi=j*2.399963f;
@@ -88,6 +108,7 @@ int main(){
     V eye={std::sin(yaw)*std::cos(pitch),std::sin(pitch),std::cos(yaw)*std::cos(pitch)};
     V right=vertical.cross(eye).unit(),up=eye.cross(right);
     std::vector<unsigned char> image(w*h);
+    std::vector<Sample> samples(atlas?w*h:0,Sample{0,255,0,0});
     for(int j=0;j<h;j++)for(int i=0;i<w;i++){
         V p=eye*60+right*((i+.5f-w*.5f)/scale)+up*((h*.857f-j-.5f)/scale)+vertical*low;
         int id=-1;
@@ -101,6 +122,7 @@ int main(){
             V q=p-eye*dist;
             float edge;
             V n=boxes[id].normal(q,edge);
+            if(atlas)samples[j*w+i]=sample(id,q,n);
             val=shade(q,n,id,edge,((i*173+j*71+i*j*7)&255));
         }else if(eye.y>0.001f){
             V q=p-eye*((p.y-low)/eye.y);
@@ -113,6 +135,8 @@ int main(){
             val-=48*std::min(1.f,f)+22*std::exp(-.012f*q.x*q.x-.052f*q.z*q.z);
         }
         image[j*w+i]=(unsigned char)std::clamp(val+.5f,0.f,255.f);
+        if(atlas)samples[j*w+i].light=image[j*w+i];
     }
-    std::fwrite(image.data(),1,image.size(),stdout);
+    if(atlas)std::fwrite(samples.data(),sizeof(Sample),samples.size(),stdout);
+    else std::fwrite(image.data(),1,image.size(),stdout);
 }

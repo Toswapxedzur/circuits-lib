@@ -1,5 +1,7 @@
 # Player proportions
 
+The owner selected [D4](D4.glb) for the player. [Eight skin options](skins/README.md) use this exact geometry. Skin selection and integration remain open.
+
 ## D4 · Longer arms and legs
 
 The owner chose the original D torso for this revision. [Compare D and D4](limbs.png) or open the [editable D4 model](D4.glb). The head remains 10 × 10 × 10 and the torso stays 8 × 10 × 5. Each arm and leg grows from 4 × 10 × 5 to 4 × 11 × 5. The player stands 31 px tall and the arms extend 1 px below the waist.
