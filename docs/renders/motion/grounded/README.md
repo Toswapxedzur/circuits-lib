@@ -1,6 +1,6 @@
 # Programmed cars and trains
 
-[Current catalog](../../catalog/CircuitsLib.pdf) · [Surface comparison](../../catalog/page-20.png) · [Drive example](drive.gif)
+[Physics addition](../physics.md) · [Art catalog](../../catalog/CircuitsLib.pdf) · [Surface comparison](../../catalog/page-20.png) · [Drive example](drive.gif)
 
 The owner chose independent wheel motors and general joints. Use the ordinary gear for a right-angle drive as a simulation rule. Keep dedicated bevel gears, steering hardware, pedals, suspension and aircraft outside the current set. The earlier drawings remain in the comparison archive. The five recommendations below are design studies pending owner selection.
 
@@ -14,7 +14,7 @@ The owner chose independent wheel motors and general joints. Use the ordinary ge
 | [04A differential](splitdrive.png) and 17 driven axle | Drive two wheels at unequal speeds from one motor | Hold both. Independent left and right drives already give separate speeds. A differential alone cannot command a turn. |
 | [08B sprocket](chainwheel.png) and 07 chain | Teeth pull a chain at the rollers, as on a bicycle | Hold both unless the simulation distinguishes a slipping belt from a positive chain drive. [One tooth between rollers](engagement.png) shows the 12 px pitch. |
 
-A car needs a board, power, a program, two driven wheels and a freely swivelling support. Use ordinary frame members and joints. Add a bumper only when it gives a useful contact surface, a hitch for towing, a sensor for feedback or a crawler track for distinct ground contact. A train can start with onboard power, a motor, a chassis, wheels and track. Add a bogie for a long frame, couplers for more wagons and supports for an elevated line. Third rail and overhead collection are alternative supply systems. Neither is needed with onboard power. Signals and counters are useful for automation. They can wait until multiple trains share routes.
+A car needs a board, power, a program, two driven wheels and a freely swivelling support. Use ordinary frame members and joints. Add a bumper only when it gives a useful contact surface, a hitch for towing, a sensor for feedback or a crawler track for distinct ground contact. A train can start with onboard power, a motor, a board serving as its frame, wheels and track. The owner plans a different cargo system, so the dedicated wagon chassis, hopper and cargo container (49–51) stay in the art archive. Add a bogie for a long frame, couplers for more wagons and supports for an elevated line. Third rail and overhead collection are alternative supply systems. Neither is needed with onboard power. Signals and counters are useful for automation. They can wait until multiple trains share routes.
 
 ## Control and fit checks
 
@@ -22,7 +22,7 @@ A car needs a board, power, a program, two driven wheels and a freely swivelling
 - **Drive illustration.** [Straight, bend and pivot](drive.gif) show target wheel velocities in diagram pixels per second. The 30 px track width is illustrative. Equal speeds give straight travel. The faster outer wheel covers a longer arc. Opposite speeds of equal magnitude keep the axle midpoint fixed. The caster follows the tangent. This is a steady rolling illustration without slip, acceleration or motor response.
 - **Fittings.** The 2 × 2 geared motor pin takes adapter 18C to drive a 4 × 4 square shaft. Use separate shafts on the two sides. Each runs through bearing C and drives road wheel B through the 6 × 6 shank of hub H. The bearing’s 6 × 6 opening clears the rotating diagonal of the shaft. Structural posts stay separate. Use 12 px between studs.
 - **Turnout.** Select a branch before the first axle arrives and retain the route through the last axle. Constrain motion to distance along that route. Use the same centreline for both rails with offsets of ±19.5 px. The previews show the diverging position. Check entry and exit tangents, the crossing gap and the mirror direction.
-- **Turntable.** Centre a 156 px wagon on the 168 px deck for 6 px at either end. Lock movement during rotation, align both rails to the exit, then release the wagon. Interior flats are 178 px apart. Guarded variants shorten the walkways for rotation. Vehicle body overhang still needs a separate sweep test.
+- **Turntable.** For the original clearance example, centre a 156 px wagon on the 168 px deck for 6 px at either end. Lock movement during rotation, align both rails to the exit, then release the wagon. Interior flats are 178 px apart. Guarded variants shorten the walkways for rotation. Vehicle body overhang still needs a separate sweep test.
 - **Art.** Inspect [the octagon](curb.png) at native size. Each flat has its own square pixel grid. The casting joint meets the coping and both walls. Only the last pixels meet the mitre. The comparison sheets show options at a common scale within each family.
 
 ## Editable studies
