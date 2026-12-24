@@ -26,7 +26,7 @@ PICTURES=[]
 with ZipFile(M.parent/'interfaces/CircuitsLib-interfaces.zip') as archive:
     KIT=json.loads(archive.read('interfaces.json'))
     def source(name):return json.loads(archive.read('models/parts/view_'+name+'.json'))
-    BOGIE,HUB,STUD=map(source,['21','hub','16'])
+    BOGIE,HUB,JUMPER=map(source,['21','hub','s52'])
     for path in archive.namelist():
         if path.startswith('textures/parts/'):archive.extract(path,OUT/'assets')
 
@@ -108,19 +108,29 @@ def cradle(power):
         mesh(b.data,dict(elements=[],quads=BOGIE['quads'][start:start+96]),18)
     return b.data
 
-def chassis(n,r):
+def beam_end(n,r,power):
+    # A single pair has no space between pairs. Allow its clips to clear the swivel.
+    return 11 if power and n==1 else (n-1)*max(30,2*r+12)//2+6
+
+def chassis(n,r,power):
     # The central saddle accepts transverse travel for the third wheel pair.
     b=paint('spine')
-    length=(n-1)*max(30,2*r+12)+12
+    length=2*beam_end(n,r,power)
     b.box(0,27,0,length,2,8,IRON,up=['5'*length]+['4'*length]*6+['2'*length])
     if n==3:
         for s in (-1,1):b.box(0,27,s*6.5,12,2,5,ALLOY)
     b.box(0,29,0,6,r-6,6,plain.BLUE)
     b.box(0,r+23,0,14,1,14,IRON)
+    if power:
+        for side in (-1,1):
+            # One insulated seat and one outward-facing snap on each beam end.
+            b.box(side*(length/2+.5),25.5,0,1,5,5,RUBBER)
+            b.box(side*(length/2+1.5),26.5,0,1,3,3,ALLOY,
+                  east='655 543 321',west='655 543 321',up='6 5 5')
     b.finish()
     return b.data
 
-def head(r,power):
+def head(r):
     top=26+r
     b=paint('head')
     # Closed bearing on the post. Two short cheeks pick up the board underside.
@@ -131,11 +141,7 @@ def head(r,power):
         b.box(14*s,top-1,0,1,1,13,plain.BLUE)
         for t in (-1,1):b.box(12*s,top-1,4*t,3,1,5,plain.BLUE)
     for s in (-1,1):b.box(0,top-2,7.5*s,14,2,2,plain.BLUE)
-    if power:
-        b.box(0,top-2,-16,12,2,15,ORANGE)
     b.finish()
-    if power:
-        mesh(b.data,dict(elements=STUD['elements'][:15]),0,top,-24)
     return b.data
 
 def assemble(size,n,power):
@@ -145,8 +151,8 @@ def assemble(size,n,power):
     key=f"bg_{2*n}{size.lower()}_{'drive' if power else 'free'}"
     out=carrier.empty()
     groups=[]
-    add_group(out,groups,'deck','fixed',[0,top,0],head(r,power))
-    add_group(out,groups,'spine','Y',[0,top-2,0],chassis(n,r),parent='deck')
+    add_group(out,groups,'deck','fixed',[0,top,0],head(r))
+    add_group(out,groups,'spine','Y',[0,top-2,0],chassis(n,r,power),parent='deck')
     xs=[step*(2*i-n+1)//2 for i in range(n)]
     for i,x in enumerate(xs):
         k=f'pair{i}'
@@ -158,10 +164,12 @@ def assemble(size,n,power):
                       rolling(r,power),x,0,z,side<0,k)
     contacts=[]
     if power:
-        for i,x in enumerate((-12,12)):
-            contacts.append(dict(terminal=i,signal=f'M{i+1}',stud=[x,top+4,-24],
-                                 socket=[x,top,-24],wideTop=True))
-            out['connectors'].append(dict(at=[x,top,-24],axis=[x//12,0,0],terminal=i,male=i==1))
+        for i,side in enumerate((-1,1)):
+            stud=[side*(beam_end(n,r,power)+1),28,0]
+            normal=[side,0,0]
+            contacts.append(dict(terminal=i,signal=f'M{i+1}',stud=stud,normal=normal,
+                                 parent='spine',socket=None,wideTop=False,mate='s52'))
+            out['connectors'].append(dict(at=stud,axis=normal,terminal=i,male=True))
     save(out,key)
     META[key]=dict(wheels=2*n,treadRadius=r,size=size,axlesX=xs,axleY=20,railZ=[-19.5,19.5],
         deckY=top,boardSockets=[[-12,top,0],[12,top,0]],postSection=[6,6],drive='parallel' if power else 'free',
@@ -169,32 +177,73 @@ def assemble(size,n,power):
     PICTURES.append((key,6,40,70,105))
     return out
 
+def clip(b,side,origin,on_beam):
+    # Original s52 paddle, collar and stackable metal cap, reoriented onto the stud.
+    i=0 if side==-1 else 10
+    for j in [*range(i,i+5),*range(i+20,i+24)]:
+        e=JUMPER['elements'][j]
+        def local(point):
+            x,y,z=point
+            x-=side*15
+            z+=9
+            y-=3
+            return (side*y,-side*x,z) if on_beam else (x,y,z)
+        edges=list(zip(local(e['from']),local(e['to'])))
+        pos=[(u+v)*.5+t for (u,v),t in zip(edges,origin)]
+        w,h,d=[int(abs(u-v)) for u,v in edges]
+        b.box(pos[0],pos[1]-h/2,pos[2],w,h,d,ALLOY if j==i+4 or j>=20 else ('green' if side<0 else 'red'))
+
+def leads(b,r,n,deck=True):
+    end=beam_end(n,r,True)
+    top=26+r
+    for side in (-1,1):
+        clip(b,side,(side*(end+1),28,0),True)
+        x=side*(end+3)
+        y=top-1.25
+        path=[(x,28,6.5),(x,28,7.5),(x,30,9),(x,y-1,10),(x,y,11),(x,y,19)]
+        if deck:
+            clip(b,side,(side*24,top+2,12),False)
+            path+=[(x+side*2,y,24),(x+side*6,top+1,28),(x+side*6,top+3,29),
+                   (x+side*2,top+5,28),(side*24,top+5,23),(side*24,top+4,20),(side*24,top+4,18.5)]
+        b.path(path,'green' if side==-1 else 'red')
+
+def test_clips():
+    # Exercise both entire jumper ends for every configuration at rest.
+    for k,m in META.items():
+        if not m['motorCount']:continue
+        b=paint('plug')
+        leads(b,m['treadRadius'],len(m['axlesX']),False)
+        b.finish()
+        part=json.loads((ART/(k+'.json')).read_text())
+        mesh(part,b.data)
+        save(part,'check_'+k)
+
 def details():
-    # Show actual installed access on a three-row board.
     b=paint('sample_board')
     plain.tile(b,7,3,False,-42,-18,'cloud')
     for x in (-12,12):b.box(x,3,0,3,1,3,plain.BLUE)
     b.finish()
-    part=carrier.empty()
-    mesh(part,b.data,0,34,0)
-    mesh(part,json.loads((ART/'bg_4m_drive.json').read_text()))
-    save(part,'fitted')
-    PICTURES.append(('fitted',10,-50,80,-100))
-    b=carrier.empty()
-    mesh(b,cradle(True))
-    mesh(b,rolling(12,True),z=-19.5,reverse=True)
-    mesh(b,rolling(12,True),z=35.5)
-    save(b,'section')
-    PICTURES.append(('section',13,115,54,50))
-    PICTURES.append(('bg_6m_drive',10,48,89,115))
-    PICTURES.append(('bg_4m_drive',12,-35,88,-100))
+    board=carrier.empty()
+    mesh(board,b.data,0,34,0)
+    unit=json.loads((ART/'bg_4m_drive.json').read_text())
+    for deck,name in [(False,'clipped'),(True,'fitted')]:
+        b=paint('leads')
+        leads(b,12,2,deck)
+        b.finish()
+        part=carrier.empty()
+        if deck:mesh(part,board)
+        mesh(part,unit)
+        mesh(part,b.data)
+        save(part,name)
+    PICTURES.extend([('fitted',12,9,39,100),('clipped',13,50,90,100),
+                     ('bg_4m_drive',13,50,90,100),('bg_4m_drive',14,90,105,40)])
 
 def finish_atlas():
     sys.path.insert(0,str(M.parent/'catalog'))
     import surface
     atlas=json.loads((OUT/'sprites.json').read_text())
     done={}
-    for key in list(META)+['fitted','section']:
+    for key in list(META)+['fitted','clipped']+['check_'+k for k,v in META.items() if v['motorCount']]:
         data=json.loads((ART/(key+'.json')).read_text())
         for ref,f in surface.face_refs(data):
             if ref[f] not in atlas:continue  # Preserve original hardware and strip paint.
@@ -212,6 +261,7 @@ def finish_atlas():
 if __name__=='__main__':
     for s,n,power in product(SIZES,(1,2,3),(False,True)):assemble(s,n,power)
     details()
+    test_clips()
     P.write_preview(OUT,['\t'.join(map(str,row)) for row in PICTURES])
     finish_atlas()
     (OUT/'registry.json').write_text(json.dumps(META,indent=2))

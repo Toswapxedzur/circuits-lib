@@ -43,17 +43,50 @@ def check_model(key,m):
         assert indices==list(range(len(model[field])))
     assert sum(g['axis']=='Z' for g in m['groups'])==m['wheels']
     assert len(m['contacts'])==len(model['connectors'])==(2 if m['motorCount'] else 0)
+    spine=next(g for g in m['groups'] if g['id']=='spine')
+    beam=es[slice(*spine['elements'])]
+    assert max(e['to'][1] for e in es)==m['deckY']
+    assert min(e['from'][2] for e in es)>=-25
     for i,contact in enumerate(m['contacts']):
-        assert contact['terminal']==i and contact['socket']==model['connectors'][i]['at']
+        plug=model['connectors'][i]
+        assert contact['terminal']==plug['terminal']==i and plug['at']==contact['stud']
+        assert contact['parent']=='spine' and contact['socket'] is None
+        side=(-1,1)[i]
+        assert contact['normal']==plug['axis']==[side,0,0]
         x,y,z=contact['stud']
-        assert sum(e['from']==[x-1.5,y,z-1.5] and e['to']==[x+1.5,y+1,z+1.5] for e in es)==1
-        # Entire width of a 9 px strap at the stud, outside the three-row board.
-        assert z+4.5 < -18 and not any(e['to'][1]>y+1 for e in es)
+        a=min(x,x+side)
+        assert sum(e['from']==[a,y-1.5,z-1.5] and e['to']==[a+1,y+1.5,z+1.5] for e in beam)==1
+        # The clip and wire turn with the spine. Route over the flange only
+        # once the wire rises into the gap between wheel and deck.
+        assert m['deckY']-3>30.5 and m['deckY']-2>31.5
+        assert ((abs(x)+2)**2+9**2)**.5-.71>(14.5**2+6.5**2)**.5
     for x,y,z in m['boardSockets']:
         assert not any(all(l<c+t and h>c-t for l,h,c,t in zip(e['from'],e['to'],[x,y-.5,z],[1.5,.5,1.5])) for e in es)
     assert 14.125>14 and sqrt(32)<6 # rotating collar below bridge
     assert 3.75<3.825*cos(pi/24) # rotating sleeve inside liner
     return model
+
+def jumper_sweep(m,tip):
+    # The flexible portion crosses the swept wheel envelope above its
+    # maximum Y. Check its horizontal route under a three-row deck at
+    # one tenth of a degree intervals across the two-carriage swivel range.
+    angles=np.deg2rad(np.linspace(-17,17,341))
+    y=m['deckY']-1.25
+    margin=min(m['deckY']-y,y-20-tip)-sqrt(.5)
+    assert margin>0
+    for contact in m['contacts']:
+        side=contact['normal'][0]
+        x=contact['stud'][0]+2*side
+        a=(x+11j)*np.exp(1j*angles)
+        b=(x+19j)*np.exp(1j*angles)
+        c=x+side*2+24j
+        # Board edge Z=18. Bend upwards at Z=24, outside the board.
+        for first,last in ((a,b),(b,c)):
+            v=last-first
+            nearest=first+v*np.clip(-(first*v.conj()).real/abs(v)**2,0,1)
+            assert min(abs(nearest))-sqrt(.5)>np.hypot(14.5,6.5)
+            assert min(first.real*side)>1 and np.min(last.real*side)>1
+    return round(margin,4)
 
 def tangent(t):
     half=STRAIGHT+pi*R
@@ -96,6 +129,14 @@ def check_fit(m):
         # yaw and transverse displacement at the tangent transitions.
         sideGap=15*np.cos(a)-tip*np.sin(a)-abs(dz)
         assert sideGap.min()>(9 if len(xs)==3 and x==0 else 4)
+        if m['motorCount'] and abs(x)==xs[-1]:
+            # Project the insulating seat, clip and cable riser into the
+            # steering pair's own coordinates. The retaining bridge ends at X=5.
+            end=abs(m['contacts'][0]['stud'][0])-1-abs(x)
+            for lo,w in ((end,2.5),(end+1,6.5)):
+                assert np.min(lo*np.cos(a)-w*np.sin(a))>5
+            assert np.max((end+5)*np.sin(a)+11.71)<15
+            assert m['deckY']-1.25-.71>20+tip
         yaw=max(yaw,np.max(a))
         slide=max(slide,np.max(abs(dz)))
         # Projection along the spine, using a bound for each separate profile.
@@ -118,7 +159,8 @@ def check_fit(m):
     assert 14+r-tip>9 # retaining clips
     gap=min((np.min(xs[i+1]-xs[i]-a[1]-b[0]) for i,(a,b) in enumerate(zip(extents,extents[1:]))),default=None)
     if gap is not None:assert gap>0,gap
-    return dict(yaw=round(float(np.degrees(yaw)),4),slide=round(float(slide),4),
+    return dict(jumperGap=jumper_sweep(m,tip) if m['motorCount'] else None,
+                yaw=round(float(np.degrees(yaw)),4),slide=round(float(slide),4),
                 pairGap=None if gap is None else round(float(gap),4),
                 deckGap=round(float(m['deckY']-20-tip),4))
 
@@ -131,6 +173,8 @@ def pack():
         if m['motorCount']:print(key,results[key])
     production=files.copy()
     check_model('fitted',None)
+    for key,m in META.items():
+        if m['motorCount']:check_model('check_'+key,None)
     files.intersection_update(production)
     info=dict(trackRadius=R,samples=COUNT,results=results)
     (OUT/'tests.json').write_text(json.dumps(info,indent=2))

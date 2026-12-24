@@ -51,23 +51,31 @@ def plate(power):
     s.save('powered' if power else 'passive')
 
 def installation():
-    s=Sheet(1860,1260)
-    s.label(50,74,'Power through the swivel',54,WHITE,True)
-    s.label(1810,72,'4 wheels   /   Medium',32,SUN,True,'rm')
+    s=Sheet(2140,1670)
+    s.label(54,74,'Bogie power connections',54,WHITE,True)
+    s.label(2086,72,'4 wheels   /   Medium',32,DIM,True,'rm')
     s.line(135)
-    s.label(48,191,'01    Motor between the wheels',33,WHITE,True)
-    s.label(48,240,'Near wheel removed to show the drive and bearing.',27,DIM)
-    s.label(975,191,'02    Studs beside the board',33,WHITE,True)
-    s.label(975,240,'The terminal strip stays aligned with the deck.',27,DIM)
-    s.mount('section_13',470,606,910,664)
-    s.mount('fitted_10',1389,606,932,664)
-    s.line(976)
-    s.label(48,1036,'Direct drive',32,SUN,True)
-    s.label(48,1091,'Connect the supply across M1 and M2.',30)
-    s.label(48,1135,'Reverse polarity to reverse travel.',30,DIM)
-    s.label(975,1036,'Programmed drive',32,SUN,True)
-    s.label(975,1091,'Connect driver 31 outputs M1 and M2 to the bogie.',30)
-    s.label(975,1135,'Send the speed and direction command to the driver.',30,DIM)
+    s.label(54,194,'01    Two metal studs',36,WHITE,True)
+    s.label(1122,194,'02    Flexible jumper leads',36,WHITE,True)
+    s.mount('bg_4m_drive_13',531,605.5,1000,780)
+    s.mount('clipped_13',1599,605.5,1000,780)
+    # Projected locations in the unscaled four-wheel view.
+    for label,color,start,points in [
+        ('M1','#84e4bb',(70,350),[(102,379),(147,379),(207,430)]),
+        ('M2','#ff9c87',(927,366),[(950,399),(950,470),(850,612)])]:
+        s.g.line(points,BG,width=10)
+        s.g.line(points,color,width=4)
+        s.label(*start,label,35,color,True)
+    s.line(1014)
+    s.label(54,1112,'03    Under the deck',36,WHITE,True)
+    s.label(54,1200,'The clips turn with the wheel frame.',36)
+    s.label(54,1256,'Leave slack around the board edge.',36)
+    s.label(54,1370,'M1',33,'#84e4bb',True)
+    s.label(149,1370,'Green jumper',33,DIM)
+    s.label(54,1426,'M2',33,'#ff9c87',True)
+    s.label(149,1426,'Red jumper',33,DIM)
+    s.label(54,1548,'Swap the leads to reverse direction.',32,DIM)
+    s.mount('fitted_12',1530,1336,1080,600)
     s.save('drive')
 
 if __name__=='__main__':
