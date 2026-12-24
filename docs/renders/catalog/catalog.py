@@ -475,7 +475,7 @@ folders = {
    ('fibre','Optical cable and adapters'),('baseboard','Joinable baseboards')],
  'Mechanics and transport': [
    ('interfaces','Current contacts and pillar mounts'),('motion','Colour key and early wheels'),('motion/grounded','Current cars and trains'),
-   ('motion/loop','Train loop and structural test'),
+   ('motion/loop','Train loop and structural test'),('motion/bogies','Train bogie family'),
    ('motion/platform','Shaft-driven platform'),('motion/octagon','Wheels and shafts'),
    ('motion/frame','Structural mounts'),('motion/railway','Tracks and supports'),
    ('motion/field','Environmental sensors and servos'),('motion/transmission','Gears, pulleys and belts'),
