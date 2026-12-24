@@ -43,7 +43,7 @@ For current connectors and mount geometry use the control and support kit. The p
 
 ## Original files
 
-These 402 files include alternatives, retired versions, comparisons, animations, models and texture maps. Select a family name for its design notes where available. The comparison books retain the original choices and numbering.
+These 409 files include alternatives, retired versions, comparisons, animations, models and texture maps. Select a family name for its design notes where available. The comparison books retain the original choices and numbering.
 
 ### Circuits and kit parts
 
@@ -84,6 +84,7 @@ These 402 files include alternatives, retired versions, comparisons, animations,
 | [Current contacts and pillar mounts](../interfaces/README.md) | [CircuitsLib-interfaces.zip](../interfaces/CircuitsLib-interfaces.zip) · [circuits.png](../interfaces/circuits.png) · [controls.png](../interfaces/controls.png) · [mounts.png](../interfaces/mounts.png) · [supports.png](../interfaces/supports.png) |
 | [Colour key and early wheels](../motion/README.md) | [faces.png](../motion/faces.png) · [fit.png](../motion/fit.png) · [mounts.png](../motion/mounts.png) · [options.png](../motion/options.png) · [turn.gif](../motion/turn.gif) |
 | [Current cars and trains](../motion/grounded/README.md) | [chainwheel.png](../motion/grounded/chainwheel.png) · [curb.png](../motion/grounded/curb.png) · [deck.png](../motion/grounded/deck.png) · [drive.gif](../motion/grounded/drive.gif) · [drive.png](../motion/grounded/drive.png) · [engagement.png](../motion/grounded/engagement.png) · [splitdrive.png](../motion/grounded/splitdrive.png) · [switchrail.png](../motion/grounded/switchrail.png) · [wormdrive.png](../motion/grounded/wormdrive.png) |
+| [Train loop and structural test](../motion/loop/README.md) | [clearance.png](../motion/loop/clearance.png) · [lap.gif](../motion/loop/lap.gif) · [lap.mp4](../motion/loop/lap.mp4) · [oval.png](../motion/loop/oval.png) · [passage.png](../motion/loop/passage.png) · [tower.png](../motion/loop/tower.png) · [turn.png](../motion/loop/turn.png) |
 | [Shaft-driven platform](../motion/platform/README.md) | [connection.png](../motion/platform/connection.png) · [drive.gif](../motion/platform/drive.gif) · [options.png](../motion/platform/options.png) · [servo.gif](../motion/platform/servo.gif) · [servo.png](../motion/platform/servo.png) |
 | [Wheels and shafts](../motion/octagon/README.md) | [axle.png](../motion/octagon/axle.png) · [bearing.png](../motion/octagon/bearing.png) · [faces.png](../motion/octagon/faces.png) · [fit.png](../motion/octagon/fit.png) · [hub.png](../motion/octagon/hub.png) · [rail.png](../motion/octagon/rail.png) · [road.png](../motion/octagon/road.png) · [turn.gif](../motion/octagon/turn.gif) |
 | [Structural mounts](../motion/frame/README.md) | [column.png](../motion/frame/column.png) · [elbow.png](../motion/frame/elbow.png) · [foot.png](../motion/frame/foot.png) · [pivot.png](../motion/frame/pivot.png) · [pivots.gif](../motion/frame/pivots.gif) · [selected.png](../motion/frame/selected.png) · [span.png](../motion/frame/span.png) · [swing.gif](../motion/frame/swing.gif) · [tee.png](../motion/frame/tee.png) |

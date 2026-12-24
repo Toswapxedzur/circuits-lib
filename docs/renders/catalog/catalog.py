@@ -475,6 +475,7 @@ folders = {
    ('fibre','Optical cable and adapters'),('baseboard','Joinable baseboards')],
  'Mechanics and transport': [
    ('interfaces','Current contacts and pillar mounts'),('motion','Colour key and early wheels'),('motion/grounded','Current cars and trains'),
+   ('motion/loop','Train loop and structural test'),
    ('motion/platform','Shaft-driven platform'),('motion/octagon','Wheels and shafts'),
    ('motion/frame','Structural mounts'),('motion/railway','Tracks and supports'),
    ('motion/field','Environmental sensors and servos'),('motion/transmission','Gears, pulleys and belts'),
@@ -485,7 +486,7 @@ folders = {
    ('ground','Bay and weather'),('player','Player proportions'),('player/skins','Eight D4 skins')]
 }
 files = {p.relative_to(ROOT) for p in ROOT.rglob('*') if p.is_file() and OUT not in p.parents
-         and p.suffix in {'.gif','.png','.pdf','.glb','.zip'}}
+         and p.suffix in {'.gif','.png','.pdf','.glb','.zip','.mp4'}}
 lines=['# CircuitsLib design catalog','',
        '[Browse by function](CircuitsLib.pdf) · [Illustrated index](page-01.png)','',
        '[Control and support kit](../interfaces/README.md) · [All stud locations](../interfaces/index.md) · [Physics inventory](physics.png)','',
