@@ -42,7 +42,10 @@ async function compute(request: Request) {
   if (layout?.key === layoutKey) board.parts = layout.parts
   else {
     if (
-      (board.noBase || board.parts.some((p) => p.panel || p.studs || p.yaw !== undefined)) &&
+      (board.noBase ||
+        board.parts.some(
+          (p) => p.panel || p.studs || p.yaw !== undefined || p.model.startsWith('motion_'),
+        )) &&
       invalidPlacementIndex(board, 'restore') >= 0
     )
       throw Error('Invalid board placement')

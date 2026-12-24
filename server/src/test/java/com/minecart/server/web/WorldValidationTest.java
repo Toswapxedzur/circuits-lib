@@ -94,7 +94,7 @@ class WorldValidationTest {
 
     @Test void everyExpansionModelProducesAValidNativePlanBeforeAndAfterMotion() throws Exception {
         var all = JsonParser.parseString("""
-                {"title":"Catalog","mode":"3d","cols":96,"rows":96,"parts":[]}
+                {"title":"Catalog","mode":"3d","cols":220,"rows":288,"parts":[]}
                 """).getAsJsonObject();
         var parts = all.getAsJsonArray("parts");
         try (var reader = new InputStreamReader(WebCircuit.class.getResourceAsStream("metadata.json"),
@@ -121,9 +121,16 @@ class WorldValidationTest {
                             """));
                     continue;
                 }
+                // Align the first socket with a post after rotation and leave
+                // clearance for the turning deck and the separate turnout.
+                var pins = spec.getAsJsonArray("pins");
+                int dx = pins.isEmpty() ? 0 : pins.get(0).getAsInt();
+                int dz = pins.isEmpty() ? 0 : pins.get(1).getAsInt();
+                int x = 144 + 276 * (i % 8) - Math.floorMod(i % 2 == 0 ? dx : dz, 12);
+                int z = 144 + 276 * (i / 8) - Math.floorMod(i % 2 == 0 ? dz : dx, 12);
                 parts.add(JsonParser.parseString("""
                         {"id":"%s","model":"%s","x":%d,"y":0,"z":%d,"turn":%d}
-                        """.formatted(name, name, 48 + 96 * (i % 8), 48 + 96 * (i / 8), i % 4)));
+                        """.formatted(name, name, x, z, i % 4)));
             }
         }
         try (WorldWorker node = new WorldWorker()) {

@@ -124,6 +124,15 @@ class MotionKitTest {
         assertThrows(IllegalArgumentException.class, () -> WebCircuit.validateBoard(board, 10));
     }
 
+    @Test void workerRejectsOverlappingKitOnAnOrdinaryBoard() {
+        add("left", "frame1", null, null, 0);
+        add("right", "frame1", null, null, 0);
+        try (var worker = new WorldWorker()) {
+            assertThrows(WorldWorker.Failed.class,
+                    () -> worker.compute("collision", board, null, null, null, false));
+        }
+    }
+
     @Test void driverRequiresAMountedRotorWithAJoint() {
         add("foot", "frame1", null, null, 0);
         add("beam", "frame0", "foot", "post0", 6);
