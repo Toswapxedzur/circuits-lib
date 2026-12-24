@@ -17,10 +17,10 @@ def check_motion():
         assert np.all((np.diff(v[:,3:7],axis=0)>0)&(np.diff(v[:,3:7],axis=0)<.6))
     print('All car, wheel and link poses close at the extra sample.')
 
-def check_video(encoder,ext,count):
-    path=Path(__file__).with_name('lap.'+ext)
+def check_video(encoder,ext,count,name='lap'):
+    path=Path(__file__).with_name(name+'.'+ext)
     raw=subprocess.check_output([encoder,'-v','error','-xerror','-i',str(path),
-        '-vf','scale=320:200','-pix_fmt','rgb24','-f','rawvideo','-'])
+        '-vf','scale=320:200','-fps_mode','passthrough','-pix_fmt','rgb24','-f','rawvideo','-'])
     data=np.frombuffer(raw,np.uint8).reshape(-1,200,320,3)
     assert len(data)==count
     # Follow the high-red side paint, independent of the route solver.
@@ -30,14 +30,24 @@ def check_video(encoder,ext,count):
     assert min(mass)>20
     x=paint.sum(axis=1)@np.arange(320)/mass
     y=paint.sum(axis=2)@np.arange(200)/mass
-    sweep=np.unwrap(np.angle((x-160)+1j*(y-100)))
-    assert abs(sweep[-1]-sweep[0]-2*np.pi)<.15
+    if name=='bogies':
+        assert x.min()>160
+        assert not paint[:,:3].any() and not paint[:,-3:].any()
+    else:
+        sweep=np.unwrap(np.angle((x-160)+1j*(y-100)))
+        assert abs(sweep[-1]-sweep[0]-2*np.pi)<.15
     change=np.mean(np.abs(data.astype('int16')-np.roll(data,1,axis=0)),axis=(1,2,3))
     assert min(change)>.01 and change[0]<2*np.percentile(change,95)
     if ext=='gif':assert b'NETSCAPE2.0\x03\x01\x00\x00' in path.read_bytes()[:1024]
-    print(ext,len(data),'frames, one revolution. Seam RGB delta %.3f, 95th percentile %.3f.'%(change[0],np.percentile(change,95)))
+    print(name,ext,len(data),'frames. Seam RGB delta %.3f, 95th percentile %.3f.'%(change[0],np.percentile(change,95)))
 
 if __name__=='__main__':
-    check_motion()
-    check_video(sys.argv[1],'mp4',FRAMES)
-    check_video(sys.argv[1],'gif',FRAMES*2//3)
+    if sys.argv[2:]==['twin']:
+        from twin import FRAMES as count
+        for name in ('bogies','two'):
+            check_video(sys.argv[1],'gif',count//2,name)
+        check_video(sys.argv[1],'mp4',count,'bogies')
+    else:
+        check_motion()
+        check_video(sys.argv[1],'mp4',FRAMES)
+        check_video(sys.argv[1],'gif',FRAMES*2//3)

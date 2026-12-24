@@ -1,3 +1,15 @@
+# Two long carriages
+
+The current study uses a low coach and a bare studded board. Each has a freely swivelling four-wheel bogie at each end. Keep the board rigid between its two pivots and carry the load through the bearing seats and pillars. The five-car example below is the earlier test fixture.
+
+[Tracking animation](bogies.gif) · [Full lap](two.gif) · [Tracking video](bogies.mp4) · [On the straight](low.png) · [On the bend](both.png) · [Flat board detail](swivel.png)
+
+Each 15 × 3 board spans 180 model pixels. Its underside sits at height 44, down from 65, leaving 2.847 pixels above the swept flange tips. The 120-pixel pivot spacing and 36-pixel wheelbase stay fixed. Each of four bogies has four independently rolling wheels, a short 6 × 6 pillar and a free bearing under the deck. The lower bearing plate turns with the bogie, the upper one stays with the board. A 42-pixel drawbar joins the decks.
+
+The offline [motion study](twin.py) samples 15,360 positions over one lap. Maximum relative swivel is 16.35° at each end and the deck rectangles stay at least 12.92 pixels apart. The stage uses the same oval without the gantry so all four bogies stay visible. The rolling contact and replay adjustment described below still apply. The short pillar, passive pivot, hitch and coach are prototype geometry. The bearing joint is a prescribed rotation, with no simulated retention, motor, friction or derailment.
+
+Run `sh docs/renders/motion/loop/twin.sh /path/to/ffmpeg` with the dependencies below to regenerate both views and check the replay seam. The [renderer](Twin.java) produces 480 video frames for the 16-second lap. Each GIF has 240 frames. The uncropped source videos remain in `display/build/loop`.
+
 # Five cars under a signal gantry
 
 [Watch one lap](lap.gif) · [Full resolution video](lap.mp4) · [Overview](oval.png) · [On the bend](turn.png) · [Under the gantry](clearance.png) · [Passing train](passage.png) · [Empty structure](tower.png)
