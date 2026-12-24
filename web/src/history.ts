@@ -5,7 +5,7 @@ import type { Board, Part } from './types'
 import { design, uid, validate, type World } from './worlds'
 import { validateRuntime } from './worldModel'
 
-// Commits version designs. Each branch separately owns its autosaved simulation.
+// Commits version designs. Each branch also owns its uncommitted design edits.
 export type Commit = {
   id: string
   parents: string[]
@@ -209,6 +209,7 @@ const partKeys: (keyof Part)[] = [
   'yaw',
   'panelOffset',
   'free',
+  'releaseRotation',
   'mount',
   'oriented',
   'pivot',
@@ -277,6 +278,7 @@ const comparisonKeys = [
   'bends',
   'ohms',
   'at',
+  'face',
   'pin',
   'stud',
 ]

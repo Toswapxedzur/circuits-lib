@@ -1,3 +1,4 @@
+import { structure } from '../projectChanges'
 import { isPivotBody } from '../studTypes'
 import { receiveCables } from '../cables'
 import { clientDevices, devices, released } from '../board'
@@ -45,6 +46,7 @@ export type Collaborator = {
   player?: PlayerPose
 }
 type StorageHooks = {
+  design?: () => Board
   save: (w: World) => void
   recover: (w: World) => void
 }
@@ -60,7 +62,7 @@ type State = World & {
   redo: boolean
   revision: number
 }
-type Snapshot = Pick<World, 'board' | 'charges'>
+type Snapshot = Pick<World, 'board' | 'charges'> & { authored?: Board }
 type Command = {
   restore?: Charges
   type: 'edit' | 'run' | 'step' | 'speed'
@@ -153,12 +155,14 @@ export class Session {
   private moving = false
   private sent?: string
   private pending: Command[] = []
+  // Keep initial values for newly placed controls until the server has
+  // acknowledged the whole edit queue, even if operated in the meantime.
+  private pendingDesign?: Board
   private past: Snapshot[] = []
   private future: Snapshot[] = []
   private group = ''
   private groupTime = 0
   private tentative?: World
-  private saveTimer?: number
   private presenceTimer?: number
   private presenceMessage = ''
   private pointer: { x?: number; y?: number; selected?: string } = {}
@@ -206,8 +210,6 @@ export class Session {
   snapshot = () => this.checkpoint(this.tentative ?? (this.sent ? this.acknowledged : undefined) ?? this.s)
 
   persist = () => {
-    window.clearTimeout(this.saveTimer)
-    this.saveTimer = undefined
     if (this.sent) {
       this.recover()
       return
@@ -217,13 +219,14 @@ export class Session {
     try {
       const snapshot = this.snapshot()
       if (this.storage) {
+        if (this.pendingDesign) snapshot.board = structure(this.pendingDesign, snapshot.board)
         this.storage.save(snapshot)
+        this.pendingDesign = undefined
         if (this.s.storageError) this.set({ storageError: false })
       } else if (snapshot.mode === 'local' && newerCopy(snapshot)) {
-        snapshot.id = uid()
-        snapshot.board = { ...snapshot.board, title: snapshot.board.title.slice(0, 235) + ' (tab copy)' }
-        snapshot.saved = save(snapshot)
-        this.set({ ...snapshot, error: 'Another tab saved this world. Your changes are in a separate copy.' })
+        // Legacy standalone worlds have no branch graph. Leave both the
+        // saved world and the local editor intact on a stale write.
+        this.set({ storageError: true })
       } else {
         this.set({ saved: save(snapshot) })
       }
@@ -234,16 +237,13 @@ export class Session {
   // A disconnected or superseded edit must not replace the saved room.
   private recover() {
     if (!this.sent || !this.acknowledged || this.recoveredBoard === this.s.board) return
-    if (
-      this.acknowledged.board === this.s.board ||
-      JSON.stringify(this.acknowledged.board) === JSON.stringify(this.s.board)
-    )
-      return
-    const { board, charges, lights, tick, runtime } = this.checkpoint(this.s)
+    const live = this.pendingDesign ? structure(this.pendingDesign, this.s.board) : this.s.board
+    const board = structure(this.acknowledged.board, live)
+    if (board === this.acknowledged.board) return
     const copy = world({ ...board, title: board.title.slice(0, 234) + ' (recovered)' })
     this.recoveryKey ??= copy.id
     try {
-      const recovered = { ...copy, id: this.recoveryKey, running: false, charges, lights, tick, runtime }
+      const recovered = { ...copy, id: this.recoveryKey, running: false }
       if (this.storage) this.storage.recover(recovered)
       else save(recovered, false)
       this.recoveredBoard = this.s.board
@@ -251,14 +251,8 @@ export class Session {
       this.set({ storageError: true })
     }
   }
-  private saveSoon() {
-    if (!this.saveTimer)
-      this.saveTimer = window.setTimeout(() => {
-        this.saveTimer = undefined
-        if (!this.sent) this.persist()
-      }, 400)
-  }
   private clearHistory() {
+    this.pendingDesign = undefined
     this.past = []
     this.future = []
     this.group = ''
@@ -318,13 +312,11 @@ export class Session {
     }
     if (this.acknowledged) this.acknowledged = { ...this.acknowledged, ...committed }
     this.set({ frame, ...committed })
-    if (frame.tick % 20 === 0 || !this.s.running) this.saveSoon()
   }
   // A design opened at rest can settle without advancing the electrical clock.
   private physics(runtime: PhysicalState) {
     if (this.acknowledged) this.acknowledged = { ...this.acknowledged, runtime }
     this.set({ runtime, frame: { ...this.s.frame, lighting: undefined, runtime } })
-    this.saveSoon()
   }
   private fail(error: string) {
     window.clearTimeout(this.watchdog)
@@ -333,7 +325,6 @@ export class Session {
     this.workerVersion = -1
     this.stepping = this.busy = false
     this.set({ error, running: false, frame: empty(this.s.tick, this.s.runtime) })
-    this.saveSoon()
   }
   private due = 0
   private schedule() {
@@ -374,8 +365,6 @@ export class Session {
     this.disconnect()
   }
   private disconnect() {
-    window.clearTimeout(this.saveTimer)
-    this.saveTimer = undefined
     window.clearTimeout(this.presenceTimer)
     this.presenceTimer = undefined
     this.presenceMessage = ''
@@ -395,6 +384,7 @@ export class Session {
     this.socket = undefined
     sock?.close()
     this.pending = []
+    this.pendingDesign = undefined
     this.sent = undefined
     this.busy = this.stepping = false
     this.workerVersion = -1
@@ -658,10 +648,18 @@ export class Session {
           room: msg.room,
           saved: this.s.saved,
         }
+        // A later command (even pause) may never be acknowledged. Preserve
+        // the confirmed structure before sending the next command.
+        if (keep && this.pendingDesign && this.storage) {
+          try {
+            this.storage.save({ ...this.acknowledged, board: structure(this.pendingDesign, board) })
+          } catch {
+            this.set({ storageError: true })
+          }
+        }
         this.flush()
         if (first && this.s.mode === 'shared') this.presence(null, null)
-        if (first) this.persist()
-        else this.saveSoon()
+        if (first || (!this.sent && (!sameRevision || this.pendingDesign))) this.persist()
       }
     }
   }
@@ -696,6 +694,8 @@ export class Session {
     )
   }
   private update(board: Board, history?: Charges) {
+    if (this.s.mode !== 'local' && this.storage?.design)
+      this.pendingDesign = structure(this.pendingDesign ?? this.storage.design(), board)
     this.minimumVersion = ++this.version
     const charges: Charges = {},
       restore: Charges = {}
@@ -719,7 +719,9 @@ export class Session {
       restore: Object.keys(restore).length ? restore : undefined,
       running: this.s.running,
     })
-    this.saveSoon()
+    // Persist accepted design edits immediately. Simulation frames,
+    // settling physics and run/pause never schedule background writes.
+    if (this.s.mode === 'local' && this.storage) this.persist()
     this.schedule()
   }
   // Read the latest board here. A short tap or a blur can end before the
@@ -731,6 +733,13 @@ export class Session {
     if (rate ? part.loose || (part.cranking && part.control === rate) : !part.cranking) return
     const next = { ...part, control: rate, cranking: rate ? (true as const) : undefined }
     this.change({ ...board, parts: board.parts.map((p) => (p === part ? next : p)) }, 'momentary')
+  }
+  private historySnapshot(): Snapshot {
+    return {
+      board: released(this.s.board),
+      charges: this.s.charges,
+      authored: this.pendingDesign ?? this.storage?.design?.(),
+    }
   }
   change = (board: Board, group = '') => {
     if (this.s.connection !== 'connected' || board === this.s.board) return
@@ -762,7 +771,7 @@ export class Session {
       return
     }
     if (!group || group !== this.group || performance.now() - this.groupTime > 500) {
-      this.past.push({ board: released(this.s.board), charges: this.s.charges })
+      this.past.push(this.historySnapshot())
       if (this.past.length > 100) this.past.shift()
     }
     this.group = group
@@ -775,8 +784,16 @@ export class Session {
     const snapshot = (redo ? this.future : this.past).pop()
     if (!snapshot) return
     this.group = ''
-    ;(redo ? this.past : this.future).push({ board: released(this.s.board), charges: this.s.charges })
-    this.update(snapshot.board, snapshot.charges)
+    ;(redo ? this.past : this.future).push(this.historySnapshot())
+    // Reinsert deleted devices with their authored initial state. A switch
+    // operated just before deletion must not turn on permanently after undo.
+    let board = snapshot.board
+    if (snapshot.authored) {
+      const current = new Set(this.s.board.parts.map((p) => p.id))
+      const missing = snapshot.authored.parts.filter((p) => !current.has(p.id))
+      if (missing.length) board = structure({ ...snapshot.authored, parts: missing }, board)
+    }
+    this.update(board, snapshot.charges)
   }
   run = () => {
     if (this.s.connection !== 'connected') return
@@ -790,7 +807,6 @@ export class Session {
     this.set({ running, frozen: !running || undefined, error: '' })
     this.send({ type: 'run', running })
     this.schedule()
-    this.saveSoon()
   }
   step = () => {
     if (this.s.running || this.stepping || this.s.connection !== 'connected') return
@@ -807,7 +823,6 @@ export class Session {
     this.moving = hasBodies(this.s.board, runtime)
     this.set({ tick: 0, frame: empty(0, runtime), charges: {}, runtime, lights: undefined, error: '' })
     this.send({ type: 'edit', board: this.s.board, charges: {}, runtime, running: this.s.running })
-    this.saveSoon()
     this.schedule()
   }
   dismiss = () => this.set({ error: '' })

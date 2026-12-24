@@ -59,28 +59,28 @@ function edit(p: Project, patch: Partial<Board>) {
   return commit(updateWorking(p, { ...w, board: { ...w.board, ...patch } }), 'Edit')
 }
 
-test('a paused physical update survives device autosave, project backup and an independent fork', async () => {
+test('settling physics leaves the imported snapshot intact across backup and fork', async () => {
   Object.assign(globalThis, { localStorage: {} })
   const d = await createLibrary(uid())
   const w = paused()
   const first = await d.insert(entry(createProject(w)))
   const copy = new WorkingCopy(d, first, assert.fail, () => {})
-  copy.autosave({ ...w, runtime: pose(14) })
+  copy.saveDesign({ ...w, runtime: pose(14) })
   await copy.flushed()
   const saved = (await d.get(keyOf(first)))!
-  assert.notEqual(saved.revision, first.revision)
+  assert.equal(saved.revision, first.revision)
   assert.equal(dirty(saved.project), false)
-  assert.deepEqual(working(saved.project).runtime, pose(14))
+  assert.deepEqual(working(saved.project).runtime, pose(20))
   const p = createBranch(saved.project, 'new')
   assert.equal(working(p).runtime, undefined)
   const backup: Project = JSON.parse(JSON.stringify(sanitizeProject(p)))
   validateProject(backup)
   const main = switchBranch(backup, 'main')
-  assert.deepEqual(working(main).runtime, pose(14))
+  assert.deepEqual(working(main).runtime, pose(20))
   assert.equal(working(restore(main, branch(main).head)).runtime, undefined)
   const duplicate = fork(main)
   working(duplicate).runtime!.bodies.cell.position[1] = 5
-  assert.deepEqual(working(main).runtime, pose(14))
+  assert.deepEqual(working(main).runtime, pose(20))
   assert.equal('runtime' in main.commits[0].board, false)
   working(duplicate).runtime!.bodies.cell.rotation = [0, 0, 0, 0]
   assert.throws(() => validateProject(duplicate))

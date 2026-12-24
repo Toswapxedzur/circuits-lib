@@ -169,7 +169,13 @@ export function Home({
       sync(true)
       synchronized(() => store.sync(user))
         .then((n) => {
-          if (n && live) notice(t('Offline edits kept in a separate copy.', '离线修改已保存为单独的副本。'))
+          if (n && live)
+            notice(
+              t(
+                'Offline edits preserved. Check branches or recovered designs.',
+                '离线修改已保留，请查看分支或恢复的设计。',
+              ),
+            )
         })
         .catch((e) => {
           if (live) notice(localizeMessage(e instanceof Error ? e.message : String(e)))

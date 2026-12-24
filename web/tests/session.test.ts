@@ -4,6 +4,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Session } from '../src/sim/session'
+import { createProject, dirty, working } from '../src/history'
+import { structuralEdit } from '../src/projectChanges'
 import { boardSizes, finishes } from '../src/baseboard'
 import { demo, devices } from '../src/board'
 import { world, exported, imported, load, validate, type World } from '../src/worlds'
@@ -515,9 +517,10 @@ test('a stale local tab cannot overwrite another tab and live presses never latc
     a.persist()
     b.change({ ...board, title: 'New work' })
     b.persist()
-    assert.notEqual(a.get().id, b.get().id)
+    assert.equal(a.get().id, b.get().id)
     assert.equal(load(a.get().id).board.title, 'Original')
-    assert.equal(load(b.get().id).board.title, 'New work (tab copy)')
+    assert.equal(b.get().board.title, 'New work')
+    assert.equal(b.get().storageError, true)
     a.change(
       { ...board, parts: board.parts.map((p) => (p.model === 'press' ? { ...p, control: 1 } : p)) },
       'momentary',
@@ -556,6 +559,7 @@ test('storage hooks isolate saves, rewinds and interrupted edits from the legacy
     assert.equal(s.snapshot().tick, 41)
     assert.equal(s.canSwitch(), true)
     s.change({ ...w.board, title: 'Prior branch' })
+    assert.equal(saves.at(-1)?.board.title, 'Prior branch')
     const count = saves.length
     const rewind = { ...w, tick: 5 }
     s.restore(rewind)
@@ -593,7 +597,7 @@ test('storage hooks isolate saves, rewinds and interrupted edits from the legacy
     assert.equal(s.get().id, w.id)
     assert.equal(s.get().tick, 10)
     assert.equal(s.canSwitch(), true)
-    assert.ok(saves.every((saved) => saved.id === w.id && saved.board.title === w.board.title))
+    assert.ok(saves.slice(count).every((saved) => saved.id === w.id && saved.board.title === w.board.title))
   } finally {
     s.stop()
   }
@@ -887,5 +891,67 @@ test('hand cranking is live, excluded from undo and released in saves and export
     assert.equal(s.get().board.parts[0].control, 0)
   } finally {
     s.stop()
+  }
+})
+
+test('undoing deletion preserves the initial switch value even after operating it', () => {
+  const w = { ...world(demo()), running: false }
+  let p = createProject(w)
+  const session = new Session(w, {
+    design: () => working(p).board,
+    save: (live) => {
+      p = structuralEdit(p, live)
+    },
+    recover: () => assert.fail('unexpected recovery'),
+  })
+  try {
+    session.start()
+    const parts = w.board.parts.map((part) => (part.model === 'switch' ? { ...part, control: 0 } : part))
+    session.change({ ...w.board, parts })
+    assert.equal(session.get().board.parts[5].control, 0)
+    assert.equal(dirty(p), false)
+    session.change({ ...w.board, parts: parts.filter((part) => part.model !== 'switch') })
+    assert.equal(dirty(p), true)
+    session.undo()
+    assert.equal(working(p).board.parts[5].control, 1)
+    assert.equal(dirty(p), false)
+  } finally {
+    session.stop()
+  }
+})
+
+test('operating a new switch before cloud acknowledgment keeps its authored initial value', () => {
+  const board = demo()
+  const empty = { ...board, parts: board.parts.filter((p) => p.model !== 'switch') }
+  const w: World = { ...world(empty), mode: 'cloud', running: false }
+  let p = createProject(w)
+  const session = new Session(w, {
+    design: () => working(p).board,
+    save: (live) => {
+      p = structuralEdit(p, live)
+    },
+    recover: () => assert.fail('unexpected recovery'),
+  })
+  try {
+    session.start()
+    const socket = SocketStub.last
+    socket.onopen!()
+    socket.state(0, undefined, { board: empty })
+    session.change(board)
+    const parts = board.parts.map((part) => (part.model === 'switch' ? { ...part, control: 0 } : part))
+    session.change({ ...board, parts })
+    const ack = (n: number) => {
+      const edit = JSON.parse(socket.sent.at(-1)!)
+      socket.state(n, edit.requestId, { board: edit.board })
+    }
+    session.run()
+    ack(1)
+    ack(2)
+    assert.equal(session.get().board.parts[5].control, 0)
+    assert.equal(working(p).board.parts[5].control, 1)
+    socket.onclose!()
+    assert.equal(working(p).board.parts[5].control, 1)
+  } finally {
+    session.stop()
   }
 })

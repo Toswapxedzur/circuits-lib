@@ -305,3 +305,19 @@ test('assemblies and individual endpoint edits survive forks, backup and merge',
   validateProject(merged)
   assert.deepEqual(working(merged).board.parts, next.parts)
 })
+
+test('release rotation and cable attachment face are structural edits', () => {
+  const free: Part = { ...part('free', 24), free: true, releaseRotation: [0, 0, 0, 1] }
+  const changed = edit(start(), { parts: [free] })
+  assert.deepEqual(working(sanitizeProject(changed)).board.parts[0].releaseRotation, free.releaseRotation)
+  assert.equal(
+    compare(working(changed).board, { ...empty(), parts: [{ ...free, releaseRotation: [0, 1, 0, 0] }] })
+      .length,
+    1,
+  )
+  const cable = (x: number): Board => ({
+    ...empty(),
+    parts: [{ ...part('cable', 24), lead: { ends: [{ at: [0, 0, 0], face: { x, z: 0 } }] } }],
+  })
+  assert.equal(compare(cable(12), cable(24)).length, 1)
+})

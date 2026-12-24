@@ -1,14 +1,9 @@
 import { openDB, type DBSchema } from 'idb'
 import { api, ApiError } from './api'
-import {
-  createProject,
-  sanitizeProject,
-  updateWorking,
-  validateProject,
-  working,
-  type Project,
-} from './history'
+import { compare, createProject, sanitizeProject, validateProject, working, type Project } from './history'
 import { list, uid, type World } from './worlds'
+import { reconcileProject, redirected, structuralEdit } from './projectChanges'
+import { t } from './i18n'
 
 // The local revision guards against a second tab. The server version guards
 // against a different device. Acknowledging an upload never discards newer edits.
@@ -18,6 +13,8 @@ export type Entry = {
   revision: string
   version: number
   dirty: boolean
+  // Last synchronized graph, retained only while offline edits are pending.
+  base?: Project
 }
 type Remote = { id: string; version: number; data: Project }
 type LibraryDB = DBSchema & {
@@ -90,15 +87,18 @@ export class ProjectStore {
     await this.d.add('projects', e, keyOf(e))
     return e
   }
-  async write(prev: Entry, next: Project) {
+  async write(prev: Entry, next: Project, redirects = new Map<string, string>()) {
     const tx = this.d.transaction('projects', 'readwrite')
     const k = keyOf(prev),
       current = await tx.store.get(k)
-    if (current?.revision !== prev.revision) {
-      await tx.done
-      return this.insert(entry(fork(next, ' (tab copy)'), prev.owner))
+    if (!current) throw Error('Design changed. Refresh your library first.')
+    if (current.revision !== prev.revision) {
+      const metadataOnly = next.branches === prev.project.branches && next.active === prev.project.active
+      next = reconcileProject(prev.project, next, current.project, redirects)
+      if (metadataOnly) next.active = current.project.active
     }
-    const updated = { ...current, project: next, revision: uid(), dirty: !!current.owner }
+    const base = current.owner && !current.dirty ? current.project : current.base
+    const updated = { ...current, base, project: next, revision: uid(), dirty: !!current.owner }
     await tx.store.put(updated, k)
     await tx.done
     return updated
@@ -150,7 +150,15 @@ export class ProjectStore {
     const k = keyOf(e),
       latest = await tx.store.get(k)
     if (latest && latest.version === e.version)
-      await tx.store.put({ ...latest, version, dirty: latest.revision !== e.revision }, k)
+      await tx.store.put(
+        {
+          ...latest,
+          version,
+          dirty: latest.revision !== e.revision,
+          base: latest.revision !== e.revision ? e.project : undefined,
+        },
+        k,
+      )
     await tx.done
   }
   async sync(owner: string) {
@@ -184,8 +192,21 @@ export class ProjectStore {
         continue
       }
       if (e.dirty) {
-        // Never replace offline work with the server copy. Preserve the full
-        // branch graph in a private copy for comparison after reconnecting.
+        if (r && r.data.commits[0].id === e.project.commits[0].id) {
+          const redirects = new Map<string, string>()
+          // Caches predating base tracking have no reliable ancestor.
+          // Preserve any differing heads rather than guessing a winner.
+          const base = e.base ?? { ...r.data, branches: [] }
+          const merged = reconcileProject(base, e.project, r.data, redirects)
+          const updated = { ...entry(merged, owner), base: r.data, version: r.version }
+          await tx.store.put(updated, k)
+          remote.delete(k)
+          send.push(updated)
+          conflicts += redirects.size
+          continue
+        }
+        // A deleted server project has no graph to branch into. Preserve
+        // the unsynced work without recreating a deleted server identity.
         const backup = entry(fork(e.project, ' (offline copy)'), owner)
         await tx.store.add(backup, keyOf(backup))
         send.push(backup)
@@ -223,6 +244,7 @@ export class WorkingCopy {
     public record: Entry,
     private notify: (text: string) => void,
     private changed: () => void,
+    private refresh?: (w: World) => boolean,
   ) {
     this.project = record.project
   }
@@ -265,24 +287,9 @@ export class WorkingCopy {
       }
     })
   }
-  autosave(w: World) {
-    const p = this.project,
-      old = working(p)
-    const next = detached({ ...w, id: p.id, saved: old.saved })
-    if (
-      next.tick === old.tick &&
-      next.running === old.running &&
-      !!next.frozen === !!old.frozen &&
-      next.mode === old.mode &&
-      old.board === next.board &&
-      old.runtime === next.runtime &&
-      old.lights === next.lights &&
-      old.charges === next.charges
-    )
-      return
-    const edited = old.board !== w.board && JSON.stringify(old.board) !== JSON.stringify(w.board)
-    next.saved = edited ? Date.now() : p.saved
-    this.write(updateWorking(old.board.title === next.board.title ? p : { ...p, copyLabel: undefined }, next))
+  saveDesign(w: World) {
+    const next = structuralEdit(this.project, w)
+    if (next !== this.project) this.write(next)
   }
   write(project: Project) {
     this.project = project
@@ -290,22 +297,39 @@ export class WorkingCopy {
     this.pending = this.pending
       .then(async () => {
         const old = this.record
-        const next = await this.store.write(
-          old,
-          project.id === old.project.id
-            ? project
-            : { ...rekey(project, old.project.id), copyLabel: old.project.copyLabel },
-        )
+        const sent = this.project
+        if (sent === old.project) return
+        const names = new Map<string, string>()
+        const next = await this.store.write(old, sent, names)
         this.record = next
         this.failed = false
-        if (keyOf(old) !== keyOf(next)) {
-          this.notify('Changed in another tab. Saved a separate copy.')
-          // Writes already queued by the UI may include newer branches.
-          this.project =
-            this.project === project
-              ? next.project
-              : { ...rekey(this.project, next.project.id), copyLabel: next.project.copyLabel }
+        const intendedProject = this.project
+        const intended = working(intendedProject)
+        if (this.project === sent) {
+          this.project = next.project
+        } else if (next.project !== sent) {
+          this.project = reconcileProject(
+            redirected(sent, names),
+            redirected(this.project, names),
+            next.project,
+          )
         }
+        const actual = working(this.project)
+        if (
+          actual.board !== intended.board &&
+          compare(intended.board, actual.board).length &&
+          this.refresh?.(actual) === false
+        ) {
+          // A cloud checkout or step may still be pending. Keep the stale
+          // revision as the merge base until the editor can adopt the new
+          // board. Its next edit must never overwrite that unseen board.
+          this.record = { ...next, revision: old.revision, project: redirected(sent, names) }
+          this.project = redirected(intendedProject, names)
+        }
+        if (names.size)
+          this.notify(
+            t('Concurrent edits saved on branch ', '并发修改已保存到分支 ') + [...names.values()].join(', '),
+          )
         this.changed()
         if (next.owner && !this.suspended && !this.timer) {
           this.timer = window.setTimeout(() => {

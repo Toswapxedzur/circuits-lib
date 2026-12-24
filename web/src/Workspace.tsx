@@ -6,7 +6,7 @@ import { Session } from './sim/session'
 import { api } from './api'
 import { Home } from './Home'
 import { type Publication } from './Community'
-import { working, createProject, updateWorking, type Project } from './history'
+import { working, createProject, type Project } from './history'
 import { createLibrary, entry, detached, WorkingCopy, type Entry, type ProjectStore } from './projects'
 import { validate, validateSnapshot, world, uid } from './worlds'
 import { Editor } from './Editor'
@@ -26,8 +26,13 @@ export class DocumentSession {
     private join = '',
   ) {
     this.id = record.project.id
-    this.copy = new WorkingCopy(store, record, notice, changed)
+    this.copy = new WorkingCopy(store, record, notice, changed, (w) => {
+      if (w.id !== this.id || !this.session.canSwitch()) return false
+      this.session.restore(w)
+      return true
+    })
     this.session = new Session(working(record.project), {
+      design: () => working(this.copy.project).board,
       save: (w) => {
         if (publication) return
         if (this.id !== w.id) {
@@ -43,7 +48,7 @@ export class DocumentSession {
           }
           return
         }
-        this.copy.autosave(w)
+        this.copy.saveDesign(w)
       },
       recover: (w) => {
         if (publication) return
@@ -58,15 +63,12 @@ export class DocumentSession {
     if (this.join) this.session.switchMode('shared', this.join)
   }
   get project() {
-    const p = this.copy.project
-    if (this.publication || !this.session.canSwitch()) return p
-    return updateWorking(p, detached({ ...this.session.snapshot(), id: p.id, saved: p.saved }))
+    return this.copy.project
   }
   apply = (p: Project) => {
     if (!this.session.canSwitch() || this.join) throw Error('Wait for pending changes to finish.')
-    const current = this.session.snapshot(),
-      next = working(p)
-    const checkout = next.board !== current.board || p.active !== this.copy.project.active
+    const next = working(p)
+    const checkout = next !== working(this.copy.project) || p.active !== this.copy.project.active
     if (checkout) validateSnapshot(next)
     this.copy.write({ ...p, saved: Date.now() })
     if (checkout) this.session.restore({ ...next, id: this.id })
