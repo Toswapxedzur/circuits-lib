@@ -24,7 +24,7 @@ Each named entry counts once. Sizes, finishes, handedness and poses are settings
 | [Environment and optics](field/README.md) | 6 | Light colour sensor, optical distance sensor, wind speed sensor, wind vane, air pressure sensor, rain gauge |
 | [Motion and contact sensing](../catalog/page-06.png) | 6 | Shaft encoder, line sensor, bumper switch, inertial sensor, Hall sensor, load cell |
 
-Both servos use square shaft outputs. The [eight rotating platform proposals](platform/README.md) show how a shaft can turn an upper board on fixed structural posts. Earlier catalog renders still show servo arms.
+Both servos use square shaft outputs. The owner selected [rotating platform D](platform/README.md). The [servo preview](platform/servo.gif) shows a square drive turning the upper board on fixed structural posts. Earlier catalog renders still show servo arms.
 
 The ordinary gear also handles right-angle drives. The worm provides compact reduction. The mechanical turntable rotates an attached assembly, while the rail turntable aligns a section of track with an exit. The protective bumper takes contact and the bumper switch reports it electrically.
 

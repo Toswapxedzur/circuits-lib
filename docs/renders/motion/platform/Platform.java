@@ -15,11 +15,12 @@ public final class Platform extends ApplicationAdapter {
     static final Path WORK=Path.of("display/build/platform"), OUT=Path.of("docs/renders/motion/platform");
     static final Color FG=Sensors.INK, ORANGE=new Color(0xffb35c), BLUE=new Color(0x83d6ff), DIM=new Color(0xcad8ea);
     final ModelLoader loader=new ModelLoader();
-    static boolean animate;
+    static boolean animate,onlyServo;
 
     public static void main(String[] args)throws IOException{
         CollectionPreview.writeSprites(WORK);
-        animate=args.length==0;
+        onlyServo=args.length!=0 && args[0].startsWith("servo");
+        animate=args.length==0 || args[0].equals("servo");
         var config=new Lwjgl3ApplicationConfiguration();
         config.setInitialVisible(false);
         config.disableAudio(true);
@@ -133,8 +134,72 @@ public final class Platform extends ApplicationAdapter {
         }
         PartsStudy.writeLoop(frames,OUT.resolve("drive.gif").toAbsolutePath().toString(),5);
     }
+    class Rig implements AutoCloseable {
+        final Transmission.Stage stage=new Transmission().new Stage();
+        final java.util.List<EngineRenderer.DynamicEntity> turning=new java.util.ArrayList<>();
+        Rig(boolean assembled, boolean load, boolean closeup){
+            String[] fixed=assembled ? new String[]{"foundation","support","frame","servo"} : new String[]{"servo"};
+            for(String key:fixed)
+                stage.engine.add(new ComponentInstance(loader.model(key),new Matrix4()));
+            for(String key:closeup?new String[]{"output"}:new String[]{"output","drive","top_3"})turning.add(add(stage,key));
+            if(load)turning.add(add(stage,"load"));
+            if(closeup)stage.setup(14,new Vector3(0,-33,4),44,90,100);
+            else stage.setup(7,new Vector3(0,-7,0),assembled?19:45,assembled?37:43,100);
+        }
+        BufferedImage view(float angle){
+            for(var e:turning)e.pose.idt().rotate(Vector3.Y,angle);
+            return stage.capture();
+        }
+        public void close(){stage.close();}
+    }
+
+    void powered()throws IOException{
+        try(var full=new Rig(true,false,false);var path=new Rig(false,false,false);
+            var detail=new Rig(false,false,true)){
+            var p=new Sensors.Sheet(1752,914);
+            p.label("D    /    Servo-driven platform",38,60,43,FG);
+            p.label("4 × 4 square shaft",1364,58,32,ORANGE);
+            p.rule(91);
+            center(p,"Complete stand",320,142,34,FG);
+            center(p,"Drive alone",855,142,34,FG);
+            center(p,"Socket without shaft",1392,142,34,FG);
+            var a=full.view(0).getSubimage(181,0,598,720);
+            var b=path.view(0).getSubimage(275,0,410,720);
+            PartsStudy.trim(a);
+            PartsStudy.trim(b);
+            p.g.drawImage(a,21,155,null);
+            p.g.drawImage(b,650,155,null);
+            var close=detail.view(0).getSubimage(156,69,648,576);
+            PartsStudy.trim(close);
+            p.g.drawImage(close,1068,219,null);
+            center(p,"Servo below the board",320,875,30,BLUE);
+            center(p,"48 px shaft",855,875,30,DIM);
+            center(p,"Heavy-duty F  ·  Square output",1392,875,30,ORANGE);
+            save(p,"servo");
+        }
+        if(!animate)return;
+        try(var full=new Rig(true,true,false);var bare=new Rig(false,false,false)){
+            var frames=new BufferedImage[60];
+            for(int i=0;i<frames.length;i++){
+                float angle=(float)(45*(1-Math.cos(2*Math.PI*i/frames.length)));
+                var p=new Sensors.Sheet(1080,798);
+                center(p,"D    /    Upper board",305,49,33,FG);
+                center(p,"Servo and shaft",840,49,33,ORANGE);
+                var a=full.view(angle).getSubimage(185,0,590,720);
+                var b=bare.view(angle).getSubimage(260,0,440,720);
+                PartsStudy.trim(a);PartsStudy.trim(b);
+                p.g.drawImage(a,10,66,null);
+                p.g.drawImage(b,620,66,null);
+                p.g.setColor(Sensors.RULE);p.g.drawLine(604,24,604,774);
+                p.g.dispose();
+                if(i%15==0)ImageIO.write(p.page,"png",WORK.resolve("servo"+i+".png").toFile());
+                frames[i]=p.page;
+            }
+            PartsStudy.writeLoop(frames,OUT.resolve("servo.gif").toAbsolutePath().toString(),6);
+        }
+    }
     @Override public void create(){
-        try{sheet();fit();if(animate)loop();}
+        try{if(!onlyServo){sheet();fit();if(animate)loop();}powered();}
         catch(IOException e){throw new IllegalStateException(e);}
         Gdx.app.exit();
     }

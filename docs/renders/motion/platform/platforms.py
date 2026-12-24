@@ -167,6 +167,9 @@ def generate():
         rail(plate,x,31,z,5,1,5,plain.BLUE,3)
     assert separate(plate.data['elements'],models['top_4'].data['elements'])
     assert connected(plate.data['elements']+models['top_4'].data['elements'])
+    sys.path.insert(0,str(M/'field'))
+    import powered
+    powered.make(sys.modules[__name__])
     for b in models.values():b.finish()
     for v,n in enumerate((9,4,5,4,4,6,4,4)):
         deck_model=models['top_'+str(v)].data
