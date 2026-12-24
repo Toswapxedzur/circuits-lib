@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import test from 'node:test'
 import { Vector3 } from 'three'
 import type { Board, Part } from '../src/types'
-import { BoardPhysics, loadBullet } from '../src/render/physics'
+import { BoardPhysics, loadJolt } from '../src/render/physics'
 import { foreignStud, onStud, worldNodes } from '../src/cables'
 import { defaultPanel } from '../src/panels'
 import { faceMatrix } from '../src/panelPose'
@@ -12,8 +10,7 @@ import { panelMass } from '../src/panelPayload'
 import { PhysicalWorld } from '../src/sim/physicalWorld'
 import { poseOf, reconcile } from '../src/worldModel'
 
-const binary = readFileSync(createRequire(import.meta.url).resolve('ammojs3/dist/ammo.wasm.wasm'))
-const bullet = await loadBullet(binary)
+const jolt = await loadJolt()
 const plate: Part = { id: 'a', model: 'baseboard', x: 0, y: 0, z: 0, turn: 0, panel: defaultPanel }
 const mobile: Part = { ...plate, id: 'b', x: 60, loose: true, panel: { ...defaultPanel, fixed: false } }
 const wire: Part = {
@@ -60,7 +57,7 @@ function error(b: Board, p: Part) {
 test('one stud locks pivot and tilt while leaving yaw free on the original base', () => {
   const p = { ...wire, boardId: undefined, studs: [{ ...wire.studs![0], boardId: undefined }] }
   const board = { ...scene(p), noBase: undefined }
-  const physics = new BoardPhysics(bullet)
+  const physics = new BoardPhysics(jolt)
   try {
     let runtime = reconcile(board)
     let worst = 0
@@ -92,7 +89,7 @@ test('a dragged movable board hinges across a gap from a fixed board and detache
     },
   }
   const board = scene(plate, wire, held)
-  const sim = new PhysicalWorld(async () => bullet)
+  const sim = new PhysicalWorld(async () => jolt)
   try {
     let runtime = reconcile(board)
     let worst = 0
@@ -118,7 +115,7 @@ test('a suspended linkage of two movable boards transmits forces independently o
   const right = { ...mobile, y: 24, impulse: [6, 0, 0] as [number, number, number] }
   const board = { ...scene(left, wire, right), gravity: 0 }
   assert.equal(panelMass(board, left).mass, panelMass(scene(left), left).mass)
-  const sim = new PhysicalWorld(async () => bullet)
+  const sim = new PhysicalWorld(async () => jolt)
   try {
     let runtime = reconcile(board)
     let worst = 0
@@ -135,7 +132,7 @@ test('a suspended linkage of two movable boards transmits forces independently o
 
 test('a restored fixed to fixed connection keeps both real sockets even under torque', async () => {
   const board = scene(plate, wire, { ...plate, id: 'b', x: 60 })
-  const physics = new BoardPhysics(bullet)
+  const physics = new BoardPhysics(jolt)
   try {
     let runtime = reconcile(board)
     for (let i = 0; i < 40; i++) {
@@ -157,7 +154,7 @@ test('a hinge on an inverted face follows a tilted movable panel with a nonzero 
   const bottom = { ...mobile, id: 'a', x: 0, y: 28, panel: { ...mobile.panel!, faces: 2 as const }, yaw: 0.3 }
   const part = { ...wire, under: true as const, studs: [{ ...wire.studs![0], under: true as const }] }
   const board = { ...scene(part, bottom), gravity: 0 }
-  const physics = new BoardPhysics(bullet)
+  const physics = new BoardPhysics(jolt)
   try {
     let runtime = reconcile(board)
     let worst = 0
@@ -184,7 +181,7 @@ test('two panels on a flexible cable separate to full length without a stale rig
   const board = { ...scene(left, right, lead), gravity: 0 }
   lead.lead = { ends: [onStud(lead, 12, 12), foreignStud(board, lead, { boardId: 'b', x: 48, z: 12 })] }
   assert.equal(panelMass(board, left).mass, panelMass(scene(left), left).mass)
-  const sim = new PhysicalWorld(async () => bullet)
+  const sim = new PhysicalWorld(async () => jolt)
   try {
     let runtime = reconcile(board)
     for (let i = 0; i < 40; i++) runtime = await sim.advance(board, runtime, {})
@@ -211,7 +208,7 @@ test('two links form a four-bar mechanism and hold the far panel parallel', asyn
     studs: wire.studs!.map((s) => ({ ...s, z })),
   }))
   const board = scene(plate, held, ...links)
-  const sim = new PhysicalWorld(async () => bullet)
+  const sim = new PhysicalWorld(async () => jolt)
   try {
     let runtime = reconcile(board)
     let worst = 0
@@ -241,7 +238,7 @@ test('the solved second wire stays seated alongside the first while the simulate
   const fit = connectTerminal(before, extra, 1, { ...wire.studs![1], z: 24 })
   assert.ok(fit.valid && fit.adjusted)
   const b = drop(before, fit.group!)
-  const physics = new BoardPhysics(bullet)
+  const physics = new BoardPhysics(jolt)
   try {
     let runtime = reconcile(b, reconcile(before), before)
     let worst = 0
@@ -262,7 +259,7 @@ test('an upper socket pivots freely over a component post under torque', () => {
   const lower: Part = { id: 'post', model: 'wire_1', x: 36, y: 0, z: 36, turn: 0 }
   const upper: Part = { ...wire, boardId: undefined, y: 5, z: 36, studs: [{ pin: 0, x: 36, y: 5, z: 36 }] }
   const board = { ...scene(lower, upper), noBase: undefined }
-  const sim = new BoardPhysics(bullet)
+  const sim = new BoardPhysics(jolt)
   try {
     let runtime = reconcile(board)
     let worst = 0

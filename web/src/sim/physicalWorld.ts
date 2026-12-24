@@ -8,7 +8,7 @@ import { stopAtContacts } from '../shaftContacts'
 import { fields, coilTurns } from '../fields'
 import { grabForces } from '../grab'
 import { mechanicalForces, stepRotors } from '../mechanics'
-import { BoardPhysics, loadBullet } from '../render/physics'
+import { BoardPhysics, loadJolt } from '../render/physics'
 import type { Board, Part, PhysicalState, Readings } from '../types'
 import { validateRuntime } from '../worldModel'
 
@@ -20,7 +20,7 @@ export class PhysicalWorld {
   private physics?: BoardPhysics
   private layout?: Part[]
   private joints?: string
-  constructor(private readonly bullet: () => ReturnType<typeof loadBullet> = loadBullet) {}
+  constructor(private readonly jolt: () => ReturnType<typeof loadJolt> = loadJolt) {}
 
   async step(board: Board, state: PhysicalState, readings: Readings, paused = false) {
     const loads = new StudLoads()
@@ -68,7 +68,7 @@ export class PhysicalWorld {
     )
       return state
     if (mobile && this.layout !== board.parts) {
-      // Bullet keeps contact manifolds and hinge impulses between steps.
+      // Jolt keeps contact manifolds and hinge impulses between steps.
       // A released wire must not inherit the old hinge's collision history.
       const joints = JSON.stringify(
         board.parts.filter((p) => p.studs || p.free).map((p) => [p.id, p.studs, p.free]),
@@ -77,7 +77,7 @@ export class PhysicalWorld {
       this.layout = board.parts
       this.joints = joints
     }
-    if (mobile) this.physics ??= new BoardPhysics(await this.bullet())
+    if (mobile) this.physics ??= new BoardPhysics(await this.jolt())
     const rig = interfaces(board.parts)
     let runtime = state
     for (let i = 0; i < 3; i++) {

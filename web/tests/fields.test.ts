@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import test from 'node:test'
 import { devices } from '../src/board'
 import { fields, sampleFields } from '../src/fields'
 import { massProp } from '../src/geometry/colliders'
 import { stepRotors } from '../src/mechanics'
-import { loadBullet } from '../src/render/physics'
+import { loadJolt } from '../src/render/physics'
 import { PhysicalWorld } from '../src/sim/physicalWorld'
 import type { Board, Part, V3 } from '../src/types'
 import { reconcile } from '../src/worldModel'
@@ -216,8 +214,7 @@ test('a powered coil closes a real circuit contact as the submerged cell sinks a
   board.waterLevel = 35
   board.flow = [0, 0, 30]
   const state = reconcile(board)
-  const wasm = createRequire(import.meta.url).resolve('ammojs3/dist/ammo.wasm.wasm')
-  const world = new PhysicalWorld(() => loadBullet(readFileSync(wasm)))
+  const world = new PhysicalWorld(() => loadJolt())
   try {
     assert.equal(devices(board).find((d) => d.id === 'reed')?.kind, 'NONE')
     const runtime = await world.advance(board, state, { resistor: { voltage: 5, current: 0.05 } })

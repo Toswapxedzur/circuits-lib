@@ -1,16 +1,13 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { Quaternion, Ray, Vector3 } from 'three'
 import { aimGrab, beginGrab } from '../src/grab'
-import { loadBullet } from '../src/render/physics'
+import { loadJolt } from '../src/render/physics'
 import { PhysicalWorld } from '../src/sim/physicalWorld'
 import type { Board, Part } from '../src/types'
 import { cellPose, poseOf, reconcile } from '../src/worldModel'
 
-const bullet = loadBullet(
-  readFileSync(new URL('../node_modules/ammojs3/dist/ammo.wasm.wasm', import.meta.url)),
-)
+const jolt = loadJolt()
 function setup(extra: Partial<Part> = {}) {
   const part: Part = {
     id: 'item',
@@ -53,8 +50,8 @@ test('the picked point on a tumbling ejected cell follows the ray and wheel dept
   assert.deepEqual(moved.grab.local, hand.grab.local)
 })
 
-test('Bullet pulls and rotates at the original contact during pause, then releases under gravity', async (t) => {
-  const world = new PhysicalWorld(() => bullet)
+test('Jolt pulls and rotates at the original contact during pause, then releases under gravity', async (t) => {
+  const world = new PhysicalWorld(() => jolt)
   t.after(() => world.dispose())
   const { board, part } = setup()
   let state = reconcile(board)
@@ -79,7 +76,7 @@ test('Bullet pulls and rotates at the original contact during pause, then releas
 })
 
 test('a held body still collides with the board and cannot be pulled through it', async (t) => {
-  const world = new PhysicalWorld(() => bullet)
+  const world = new PhysicalWorld(() => jolt)
   t.after(() => world.dispose())
   const { board } = setup({
     model: 'battery_cell',

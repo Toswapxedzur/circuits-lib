@@ -139,7 +139,7 @@ export function socketKey(p: Part, pin: number, pts?: number[]) {
 }
 
 // Index occupied top posts once per immutable layout. Only these posts
-// need rotational clearance in Bullet. Unoccupied posts stay square.
+// need rotational clearance in Jolt. Unoccupied posts stay square.
 const matedCache = new WeakMap<Part[], Map<string, string>>()
 export function matedPosts(board: Board, p: Part) {
   let matches = matedCache.get(board.parts)

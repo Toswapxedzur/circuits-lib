@@ -12,8 +12,8 @@ import { bindStand, standBinding } from './stands'
 import type { Board, Part, RotorState, Readings } from './types'
 import { builtIn, poseOf, spinOf } from './worldModel'
 
-// Bullet does not resolve two kinematic objects. Sweep the rotating shapes
-// against nearby mounted geometry before passing the pose to Bullet.
+// Jolt does not resolve two kinematic objects. Sweep the rotating shapes
+// against nearby mounted geometry before passing the pose to Jolt.
 type Piece = ReturnType<typeof colliders>[number]
 const localBoxes = new WeakMap<Piece, OBB>()
 function localBox(piece: Piece) {

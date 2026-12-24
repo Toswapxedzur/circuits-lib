@@ -2,9 +2,8 @@ import { connectTerminal, disconnectTerminal } from '../src/terminalEdit'
 import { drop } from '../src/construction'
 import { movingPost, overload, dynamicFixture } from '../tests/dynamicFixture'
 import { twoPanels } from '../tests/studFixture'
-import { readFileSync } from 'node:fs'
 import { PhysicalWorld } from '../src/sim/physicalWorld'
-import { loadBullet } from '../src/render/physics'
+import { loadJolt } from '../src/render/physics'
 import { placementPlanesFixture } from '../tests/placementPlanesFixture'
 import { fitFixture } from '../tests/fitFixture'
 import { mountFixture } from '../tests/mountFixture'
@@ -220,6 +219,56 @@ const cases: [Board, number][] = [
 ]
 
 const wasm = await createSolver()
+// Time identical local workloads without socket latency or solver startup.
+async function benchmark() {
+  const engine = await loadJolt()
+  for (let round = 0; round < 6; round++) {
+    let ticks = 0,
+      mobile = 0,
+      mobileMs = 0
+    const start = performance.now()
+    for (const [board, count] of cases) {
+      const world = new PhysicalWorld(async () => engine)
+      const live = new Live(wasm, world)
+      const charges: Charges = {},
+        lights: Record<string, number> = {}
+      try {
+        const t = performance.now()
+        live.configure(board)
+        let dynamic = false
+        for (let i = 0; i < count; i++) {
+          const { readings, runtime } = await live.solve(charges, lights)
+          if (runtime && Object.keys(runtime.bodies).length) dynamic = true
+          for (const [id, r] of Object.entries(readings)) {
+            if (r.charge !== undefined) charges[id] = r.charge
+            if (r.light !== undefined) lights[id] = r.light
+          }
+        }
+        ticks += count
+        if (dynamic) {
+          mobile += count
+          mobileMs += performance.now() - t
+        }
+      } finally {
+        world.dispose()
+      }
+    }
+    console.log(
+      JSON.stringify({
+        round,
+        scenarios: cases.length,
+        ticks,
+        ms: performance.now() - start,
+        mobile,
+        mobileMs,
+      }),
+    )
+  }
+}
+if (process.argv[2] === '--benchmark') {
+  await benchmark()
+  process.exit(0)
+}
 const socket = new WebSocket(process.argv[2] ?? 'ws://127.0.0.1:4876/ws')
 const closed = new AbortController()
 socket.onclose = socket.onerror = () => closed.abort()
@@ -245,12 +294,8 @@ try {
   let revision = -1
   for (const [board, count] of cases) {
     const plan = clientDevices(board)
-    const live = new Live(
-      wasm,
-      new PhysicalWorld(() =>
-        loadBullet(readFileSync(new URL('../node_modules/ammojs3/dist/ammo.wasm.wasm', import.meta.url))),
-      ),
-    )
+    const world = new PhysicalWorld()
+    const live = new Live(wasm, world)
     live.configure(board)
     const charges: Charges = {}
     const lights: Record<string, number> = {}
@@ -356,6 +401,7 @@ try {
         }
       }
     }
+    world.dispose()
     console.log(board.title, { ticks: count, maxError })
   }
 } finally {

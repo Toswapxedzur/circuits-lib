@@ -62,7 +62,7 @@ type Frame = {
 }
 const up = new Vector3(0, 1, 0)
 
-// Bullet supplies impulses, velocity and free yaw. After the step, close its
+// Jolt supplies impulses, velocity and free yaw. After the step, close its
 // small integration residuals (also after a taut cable has moved a board).
 // Solve in model space so no correction survives as an offset to a saved pin.
 export function projectStuds(board: Board, bodies: Record<string, BodyState>) {

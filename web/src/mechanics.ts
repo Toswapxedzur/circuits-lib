@@ -65,7 +65,7 @@ export function inertia(p: Part) {
   return (inertia[axis] / mass + d2) * massOf(p) * inertiaScale
 }
 
-// A horizontal hinge or shaft can have an off-axis center of mass. Bullet
+// A horizontal hinge or shaft can have an off-axis center of mass. Jolt
 // handles gravity on loose bodies. Fixed pivots see only its axial moment.
 function weightTorque(board: Board, p: Part) {
   const axis = axisIndex(p)

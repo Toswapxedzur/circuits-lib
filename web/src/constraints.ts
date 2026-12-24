@@ -69,7 +69,7 @@ export function reactToContacts(rig: Rig, spins: Spins, impulses: Map<Part, numb
   for (const [part, impulse] of impulses) drive(rig, part, spins).apply(impulse)
 }
 
-// Bullet supplies the free step, including gravity and collisions. Remove
+// Jolt supplies the free step, including gravity and collisions. Remove
 // forbidden motion before committing the checkpoint. A guide never drives
 // the body along the rail. End stops only cancel outward velocity.
 export function constrainBodies(

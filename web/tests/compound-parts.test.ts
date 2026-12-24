@@ -1,13 +1,10 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import test from 'node:test'
 import { colliders, massProp } from '../src/geometry/colliders'
-import { BoardPhysics, loadBullet } from '../src/render/physics'
+import { BoardPhysics, loadJolt } from '../src/render/physics'
 import type { Board, Part, V3 } from '../src/types'
 
-const binary = readFileSync(createRequire(import.meta.url).resolve('ammojs3/dist/ammo.wasm.wasm'))
-const bullet = await loadBullet(binary)
+const jolt = await loadJolt()
 const tick = 1 / 60
 const at = { x: 48, y: 12, z: 48, turn: 0 }
 const board = (...parts: Part[]): Board => ({ mode: '3d', cols: 13, rows: 9, title: '', gravity: 0, parts })
@@ -18,7 +15,7 @@ function reading(device: Record<string, number>): Board['runtime'] {
 // The wire starts just outside a moving head. With zero gravity, only contact
 // can displace it. Keep the parts array identical across instrument updates.
 function touches(part: Part, [x, y, z]: V3, before: Board['runtime'], after: Board['runtime']) {
-  const scene = new BoardPhysics(bullet)
+  const scene = new BoardPhysics(jolt)
   try {
     const probe: Part = { id: 'probe', model: 'wire_1', loose: true, turn: 0, x: at.x + x, y, z: at.z + z }
     const b = board(part, probe)
@@ -56,7 +53,7 @@ for (const loose of [false, true]) {
 }
 
 test('removing a tube insert removes its contacts and inertia without relaunching a loose stand', () => {
-  const scene = new BoardPhysics(bullet)
+  const scene = new BoardPhysics(jolt)
   try {
     const tube: Part = { ...at, id: 'device', model: 'tube_24' }
     assert.ok(massProp(tube.model, true).mass < massProp(tube.model).mass)

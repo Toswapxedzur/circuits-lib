@@ -26,7 +26,7 @@ export function motionAt(board: Board, p: Part, point: V) {
   return { velocity, angular }
 }
 
-// Retain each contributor's own wrench for load testing. Bullet consumes
+// Retain each contributor's own wrench for load testing. Jolt consumes
 // only the resultant on its body, expressed about the compound's mass center.
 export function applyLoad(board: Board, forces: Record<string, Wrench>, p: Part, f: V, t: V, point?: V) {
   const root = carrier(board, p)

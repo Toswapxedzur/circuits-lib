@@ -1,10 +1,9 @@
 import { drive } from '../src/emitterPower'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { sweep } from './motionFixture'
 import { Live } from '../src/sim/live'
-import { loadBullet } from '../src/render/physics'
+import { loadJolt } from '../src/render/physics'
 import { PhysicalWorld } from '../src/sim/physicalWorld'
 import { createSolver } from '../src/sim/spice'
 import { reconcile, validateDynamics, validateRuntime } from '../src/worldModel'
@@ -13,11 +12,9 @@ import { devices } from '../src/board'
 import { insertModule } from '../src/modules'
 import type { Board, Part } from '../src/types'
 
-const bullet = loadBullet(
-  readFileSync(new URL('../node_modules/ammojs3/dist/ammo.wasm.wasm', import.meta.url)),
-)
+const jolt = loadJolt()
 const engine = await createSolver()
-const live = new Live(engine, new PhysicalWorld(() => bullet))
+const live = new Live(engine, new PhysicalWorld(() => jolt))
 
 test('the meter follows the same reflected beam on the same frame as the visible spot', async () => {
   const board = sweep()

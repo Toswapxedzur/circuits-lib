@@ -1,20 +1,17 @@
 import { fields } from '../src/fields'
 import { groundY, supportHeight } from '../src/scenery'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import test from 'node:test'
 import { Vector3 } from 'three'
 import type { Board, Part } from '../src/types'
-import { BoardPhysics, loadBullet } from '../src/render/physics'
+import { BoardPhysics, loadJolt } from '../src/render/physics'
 import { defaultPanel } from '../src/panels'
 import { panelMass } from '../src/panelPayload'
 import { massProp } from '../src/geometry/colliders'
 import { PhysicalWorld } from '../src/sim/physicalWorld'
 import { poseOf, reconcile } from '../src/worldModel'
 
-const binary = readFileSync(createRequire(import.meta.url).resolve('ammojs3/dist/ammo.wasm.wasm'))
-const bullet = await loadBullet(binary)
+const jolt = await loadJolt()
 const fixed: Part = { id: 'panel', model: 'baseboard', turn: 0, x: 0, y: 0, z: 0, panel: defaultPanel }
 const loose: Part = { ...fixed, loose: true, y: 9, panel: { ...defaultPanel, fixed: false, faces: 2 } }
 const scene = (...parts: Part[]): Board => ({
@@ -30,7 +27,7 @@ const near = (a: number, b: number, tolerance = 0.05) =>
   assert.ok(Math.abs(a - b) < tolerance, a + ' expected near ' + b)
 
 test('a fixed board supports a cell on its studs but has no collision across a missing row', () => {
-  const physics = new BoardPhysics(bullet)
+  const physics = new BoardPhysics(jolt)
   const board = scene({ ...fixed, panel: { ...defaultPanel, holes: [4, 5, 6, 7] } }, cell, {
     ...cell,
     id: 'other',
@@ -49,7 +46,7 @@ test('a fixed board supports a cell on its studs but has no collision across a m
 
 test('board mass tracks missing cells and bottom posts support a free board above the glass', () => {
   near(massProp('baseboard', false, { ...loose.panel!, holes: [1, 5, 9] }).volume, 9 * (288 + 18))
-  const physics = new BoardPhysics(bullet)
+  const physics = new BoardPhysics(jolt)
   const board = scene(loose)
   physics.update(board, 0)
   near(physics.poses.get('panel')!.elements[13], 9)
@@ -64,7 +61,7 @@ test('a mounted payload on the underside is part of one rigid body and can act a
       ({ id: 'foot' + z, x: 0, z, y: 0, turn: 0, model: 'resistor', boardId: loose.id, under: true }) as Part,
   )
   const board = scene(loose, ...feet)
-  const physics = new BoardPhysics(bullet)
+  const physics = new BoardPhysics(jolt)
   assert.ok(panelMass(board, loose).mass > panelMass(scene(loose), loose).mass)
   for (let i = 0; i < 300; i++) physics.update(board, 1 / 60)
   assert.equal(physics.bodyCount, 2)
@@ -78,7 +75,7 @@ test('a mounted payload on the underside is part of one rigid body and can act a
 test('the spring can lift, rotate and release a loaded board without leaving static colliders behind', async () => {
   const payload: Part = { id: 'load', model: 'resistor', x: 0, z: 12, y: 0, turn: 0, boardId: loose.id }
   const held = scene({ ...loose, grab: { local: [18, 0, 12], target: [40, 25, 20], turn: 1 } }, payload)
-  const simulation = new PhysicalWorld(async () => bullet)
+  const simulation = new PhysicalWorld(async () => jolt)
   let runtime = reconcile(held)
   for (let i = 0; i < 40; i++) runtime = await simulation.advance(held, runtime, {})
   const pose = poseOf({ ...held, runtime }, loose)

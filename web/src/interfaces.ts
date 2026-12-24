@@ -87,7 +87,7 @@ export function compileInterfaces(parts: Part[], profiles: Profiles): Rig {
     for (const port of profiles.get(p.model) ?? []) {
       if (p.ejected || (port.kind === 'socket' && (p.joint || p.driver || (p.axis && p.axis !== 'y'))))
         continue
-      // Whole-part rotation uses Part.axis in rendering, inertia and Bullet.
+      // Whole-part rotation uses Part.axis in rendering, inertia and Jolt.
       // Require the same local axis for any authored spinning interface.
       if (port.kind === 'wheel' || port.kind === 'gear' || port.kind === 'pulley') {
         const index = p.axis === 'x' ? 0 : p.axis === 'z' ? 2 : 1

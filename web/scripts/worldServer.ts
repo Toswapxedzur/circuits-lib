@@ -1,11 +1,9 @@
 // Private line protocol with WorldWorker.java. No socket, files or client
 // scripts are evaluated. Java validates designs and owns room checkpoints.
-import { readFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { finishSample } from '../src/expansion'
 import { fitsStuds } from '../src/cables'
 import { devices, invalidPlacementIndex } from '../src/board'
-import { loadBullet } from '../src/render/physics'
 import { PhysicalWorld } from '../src/sim/physicalWorld'
 import type { Board, PhysicalState, Readings } from '../src/types'
 import { reconcile, validateDynamics, validateRuntime } from '../src/worldModel'
@@ -25,12 +23,6 @@ const rooms = new Map<string, PhysicalWorld>()
 // per room, never a retained ray scene. Reuse requires identical inputs.
 const layouts = new WeakMap<PhysicalWorld, { key: string; parts: Board['parts'] }>()
 const plans = new WeakMap<PhysicalWorld, { key: string; devices: ReturnType<typeof devices> }>()
-let ready: ReturnType<typeof loadBullet> | undefined
-const bullet = () =>
-  (ready ??= loadBullet(
-    readFileSync(new URL('../node_modules/ammojs3/dist/ammo.wasm.wasm', import.meta.url)),
-  ))
-
 async function compute(request: Request) {
   const { room, board, previous, readings, physics } = request
   if (request.dispose) {
@@ -42,7 +34,7 @@ async function compute(request: Request) {
   if (board.parts.some((p) => !fitsStuds(board, p))) throw Error('Invalid stud position')
   validateRuntime(previous ?? board, request.runtime)
   let world = rooms.get(room)
-  if (!world) rooms.set(room, (world = new PhysicalWorld(bullet)))
+  if (!world) rooms.set(room, (world = new PhysicalWorld()))
   // Validation runs on every request. Only reuse immutable geometry after
   // an exact value match so layout indexes survive JSON round trips.
   const layout = layouts.get(world)

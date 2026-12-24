@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { Ray, Vector3 } from 'three'
 import { devices, invalidPlacementIndex, snap } from '../src/board'
@@ -8,7 +7,7 @@ import { compileInterfaces, interfaces, type Port, type Profiles } from '../src/
 import { stepRotors } from '../src/mechanics'
 import { connected, neighbors } from '../src/modules'
 import { placeAlongRay } from '../src/placementRay'
-import { BoardPhysics, loadBullet } from '../src/render/physics'
+import { BoardPhysics, loadJolt } from '../src/render/physics'
 import { Live } from '../src/sim/live'
 import { PhysicalWorld } from '../src/sim/physicalWorld'
 import { createSolver } from '../src/sim/spice'
@@ -107,11 +106,9 @@ test('real powered rotor stops on the blade, raises current and can back out or 
   close(released.runtime!.rotors.drive.angle, released.runtime!.rotors.hub.angle)
 })
 
-test('Bullet collision imparts motion to a loose part and returns a reaction through the shaft', async () => {
-  const bullet = await loadBullet(
-    readFileSync(new URL('../node_modules/ammojs3/dist/ammo.wasm.wasm', import.meta.url)),
-  )
-  const scene = new BoardPhysics(bullet)
+test('Jolt collision imparts motion to a loose part and returns a reaction through the shaft', async () => {
+  const jolt = await loadJolt()
+  const scene = new BoardPhysics(jolt)
   try {
     const board = hybridFixture()
     board.gravity = 0
@@ -234,13 +231,11 @@ test('wheel traction respects contact, friction limit and reaction on wheel', ()
 })
 
 test('a fresh JSON layout each tick preserves motion and loose impact impulses', async () => {
-  const bullet = await loadBullet(
-    readFileSync(new URL('../node_modules/ammojs3/dist/ammo.wasm.wasm', import.meta.url)),
-  )
+  const jolt = await loadJolt()
   const board = impactFixture()
   assert.equal(invalidPlacementIndex(board), -1)
   const simulate = async (copy: boolean) => {
-    const world = new PhysicalWorld(async () => bullet)
+    const world = new PhysicalWorld(async () => jolt)
     let state = reconcile(board)
     try {
       for (let i = 0; i < 7; i++) {

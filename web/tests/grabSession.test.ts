@@ -51,7 +51,7 @@ test('grab edits preserve in-flight motion, wake a resting worker and stay out o
   assert.equal(s.get().runtime, moved)
 })
 
-test('the cloud Bullet worker carries momentum from a paused grab into the released checkpoint', () => {
+test('the cloud Jolt worker carries momentum from a paused grab into the released checkpoint', () => {
   function advance(board: Board, previous: Board, runtime: PhysicalState): PhysicalState {
     const result = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/worldServer.ts'], {
       cwd: new URL('..', import.meta.url),

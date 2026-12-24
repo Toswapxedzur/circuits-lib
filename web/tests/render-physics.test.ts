@@ -1,22 +1,19 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import test from 'node:test'
 import * as T from 'three'
 import type { Board, Part, V3, Wrench } from '../src/types'
-import { BoardPhysics, createEntityWorld, loadBullet } from '../src/render/physics'
+import { BoardPhysics, createEntityWorld, loadJolt } from '../src/render/physics'
 import { PhysicalWorld } from '../src/sim/physicalWorld'
 import { reconcile } from '../src/worldModel'
 
-const binary = readFileSync(createRequire(import.meta.url).resolve('ammojs3/dist/ammo.wasm.wasm'))
-const bullet = await loadBullet(binary)
+const jolt = await loadJolt()
 const half = new T.Vector3(9.5, 3, 3)
 const holder: Part = { id: 'source', model: 'battery', turn: 0, x: 24, y: 0, z: 24, ejected: true }
 const board = (...parts: Part[]): Board => ({ mode: '3d', cols: 13, rows: 9, title: 'Physics', parts })
 const tick = 1 / 60
 
 test('fixed clock caps lag at five steps, gravity advances twice per step without an electrical frame', () => {
-  const world = createEntityWorld(bullet)
+  const world = createEntityWorld(jolt)
   const body = world.addBox(half, new T.Matrix4().makeRotationX(0.43).setPosition(5, 20, 7), 1.2)
   assert.equal(world.step(tick / 2), 0)
   assert.equal(world.step(tick / 2), 1)
@@ -25,14 +22,14 @@ test('fixed clock caps lag at five steps, gravity advances twice per step withou
   assert.ok(Math.abs(pose.elements[6] - Math.sin(0.43)) < 1e-6)
   assert.equal(world.step(10), 5)
   assert.equal(world.step(0), 0)
-  assert.ok(Math.abs(body.rigid.getLinearVelocity().y() + 3) < 1e-6)
+  assert.ok(Math.abs(body.GetLinearVelocity().GetY() + 3) < 1e-6)
   world.remove(body)
   assert.equal(world.bodyCount, 0)
   world.dispose()
 })
 
 test('a 1.2-mass cell falls onto a 28-degree ramp, rotates to match it, and sleeps in contact', () => {
-  const world = createEntityWorld(bullet)
+  const world = createEntityWorld(jolt)
   const angle = (28 * Math.PI) / 180
   const ramp = new T.Matrix4().makeRotationZ(angle).setPosition(0, 22, 0)
   world.addBox(new T.Vector3(38, 1, 12), ramp)
@@ -41,13 +38,13 @@ test('a 1.2-mass cell falls onto a 28-degree ramp, rotates to match it, and slee
   const local = ramp.clone().invert().multiply(world.pose(cell, new T.Matrix4()))
   assert.ok(Math.abs(local.elements[13] - 4) < 0.001, 'ramp thickness + cell height')
   assert.ok(local.elements[0] > 0.9999 && local.elements[5] > 0.9999, 'aligned with ramp')
-  assert.equal(cell.rigid.isActive(), false)
+  assert.equal(cell.IsActive(), false)
   world.dispose()
   assert.equal(world.bodyCount, 0)
 })
 
 test('ejected cells follow their own full pose across edits and release all bodies on reinsertion or deletion', () => {
-  const scene = new BoardPhysics(bullet)
+  const scene = new BoardPhysics(jolt)
   const on = board(holder)
   const off = board({ ...holder, ejected: false })
   scene.update(off, tick)
@@ -86,7 +83,7 @@ test('ejected cells follow their own full pose across edits and release all bodi
 })
 
 test('rotated holders launch along their local axis and each loose cell is independent', () => {
-  const scene = new BoardPhysics(bullet)
+  const scene = new BoardPhysics(jolt)
   const b = board(holder, { ...holder, id: 'other', turn: 1, x: 96, z: 72 })
   scene.update(b, 0)
   const pose = scene.poses.get('other')!
@@ -102,7 +99,7 @@ test('rotated holders launch along their local axis and each loose cell is indep
 })
 
 test('the 3 V holder ejects one cell, keeps it across edits and accepts reinsertion', () => {
-  const scene = new BoardPhysics(bullet)
+  const scene = new BoardPhysics(jolt)
   const p = { ...holder, model: 'battery_3v' }
   scene.update(board(p), tick)
   const pose = scene.poses.get(p.id)
@@ -116,7 +113,7 @@ test('the 3 V holder ejects one cell, keeps it across edits and accepts reinsert
 })
 
 test('changing gravity in flight preserves the loose body and immediately changes acceleration', () => {
-  const scene = new BoardPhysics(bullet)
+  const scene = new BoardPhysics(jolt)
   const zero = { ...board(holder), gravity: 0 }
   const strong = { ...zero, gravity: 4 }
   scene.update(zero, 0)
@@ -133,7 +130,7 @@ test('changing gravity in flight preserves the loose body and immediately change
 const loose: Part = { id: 'free', model: 'wire_1', turn: 1, x: 48, y: 0, z: 36, loose: true }
 
 test('an oversized magnet can balance on a one-post plate', () => {
-  const scene = new BoardPhysics(bullet)
+  const scene = new BoardPhysics(jolt)
   const tiny = { ...board({ ...loose, x: 0, z: 0, model: 'magnet' }), cols: 1, rows: 1 }
   for (let i = 0; i < 300; i++) scene.update(tiny, tick)
   const [x, y, z] = scene.advance(tiny, 0).free.position
@@ -142,7 +139,7 @@ test('an oversized magnet can balance on a one-post plate', () => {
 })
 
 test('shrinking the plate and loading a checkpoint preserve off-board poses, speeds and spin', () => {
-  const scene = new BoardPhysics(bullet)
+  const scene = new BoardPhysics(jolt)
   const design = board({ ...loose, model: 'cover' }, holder)
   const bodies = { ...scene.advance(design, 0) }
   bodies.free = { ...bodies.free, position: [132, 24, 28], velocity: [-2, 3, 1], angular: [1, 2, 3] }
@@ -155,7 +152,7 @@ test('shrinking the plate and loading a checkpoint preserve off-board poses, spe
   assert.deepEqual(resized.free, bodies.free)
   assert.deepEqual(resized.source, bodies.source)
   assert.deepEqual(runtime, previous)
-  const restored = new BoardPhysics(bullet)
+  const restored = new BoardPhysics(jolt)
   assert.deepEqual(restored.advance(small, 0), resized)
   assert.ok(scene.advance(small, tick).free.position[1] > 24)
   scene.dispose()
@@ -163,7 +160,7 @@ test('shrinking the plate and loading a checkpoint preserve off-board poses, spe
 })
 
 test('launch velocity is applied once and a wrench acts throughout the fixed ticks', () => {
-  const scene = new BoardPhysics(bullet)
+  const scene = new BoardPhysics(jolt)
   const b = { ...board({ ...loose, mass: 2, impulse: [2, 0, -1] }), gravity: 0 }
   const start = scene.advance(b, 0).free
   assert.deepEqual(start.position, [48, 12, 36])
@@ -181,8 +178,8 @@ test('launch velocity is applied once and a wrench acts throughout the fixed tic
 })
 
 test('restoring model origins, full rotations and velocities resumes free and ejected bodies', () => {
-  const scene = new BoardPhysics(bullet)
-  const restored = new BoardPhysics(bullet)
+  const scene = new BoardPhysics(jolt)
+  const restored = new BoardPhysics(jolt)
   const design = board({ ...loose, model: 'mirror', impulse: [2, 3, 0] }, holder)
   const bodies = scene.advance(design, 3 * tick, { free: { force: [0, 0, 0], torque: [24, 0, 13] } })
   const b: Board = {
@@ -212,7 +209,7 @@ test('restoring model origins, full rotations and velocities resumes free and ej
 test('a cell lands on a fan blade or on the exposed mount as the rotor turns', () => {
   const fan: Part = { id: 'fan', x: 36, y: 0, z: 36, model: 'fan', turn: 0, motor: true }
   const cell: Part = { ...loose, y: 16, model: 'battery_cell', restitution: 0 }
-  const scene = new BoardPhysics(bullet)
+  const scene = new BoardPhysics(jolt)
   const b = board(fan, cell)
   for (const [angle, expected] of [
     [0, 22],
@@ -229,7 +226,7 @@ test('a cell lands on a fan blade or on the exposed mount as the rotor turns', (
 })
 
 test('material density controls acceleration and contact overrides affect sliding and bounce', () => {
-  const scene = new BoardPhysics(bullet)
+  const scene = new BoardPhysics(jolt)
   const steel = { ...loose, id: 'steel', material: 'steel' as const }
   const wood = { ...loose, id: 'wood', x: 96, material: 'wood' as const }
   const push: Wrench = { force: [10, 0, 0], torque: [0, 0, 0] }
@@ -248,7 +245,7 @@ test('material density controls acceleration and contact overrides affect slidin
 })
 
 test('a driven loose assembly exports only its free rotation and carries its moving children', () => {
-  const scene = new BoardPhysics(bullet)
+  const scene = new BoardPhysics(jolt)
   const shaft: Part = { ...loose, axis: 'x', joint: 'shaft' }
   const fan: Part = { ...loose, id: 'fan', x: 96, model: 'fan', motor: true, impulse: [2, 0, 0] }
   const b = { ...board(shaft, fan), gravity: 0 }
@@ -280,7 +277,7 @@ test('zero gravity lets launches coast beyond all four edges and above the plate
     [0, 120, 0],
   ]
   for (const impulse of launches) {
-    const scene = new BoardPhysics(bullet)
+    const scene = new BoardPhysics(jolt)
     const b = { ...board({ ...loose, impulse }), gravity: 0 }
     try {
       const start = scene.advance(b, 0).free
@@ -295,7 +292,7 @@ test('zero gravity lets launches coast beyond all four edges and above the plate
 })
 
 test('a part crossing a narrow plate lands on the ground even beside a wider accessory', () => {
-  const scene = new BoardPhysics(bullet)
+  const scene = new BoardPhysics(jolt)
   const b: Board = {
     ...board(
       { id: 'guide', model: 'guide', loose: true, x: 0, y: 0, z: 0, turn: 0 },
@@ -315,7 +312,7 @@ test('a part crossing a narrow plate lands on the ground even beside a wider acc
 })
 
 test('resizing wakes a sleeping cell to fall the slab thickness, leaving a distant cell undisturbed', () => {
-  const scene = new BoardPhysics(bullet)
+  const scene = new BoardPhysics(jolt)
   const cell = { ...loose, model: 'battery_cell', restitution: 0 }
   const b = board(cell, { ...cell, id: 'far', x: -5000, z: 7000, impulse: [0, -120, 0] })
   try {
@@ -345,7 +342,7 @@ function launch(model: string, x: number): Board {
 }
 
 test('growing a plate underneath a sleeping resistor raises it onto the new surface', () => {
-  const scene = new BoardPhysics(bullet)
+  const scene = new BoardPhysics(jolt)
   const small = launch('resistor', 24)
   const large = { ...small, cols: 16 }
   let runtime = reconcile(small)
@@ -359,7 +356,10 @@ test('growing a plate underneath a sleeping resistor raises it onto the new surf
     assert.ok(before.position[0] > 60 && Math.abs(before.position[1] + 1) < 0.01)
     const after = advance(large, 0)
     assert.ok(Math.abs(after.position[1] - 1) < 0.01)
-    assert.deepEqual(after, { ...before, position: [before.position[0], after.position[1], before.position[2]] })
+    assert.deepEqual(after, {
+      ...before,
+      position: [before.position[0], after.position[1], before.position[2]],
+    })
     for (let i = 0; i < 600; i++) advance(large, tick)
     assert.ok(Math.abs(runtime.bodies.free.position[1] - 1) < 0.01)
   } finally {
@@ -368,7 +368,7 @@ test('growing a plate underneath a sleeping resistor raises it onto the new surf
 })
 
 test('slab clearance uses the overlapping pieces and preserves motion at the edge', () => {
-  const scene = new BoardPhysics(bullet)
+  const scene = new BoardPhysics(jolt)
   const b = { ...launch('wire_2', 18), rows: 4 }
   b.parts.push({ ...loose, id: 'corner', model: 'battery_cell' })
   const runtime = reconcile(b)
@@ -396,13 +396,13 @@ test('slab clearance uses the overlapping pieces and preserves motion at the edg
 test('a fresh physics world restores a grounded wire on top of an expanded plate', async () => {
   const small = launch('wire_2', 18)
   const large = { ...small, cols: 16 }
-  let world = new PhysicalWorld(async () => bullet)
+  let world = new PhysicalWorld(async () => jolt)
   let state = reconcile(small)
   try {
     for (let i = 0; i < 135; i++) state = await world.advance(small, state, {})
     assert.ok(Math.abs(state.bodies.free.position[1] + 1) < 0.01)
     world.dispose()
-    world = new PhysicalWorld(async () => bullet)
+    world = new PhysicalWorld(async () => jolt)
     state = reconcile(large, state, small)
     for (let i = 0; i < 200; i++) state = await world.advance(large, state, {})
     assert.ok(Math.abs(state.bodies.free.position[1] - 1) < 0.01)
@@ -413,7 +413,7 @@ test('a fresh physics world restores a grounded wire on top of an expanded plate
 })
 
 test('a cell sliding on the ground transfers momentum to another cell outside the plate', () => {
-  const scene = new BoardPhysics(bullet)
+  const scene = new BoardPhysics(jolt)
   const cell = { ...loose, model: 'battery_cell', free: true, y: 1, friction: 0, restitution: 0 }
   const b = board({ ...cell, x: 180, impulse: [30, 0, 0] }, { ...cell, id: 'target', x: 204 })
   try {
@@ -422,6 +422,45 @@ test('a cell sliding on the ground transfers momentum to another cell outside th
     assert.ok(free.velocity[0] < 25 && target.velocity[0] > 5)
     assert.ok(Math.abs(free.velocity[0] + target.velocity[0] - 30) < 0.01)
     assert.ok(target.position[0] > 204)
+  } finally {
+    scene.dispose()
+  }
+})
+
+test('restoring a fast checkpoint preserves both speeds above Jolt defaults', () => {
+  const scene = new BoardPhysics(jolt)
+  try {
+    const b = { ...board(loose), gravity: 0 }
+    const bodies = scene.advance(b, 0)
+    const fast = { ...bodies.free, velocity: [800, 0, 0] as V3, angular: [0, 120, 0] as V3 }
+    const result = scene.advance(
+      { ...b, runtime: { rotors: {}, reeds: {}, bodies: { free: fast } } },
+      tick,
+    ).free
+    assert.ok(Math.abs(result.velocity[0] - 800) < 1e-4)
+    assert.ok(Math.abs(result.angular[1] - 120) < 1e-4)
+  } finally {
+    scene.dispose()
+  }
+})
+
+test('adding a large jumper layout grows the native world without resetting a moving part', () => {
+  const scene = new BoardPhysics(jolt)
+  try {
+    const flying = { ...loose, impulse: [12, 0, 0] as V3, y: 120 }
+    const before = scene.advance({ ...board(flying), gravity: 0 }, tick).free
+    const leads: Part[] = Array.from({ length: 180 }, (_, i) => ({
+      id: 'j' + i,
+      model: 'jumper',
+      turn: 0,
+      x: 36 + 84 * (i % 15),
+      z: 36 + 84 * Math.floor(i / 15),
+      y: 0,
+    }))
+    const after = scene.advance({ ...board(...leads, flying), cols: 125, rows: 98, gravity: 0 }, tick).free
+    assert.ok(scene.bodyCount > 16384)
+    assert.ok(Math.abs(after.position[0] - before.position[0] - 12 * tick) < 1e-4)
+    assert.deepEqual(after.velocity, before.velocity)
   } finally {
     scene.dispose()
   }

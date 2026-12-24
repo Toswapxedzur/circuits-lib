@@ -13,9 +13,9 @@
   },
   "dependencies": {
     "@fontsource-variable/nunito-sans": "5.3.1",
-    "ammojs3": "0.0.11",
     "eecircuit-engine": "1.9.0",
     "idb": "8.0.4",
+    "jolt-physics": "1.1.2",
     "lucide-react": "1.94.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
