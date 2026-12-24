@@ -1,0 +1,9995 @@
+{
+  "5": {
+    "name": "Clutch",
+    "model": "view_5",
+    "contacts": [
+      {
+        "signal": "Coil A",
+        "stud": [
+          -12,
+          4,
+          12
+        ],
+        "socket": [
+          -12,
+          0,
+          12
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "Coil B",
+        "stud": [
+          12,
+          4,
+          12
+        ],
+        "socket": [
+          12,
+          0,
+          12
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board",
+      "frame0",
+      "frame0"
+    ],
+    "usage": "Energize either way to couple the two shafts. Remove power to release. Snap the fixed coil strip to the board. Two captive bearings retain the hubs. Pass pillars through the board at (0, ±24) into Y 0..4 sockets. Separate shaft ends on Z at X 0, Y 16 stop at Z ±6.",
+    "physics": true,
+    "pillarMouths": [
+      {
+        "at": [
+          0,
+          0,
+          -24
+        ],
+        "normal": [
+          0,
+          -1,
+          0
+        ],
+        "depth": 4
+      },
+      {
+        "at": [
+          0,
+          0,
+          24
+        ],
+        "normal": [
+          0,
+          -1,
+          0
+        ],
+        "depth": 4
+      }
+    ],
+    "motionGroups": [
+      {
+        "role": "input",
+        "axis": "Z",
+        "pivot": [
+          0,
+          16,
+          -24
+        ],
+        "elements": [
+          [
+            0,
+            8
+          ],
+          [
+            16,
+            26
+          ],
+          [
+            36,
+            51
+          ],
+          [
+            87,
+            95
+          ]
+        ],
+        "quads": [
+          [
+            0,
+            512
+          ],
+          [
+            1024,
+            1648
+          ],
+          [
+            1744,
+            1936
+          ]
+        ]
+      },
+      {
+        "role": "output",
+        "axis": "Z",
+        "pivot": [
+          0,
+          16,
+          24
+        ],
+        "elements": [
+          [
+            8,
+            16
+          ],
+          [
+            26,
+            36
+          ],
+          [
+            114,
+            122
+          ]
+        ],
+        "quads": [
+          [
+            512,
+            1024
+          ],
+          [
+            2032,
+            2224
+          ]
+        ]
+      }
+    ]
+  },
+  "shaft2": {
+    "name": "Disc brake",
+    "model": "view_shaft2",
+    "contacts": [
+      {
+        "signal": "Coil A",
+        "stud": [
+          -12,
+          4,
+          0
+        ],
+        "socket": [
+          -12,
+          0,
+          0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "Coil B",
+        "stud": [
+          12,
+          4,
+          0
+        ],
+        "socket": [
+          12,
+          0,
+          0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board",
+      "frame0"
+    ],
+    "usage": "Energize either way to close both pads by 1 px. Remove power to release. Snap the caliper strip to the board. Seat a pillar through the board at (0, −24) into Y 0..4. Its captive journal retains the disc. The Z shaft at X 0, Y 16 transmits torque only.",
+    "physics": true,
+    "pillarMouths": [
+      {
+        "at": [
+          0,
+          0,
+          -24
+        ],
+        "normal": [
+          0,
+          -1,
+          0
+        ],
+        "depth": 4
+      }
+    ],
+    "motionGroups": [
+      {
+        "role": "disc",
+        "axis": "Z",
+        "pivot": [
+          0,
+          16,
+          0
+        ],
+        "elements": [
+          [
+            32,
+            42
+          ],
+          [
+            69,
+            77
+          ]
+        ],
+        "quads": [
+          [
+            0,
+            256
+          ],
+          [
+            352,
+            544
+          ]
+        ]
+      },
+      {
+        "role": "rear pad",
+        "axis": "Z",
+        "pivot": [
+          0,
+          9,
+          -2
+        ],
+        "elements": [
+          [
+            42,
+            44
+          ]
+        ],
+        "quads": []
+      },
+      {
+        "role": "front pad",
+        "axis": "Z",
+        "pivot": [
+          0,
+          9,
+          2
+        ],
+        "elements": [
+          [
+            44,
+            46
+          ]
+        ],
+        "quads": []
+      }
+    ]
+  },
+  "48": {
+    "name": "Rail turntable",
+    "model": "view_48",
+    "contacts": [
+      {
+        "signal": "Motor A",
+        "stud": [
+          -12,
+          -24,
+          108
+        ],
+        "socket": [
+          -12,
+          -28,
+          108
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "Motor B",
+        "stud": [
+          12,
+          -24,
+          108
+        ],
+        "socket": [
+          12,
+          -28,
+          108
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "frame0",
+      "frame0",
+      "frame0",
+      "frame0"
+    ],
+    "usage": "A positive relative to B turns clockwise from above. Reverse to turn back. Stop and lock at alignment before moving the train. Strip Y -28, stud tops Y -23. Four fixed 6 × 6 pillar seats at (±60, ±12) end at Y -6. Fit pillar A and foot F on the board at Y -40. Rail heads Y 14 match stand A.",
+    "physics": true,
+    "pillarMouths": [
+      {
+        "at": [
+          -60,
+          -10,
+          -12
+        ],
+        "normal": [
+          0,
+          -1,
+          0
+        ],
+        "depth": 4
+      },
+      {
+        "at": [
+          -60,
+          -10,
+          12
+        ],
+        "normal": [
+          0,
+          -1,
+          0
+        ],
+        "depth": 4
+      },
+      {
+        "at": [
+          60,
+          -10,
+          -12
+        ],
+        "normal": [
+          0,
+          -1,
+          0
+        ],
+        "depth": 4
+      },
+      {
+        "at": [
+          60,
+          -10,
+          12
+        ],
+        "normal": [
+          0,
+          -1,
+          0
+        ],
+        "depth": 4
+      }
+    ],
+    "motionGroups": [
+      {
+        "role": "deck",
+        "axis": "Y",
+        "pivot": [
+          0,
+          -8,
+          0
+        ],
+        "elements": [
+          [
+            7,
+            99
+          ]
+        ],
+        "quads": []
+      }
+    ]
+  },
+  "16": {
+    "name": "Geared motor",
+    "model": "view_16",
+    "contacts": [
+      {
+        "signal": "M1",
+        "stud": [
+          -12,
+          4,
+          0
+        ],
+        "socket": [
+          -12,
+          0,
+          0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "M2",
+        "stud": [
+          12,
+          4,
+          0
+        ],
+        "socket": [
+          12,
+          0,
+          0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Reverse polarity to reverse. 2×2 pin at x=0 y=16 z=6..12 drives adapter 18.",
+    "physics": true,
+    "motionGroups": [
+      {
+        "role": "pin",
+        "axis": "Z",
+        "pivot": [
+          0,
+          16,
+          0
+        ],
+        "elements": [
+          [
+            26,
+            27
+          ]
+        ],
+        "quads": []
+      }
+    ]
+  },
+  "27": {
+    "name": "Point motor",
+    "model": "view_27",
+    "contacts": [
+      {
+        "signal": "COIL1",
+        "stud": [
+          -12,
+          4,
+          0
+        ],
+        "socket": [
+          -12,
+          0,
+          0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "COIL2",
+        "stud": [
+          12,
+          4,
+          0
+        ],
+        "socket": [
+          12,
+          0,
+          0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "shelf"
+    ],
+    "usage": "Coil pulls the shoulder 6 px toward the motor. Return spring restores the branch. Retain to 42 at Z −37, X 12.",
+    "physics": true,
+    "motionGroups": [
+      {
+        "role": "throw",
+        "axis": "Z",
+        "pivot": [
+          0,
+          6,
+          23
+        ],
+        "elements": [
+          [
+            17,
+            19
+          ]
+        ],
+        "quads": []
+      }
+    ]
+  },
+  "31": {
+    "name": "Motor driver",
+    "model": "view_31",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "CMD",
+        "stud": [
+          0,
+          4,
+          6
+        ],
+        "socket": [
+          0,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 2
+      },
+      {
+        "signal": "M1",
+        "stud": [
+          -12,
+          4,
+          -6
+        ],
+        "socket": [
+          -12,
+          0,
+          -6
+        ],
+        "wideTop": true,
+        "terminal": 3
+      },
+      {
+        "signal": "M2",
+        "stud": [
+          12,
+          4,
+          -6
+        ],
+        "socket": [
+          12,
+          0,
+          -6
+        ],
+        "wideTop": true,
+        "terminal": 4
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Signed CMD drives the motor pair. Zero stops drive. Share ground with 73.",
+    "physics": true
+  },
+  "32": {
+    "name": "Shaft encoder",
+    "model": "view_32",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          -6
+        ],
+        "socket": [
+          -12,
+          0,
+          -6
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          -6
+        ],
+        "socket": [
+          12,
+          0,
+          -6
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "A",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 2
+      },
+      {
+        "signal": "B",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Quadrature A/B. 4×4 rotating bore along Z at x=0 y=20 z=3..5. Support shaft separately.",
+    "physics": true,
+    "motionGroups": [
+      {
+        "role": "index",
+        "axis": "Z",
+        "pivot": [
+          0,
+          20,
+          0
+        ],
+        "elements": [
+          [
+            52,
+            56
+          ]
+        ],
+        "quads": []
+      }
+    ]
+  },
+  "33": {
+    "name": "Line sensor",
+    "model": "view_33",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          -6
+        ],
+        "socket": [
+          -12,
+          0,
+          -6
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          -6
+        ],
+        "socket": [
+          12,
+          0,
+          -6
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "LEFT",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 2
+      },
+      {
+        "signal": "CENTER",
+        "stud": [
+          0,
+          4,
+          6
+        ],
+        "socket": [
+          0,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 3
+      },
+      {
+        "signal": "RIGHT",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 4
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Three reflectance readings in local X order. Mount optics facing the surface.",
+    "physics": true
+  },
+  "34": {
+    "name": "Bumper switch",
+    "model": "view_34",
+    "contacts": [
+      {
+        "signal": "COM",
+        "stud": [
+          -12,
+          4,
+          0
+        ],
+        "socket": [
+          -12,
+          0,
+          0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "NO",
+        "stud": [
+          12,
+          4,
+          0
+        ],
+        "socket": [
+          12,
+          0,
+          0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Press the +Z bar to close the dry contact. Release to open.",
+    "physics": true
+  },
+  "35": {
+    "name": "Inertial sensor",
+    "model": "view_35",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          -6
+        ],
+        "socket": [
+          -12,
+          0,
+          -6
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          -6
+        ],
+        "socket": [
+          12,
+          0,
+          -6
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "CLK",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 2
+      },
+      {
+        "signal": "DATA",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Clock from 73. Read acceleration and angular velocity over the two-wire bus.",
+    "physics": true
+  },
+  "39": {
+    "name": "Linear actuator",
+    "model": "view_39",
+    "contacts": [
+      {
+        "signal": "M1",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "M2",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Reverse to retract. 4×4 eyes along Z at y=12 z=-6. Fixed x=-24, moving x=12..24.",
+    "physics": true,
+    "motionGroups": [
+      {
+        "role": "eye",
+        "axis": "X",
+        "pivot": [
+          24,
+          12,
+          -6
+        ],
+        "elements": [
+          [
+            27,
+            31
+          ]
+        ],
+        "quads": []
+      }
+    ]
+  },
+  "73": {
+    "name": "Program board",
+    "model": "view_73",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -24,
+          4,
+          6
+        ],
+        "socket": [
+          -24,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "IN1",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "IN2",
+        "stud": [
+          0,
+          4,
+          6
+        ],
+        "socket": [
+          0,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 2
+      },
+      {
+        "signal": "IN3",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 3
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          24,
+          4,
+          6
+        ],
+        "socket": [
+          24,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 4
+      },
+      {
+        "signal": "OUT1",
+        "stud": [
+          -24,
+          4,
+          -6
+        ],
+        "socket": [
+          -24,
+          0,
+          -6
+        ],
+        "wideTop": true,
+        "terminal": 5
+      },
+      {
+        "signal": "CLK",
+        "stud": [
+          -12,
+          4,
+          -6
+        ],
+        "socket": [
+          -12,
+          0,
+          -6
+        ],
+        "wideTop": true,
+        "terminal": 6
+      },
+      {
+        "signal": "DATA",
+        "stud": [
+          12,
+          4,
+          -6
+        ],
+        "socket": [
+          12,
+          0,
+          -6
+        ],
+        "wideTop": true,
+        "terminal": 7
+      },
+      {
+        "signal": "OUT2",
+        "stud": [
+          24,
+          4,
+          -6
+        ],
+        "socket": [
+          24,
+          0,
+          -6
+        ],
+        "wideTop": true,
+        "terminal": 8
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Three independent inputs, two signed commands to separate drivers and a simultaneous two-wire bus.",
+    "physics": true
+  },
+  "28": {
+    "name": "Axle counter",
+    "model": "view_28",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "PULSE",
+        "stud": [
+          0,
+          4,
+          6
+        ],
+        "socket": [
+          0,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 2
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Replace 36 px of straight track. Rail centres z−7.5 and +31.5. Mount on a pillar-backed board with socket datum y0. Left then right gives a positive pulse.",
+    "physics": true
+  },
+  "36": {
+    "name": "Hall sensor",
+    "model": "view_36",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "FIELD",
+        "stud": [
+          0,
+          4,
+          6
+        ],
+        "socket": [
+          0,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 2
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Signed magnetic field at the black package.",
+    "physics": true
+  },
+  "77": {
+    "name": "Load cell",
+    "model": "view_77",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "LOAD",
+        "stud": [
+          0,
+          4,
+          6
+        ],
+        "socket": [
+          0,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 2
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Downward load on the plate at x=8.5 y=15 z=-4. Support the fixed base.",
+    "physics": true
+  },
+  "78": {
+    "name": "Wind vane",
+    "model": "view_78",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "ANGLE",
+        "stud": [
+          0,
+          4,
+          6
+        ],
+        "socket": [
+          0,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 2
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Read nose direction. Keep the vane sweep clear above y=12.",
+    "physics": true
+  },
+  "79": {
+    "name": "Rain gauge",
+    "model": "view_79",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "RAIN",
+        "stud": [
+          0,
+          4,
+          6
+        ],
+        "socket": [
+          0,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 2
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Rainfall reading. Keep the funnel open.",
+    "physics": true
+  },
+  "f1": {
+    "name": "Optical distance",
+    "model": "view_f1",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "RANGE",
+        "stud": [
+          0,
+          4,
+          6
+        ],
+        "socket": [
+          0,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 2
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Forward range through the paired windows.",
+    "physics": true
+  },
+  "f2": {
+    "name": "Wind speed",
+    "model": "view_f2",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "SPEED",
+        "stud": [
+          0,
+          4,
+          6
+        ],
+        "socket": [
+          0,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 2
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Read rotor speed. Keep the front rotor clear.",
+    "physics": true
+  },
+  "f3": {
+    "name": "Air pressure",
+    "model": "view_f3",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "PRESSURE",
+        "stud": [
+          0,
+          4,
+          6
+        ],
+        "socket": [
+          0,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 2
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Ambient pressure at the top vent.",
+    "physics": true
+  },
+  "f0": {
+    "name": "Light colour",
+    "model": "view_f0",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          -6
+        ],
+        "socket": [
+          -12,
+          0,
+          -6
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          -6
+        ],
+        "socket": [
+          12,
+          0,
+          -6
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "RED",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 2
+      },
+      {
+        "signal": "GREEN",
+        "stud": [
+          0,
+          4,
+          6
+        ],
+        "socket": [
+          0,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 3
+      },
+      {
+        "signal": "BLUE",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 4
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Upward RGB receiver. Connect the three outputs to IN1..3 on 73.",
+    "physics": true
+  },
+  "f4": {
+    "name": "Compact servo",
+    "model": "view_f4",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          12
+        ],
+        "socket": [
+          -12,
+          0,
+          12
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "ANGLE",
+        "stud": [
+          0,
+          4,
+          12
+        ],
+        "socket": [
+          0,
+          0,
+          12
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          12
+        ],
+        "socket": [
+          12,
+          0,
+          12
+        ],
+        "wideTop": true,
+        "terminal": 2
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Angle command. 4×4 socket on +Y at x=z=0, y=18..22. Support the load independently.",
+    "physics": true,
+    "motionGroups": [
+      {
+        "role": "output",
+        "axis": "Y",
+        "pivot": [
+          0,
+          18,
+          0
+        ],
+        "elements": [
+          [
+            26,
+            32
+          ]
+        ],
+        "quads": []
+      }
+    ]
+  },
+  "f5": {
+    "name": "Heavy servo",
+    "model": "view_f5",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          12
+        ],
+        "socket": [
+          -12,
+          0,
+          12
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "ANGLE",
+        "stud": [
+          0,
+          4,
+          12
+        ],
+        "socket": [
+          0,
+          0,
+          12
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          12
+        ],
+        "socket": [
+          12,
+          0,
+          12
+        ],
+        "wideTop": true,
+        "terminal": 2
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Angle command. 4×4 socket on +Y at x=z=0, y=20..24. Support the load independently.",
+    "physics": true,
+    "motionGroups": [
+      {
+        "role": "output",
+        "axis": "Y",
+        "pivot": [
+          0,
+          20,
+          0
+        ],
+        "elements": [
+          [
+            30,
+            36
+          ]
+        ],
+        "quads": []
+      }
+    ]
+  },
+  "s0": {
+    "name": "Solar panel",
+    "model": "view_s0",
+    "contacts": [
+      {
+        "signal": "PV+",
+        "stud": [
+          -12.0,
+          4,
+          18.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          18.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "PV-",
+        "stud": [
+          12.0,
+          4,
+          18.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          18.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Light-dependent output. The other two sockets support the rear edge only."
+  },
+  "s1": {
+    "name": "Battery holder",
+    "model": "view_s1",
+    "contacts": [
+      {
+        "signal": "BAT+",
+        "stud": [
+          -12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "BAT-",
+        "stud": [
+          12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Two seated cells in series. Hide elements 31–35 and 36–40 for empty bays (zero-based). The +Z sockets are support only. Feed wide strips from below where the case obstructs the top."
+  },
+  "s2": {
+    "name": "Loose cell",
+    "model": "view_s2",
+    "contacts": [],
+    "requires": [
+      "s1"
+    ],
+    "usage": "Axial negative pad at (-9,0,0), positive button at (10,0,0). On insertion use the shorter seated cell in s1. No board snaps.",
+    "holderPads": [
+      {
+        "at": [
+          -9,
+          0,
+          0
+        ],
+        "axis": [
+          -1,
+          0,
+          0
+        ],
+        "terminal": 0,
+        "male": false
+      },
+      {
+        "at": [
+          10,
+          0,
+          0
+        ],
+        "axis": [
+          1,
+          0,
+          0
+        ],
+        "terminal": 1,
+        "male": true
+      }
+    ]
+  },
+  "s3": {
+    "name": "Hand generator",
+    "model": "view_s3",
+    "contacts": [
+      {
+        "signal": "GEN+",
+        "stud": [
+          -12.0,
+          4,
+          6
+        ],
+        "socket": [
+          -12.0,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "GEN-",
+        "stud": [
+          12.0,
+          4,
+          6
+        ],
+        "socket": [
+          12.0,
+          0,
+          6
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Turn the crank for output. Reversing rotation reverses polarity."
+  },
+  "s4": {
+    "name": "DC motor",
+    "model": "view_s4",
+    "contacts": [
+      {
+        "signal": "M+",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "M-",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Reverse drive to reverse rotation. Rotor captured between case and cap at y=10..11."
+  },
+  "s5": {
+    "name": "Motor rotor",
+    "model": "view_s5",
+    "contacts": [],
+    "requires": [
+      "s4"
+    ],
+    "usage": "Retain rotor between the y10 and y11 faces of motor s4. Motor case carries thrust."
+  },
+  "s6": {
+    "name": "Low-speed motor",
+    "model": "view_s6",
+    "contacts": [
+      {
+        "signal": "M+",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "M-",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Reverse drive to reverse rotation. Pin transmits torque only."
+  },
+  "s7": {
+    "name": "Fan",
+    "model": "view_s7",
+    "contacts": [
+      {
+        "signal": "M+",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "M-",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Power the integral motor. Leave the blade sweep clear."
+  },
+  "s8": {
+    "name": "Speaker",
+    "model": "view_s8",
+    "contacts": [
+      {
+        "signal": "SPK+",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "SPK-",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Drive with an audio signal."
+  },
+  "s9": {
+    "name": "Microphone",
+    "model": "view_s9",
+    "contacts": [
+      {
+        "signal": "MIC+",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "MIC-",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Bias and read the signal over the same pair."
+  },
+  "s10": {
+    "name": "Piezo sounder",
+    "model": "view_s10",
+    "contacts": [
+      {
+        "signal": "IN+",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "IN-",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Drive with a varying voltage."
+  },
+  "s11": {
+    "name": "FM radio",
+    "model": "view_s11",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          6.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "OUT",
+        "stud": [
+          0.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          0.0,
+          0,
+          6.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          6.0
+        ],
+        "wideTop": true,
+        "terminal": 2
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Audio output shares the supply return. Tune locally."
+  },
+  "s12": {
+    "name": "Recording circuit",
+    "model": "view_s12",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          6.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "OUT",
+        "stud": [
+          0.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          0.0,
+          0,
+          6.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          6.0
+        ],
+        "wideTop": true,
+        "terminal": 2
+      },
+      {
+        "signal": "MIC",
+        "stud": [
+          -12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": true,
+        "terminal": 3
+      },
+      {
+        "signal": "REC",
+        "stud": [
+          12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": true,
+        "terminal": 4
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "High REC records the microphone input. A falling edge starts playback."
+  },
+  "s13": {
+    "name": "Music circuit",
+    "model": "view_s13",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          6.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "OUT",
+        "stud": [
+          0.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          0.0,
+          0,
+          6.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          6.0
+        ],
+        "wideTop": true,
+        "terminal": 2
+      },
+      {
+        "signal": "START",
+        "stud": [
+          -12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": true,
+        "terminal": 3
+      },
+      {
+        "signal": "STOP",
+        "stud": [
+          12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": true,
+        "terminal": 4
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Trigger or stop the audio output."
+  },
+  "s14": {
+    "name": "Alarm circuit",
+    "model": "view_s14",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          6.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "OUT",
+        "stud": [
+          0.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          0.0,
+          0,
+          6.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          6.0
+        ],
+        "wideTop": true,
+        "terminal": 2
+      },
+      {
+        "signal": "ENABLE",
+        "stud": [
+          -12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": true,
+        "terminal": 3
+      },
+      {
+        "signal": "MODE",
+        "stud": [
+          12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": true,
+        "terminal": 4
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Enable output and select alarm mode."
+  },
+  "s15": {
+    "name": "Space sounds",
+    "model": "view_s15",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          6.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "OUT",
+        "stud": [
+          0.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          0.0,
+          0,
+          6.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          6.0
+        ],
+        "wideTop": true,
+        "terminal": 2
+      },
+      {
+        "signal": "TRIG",
+        "stud": [
+          -12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": true,
+        "terminal": 3
+      },
+      {
+        "signal": "SELECT",
+        "stud": [
+          12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": true,
+        "terminal": 4
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Select the effect and pulse the trigger."
+  },
+  "s16": {
+    "name": "Lamp off",
+    "model": "view_s16",
+    "contacts": [
+      {
+        "signal": "A",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "B",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Nonpolar filament."
+  },
+  "s17": {
+    "name": "Lamp on",
+    "model": "view_s17",
+    "contacts": [
+      {
+        "signal": "A",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "B",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Lit state of s16.",
+    "stateOf": "s16"
+  },
+  "s18": {
+    "name": "LED off",
+    "model": "view_s18",
+    "contacts": [
+      {
+        "signal": "A",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "K",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Forward current from anode to cathode."
+  },
+  "s19": {
+    "name": "LED on",
+    "model": "view_s19",
+    "contacts": [
+      {
+        "signal": "A",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "K",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Lit state of s18.",
+    "stateOf": "s18"
+  },
+  "s20": {
+    "name": "RGB LED",
+    "model": "view_s20",
+    "contacts": [
+      {
+        "signal": "COM+",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "G-",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "R-",
+        "stud": [
+          -12.0,
+          4,
+          -12.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          -12.0
+        ],
+        "wideTop": true,
+        "terminal": 2
+      },
+      {
+        "signal": "B-",
+        "stud": [
+          12.0,
+          4,
+          -12.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          -12.0
+        ],
+        "wideTop": true,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Common anode at the plus mark. Sink each colour separately."
+  },
+  "s21": {
+    "name": "Spotlight",
+    "model": "view_s21",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": false,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Power the light and aim the head mechanically. Feed wide strips from below where the case obstructs the top."
+  },
+  "s22": {
+    "name": "Tilting laser",
+    "model": "view_s22",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Power the beam and aim the head mechanically."
+  },
+  "s23": {
+    "name": "Digit display",
+    "model": "view_s23",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          -12
+        ],
+        "socket": [
+          -12,
+          0,
+          -12
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "EN",
+        "stud": [
+          0,
+          4,
+          -12
+        ],
+        "socket": [
+          0,
+          0,
+          -12
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          -12
+        ],
+        "socket": [
+          12,
+          0,
+          -12
+        ],
+        "wideTop": true,
+        "terminal": 2
+      },
+      {
+        "signal": "D8",
+        "stud": [
+          -12,
+          4,
+          0
+        ],
+        "socket": [
+          -12,
+          0,
+          0
+        ],
+        "wideTop": true,
+        "terminal": 3
+      },
+      {
+        "signal": "D4",
+        "stud": [
+          12,
+          4,
+          0
+        ],
+        "socket": [
+          12,
+          0,
+          0
+        ],
+        "wideTop": true,
+        "terminal": 4
+      },
+      {
+        "signal": "D2",
+        "stud": [
+          -12,
+          4,
+          12
+        ],
+        "socket": [
+          -12,
+          0,
+          12
+        ],
+        "wideTop": true,
+        "terminal": 5
+      },
+      {
+        "signal": "D1",
+        "stud": [
+          12,
+          4,
+          12
+        ],
+        "socket": [
+          12,
+          0,
+          12
+        ],
+        "wideTop": true,
+        "terminal": 6
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Enable high displays the BCD sum. Blank when disabled or above 9."
+  },
+  "s24": {
+    "name": "Slide switch",
+    "model": "view_s24",
+    "contacts": [
+      {
+        "signal": "A",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "B",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Maintained contact."
+  },
+  "s25": {
+    "name": "Push button",
+    "model": "view_s25",
+    "contacts": [
+      {
+        "signal": "A",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "B",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Closes while pressed."
+  },
+  "s26": {
+    "name": "Vibration switch",
+    "model": "view_s26",
+    "contacts": [
+      {
+        "signal": "A",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "B",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Momentary closure on vibration."
+  },
+  "s27": {
+    "name": "Tilt switch",
+    "model": "view_s27",
+    "contacts": [
+      {
+        "signal": "LEFT",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "RIGHT",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "COM",
+        "stud": [
+          0.0,
+          4,
+          -12.0
+        ],
+        "socket": [
+          0.0,
+          0,
+          -12.0
+        ],
+        "wideTop": true,
+        "terminal": 2
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Stem connects to the selected end on tilt. Feed wide strips from below where the case obstructs the top."
+  },
+  "s28": {
+    "name": "Reed switch",
+    "model": "view_s28",
+    "contacts": [
+      {
+        "signal": "A",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "B",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Closes in a magnetic field."
+  },
+  "s29": {
+    "name": "Touch pad",
+    "model": "view_s29",
+    "contacts": [
+      {
+        "signal": "A",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "B",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Touch bridges the two electrodes."
+  },
+  "s30": {
+    "name": "Photoresistor",
+    "model": "view_s30",
+    "contacts": [
+      {
+        "signal": "A",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "B",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Resistance varies with illumination."
+  },
+  "s31": {
+    "name": "IR receiver",
+    "model": "view_s31",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "OUT",
+        "stud": [
+          0.0,
+          4,
+          -12.0
+        ],
+        "socket": [
+          0.0,
+          0,
+          -12.0
+        ],
+        "wideTop": true,
+        "terminal": 2
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Read the received pulse train on the stem."
+  },
+  "s32": {
+    "name": "Resistor",
+    "model": "view_s32",
+    "contacts": [
+      {
+        "signal": "A",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "B",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Fixed resistance."
+  },
+  "s33": {
+    "name": "Diode",
+    "model": "view_s33",
+    "contacts": [
+      {
+        "signal": "A",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "K",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "White band marks the cathode."
+  },
+  "s34": {
+    "name": "Photodiode",
+    "model": "view_s34",
+    "contacts": [
+      {
+        "signal": "A",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "K",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Measure light-dependent current across this pair."
+  },
+  "s35": {
+    "name": "NPN transistor",
+    "model": "view_s35",
+    "contacts": [
+      {
+        "signal": "C",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "E",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "B",
+        "stud": [
+          0.0,
+          4,
+          -12.0
+        ],
+        "socket": [
+          0.0,
+          0,
+          -12.0
+        ],
+        "wideTop": true,
+        "terminal": 2
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Collector and emitter on the bar. Base on the stem."
+  },
+  "s36": {
+    "name": "PNP transistor",
+    "model": "view_s36",
+    "contacts": [
+      {
+        "signal": "C",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "E",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "B",
+        "stud": [
+          0.0,
+          4,
+          -12.0
+        ],
+        "socket": [
+          0.0,
+          0,
+          -12.0
+        ],
+        "wideTop": true,
+        "terminal": 2
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Collector and emitter on the bar. Base on the stem."
+  },
+  "s37": {
+    "name": "IC",
+    "model": "view_s37",
+    "contacts": [
+      {
+        "signal": "P0",
+        "stud": [
+          -12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "P1",
+        "stud": [
+          0.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          0.0,
+          0,
+          -6.0
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "P2",
+        "stud": [
+          12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "P3",
+        "stud": [
+          -12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          6.0
+        ],
+        "wideTop": false,
+        "terminal": 3
+      },
+      {
+        "signal": "P4",
+        "stud": [
+          0.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          0.0,
+          0,
+          6.0
+        ],
+        "wideTop": false,
+        "terminal": 4
+      },
+      {
+        "signal": "P5",
+        "stud": [
+          12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          6.0
+        ],
+        "wideTop": false,
+        "terminal": 5
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Route all six pins from below. The case blocks top plugs. Assign functions per chip."
+  },
+  "s38": {
+    "name": "Power amplifier",
+    "model": "view_s38",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          6.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "OUT+",
+        "stud": [
+          0.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          0.0,
+          0,
+          6.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          6.0
+        ],
+        "wideTop": true,
+        "terminal": 2
+      },
+      {
+        "signal": "IN",
+        "stud": [
+          -12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": true,
+        "terminal": 3
+      },
+      {
+        "signal": "OUT-",
+        "stud": [
+          12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": true,
+        "terminal": 4
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Single-ended input with a differential load across OUT+ and OUT-."
+  },
+  "s40": {
+    "name": "Slide resistor",
+    "model": "view_s40",
+    "contacts": [
+      {
+        "signal": "END",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "WIPER",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Two-terminal rheostat."
+  },
+  "s41": {
+    "name": "T resistor",
+    "model": "view_s41",
+    "contacts": [
+      {
+        "signal": "END1",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "END2",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "WIPER",
+        "stud": [
+          0.0,
+          4,
+          -12.0
+        ],
+        "socket": [
+          0.0,
+          0,
+          -12.0
+        ],
+        "wideTop": true,
+        "terminal": 2
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Stem taps the resistive track."
+  },
+  "s42": {
+    "name": "Rotary resistor",
+    "model": "view_s42",
+    "contacts": [
+      {
+        "signal": "END",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "WIPER",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Two-terminal rheostat."
+  },
+  "s43": {
+    "name": "0.02 µF capacitor",
+    "model": "view_s43",
+    "contacts": [
+      {
+        "signal": "A",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "B",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Nonpolar film capacitor."
+  },
+  "s44": {
+    "name": "0.1 µF capacitor",
+    "model": "view_s44",
+    "contacts": [
+      {
+        "signal": "A",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "B",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Nonpolar film capacitor."
+  },
+  "s45": {
+    "name": "Small capacitor",
+    "model": "view_s45",
+    "contacts": [
+      {
+        "signal": "C+",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "C-",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Charge across the pair."
+  },
+  "s46": {
+    "name": "Medium capacitor",
+    "model": "view_s46",
+    "contacts": [
+      {
+        "signal": "C+",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "C-",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Charge across the pair."
+  },
+  "s47": {
+    "name": "Large capacitor",
+    "model": "view_s47",
+    "contacts": [
+      {
+        "signal": "C+",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "C-",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Charge across the pair."
+  },
+  "s48": {
+    "name": "Voltmeter",
+    "model": "view_s48",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V-",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": false,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Measure across the load. Feed wide strips from below where the case obstructs the top."
+  },
+  "s49": {
+    "name": "Ammeter",
+    "model": "view_s49",
+    "contacts": [
+      {
+        "signal": "I+",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "I-",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": false,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Insert in series. Feed wide strips from below where the case obstructs the top."
+  },
+  "s50": {
+    "name": "Maze probe",
+    "model": "view_s50",
+    "contacts": [
+      {
+        "signal": "TIP",
+        "stud": [
+          13.0,
+          8,
+          0.0
+        ],
+        "socket": null,
+        "wideTop": true,
+        "terminal": 0
+      }
+    ],
+    "requires": [
+      "clip_s50"
+    ],
+    "usage": "Handheld. Attach a lead to the top stud at y=8..9. Touching the tip at (-18.5,5.5,0) closes the path to the maze wire. Retain in the matching insulated clip when placed."
+  },
+  "s51": {
+    "name": "One-snap wire",
+    "model": "view_s51",
+    "contacts": [
+      {
+        "signal": "TAP",
+        "stud": [
+          0,
+          4,
+          0.0
+        ],
+        "socket": [
+          0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Bonds the stacked contacts vertically."
+  },
+  "s52": {
+    "name": "Jumper leads",
+    "model": "view_s52",
+    "contacts": [
+      {
+        "signal": "GREEN1",
+        "stud": [
+          -15.0,
+          6,
+          -9.0
+        ],
+        "socket": [
+          -15.0,
+          4,
+          -9.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "GREEN2",
+        "stud": [
+          -5.0,
+          6,
+          -9.0
+        ],
+        "socket": [
+          -5.0,
+          4,
+          -9.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "RED1",
+        "stud": [
+          15.0,
+          6,
+          -9.0
+        ],
+        "socket": [
+          15.0,
+          4,
+          -9.0
+        ],
+        "wideTop": true,
+        "terminal": 2
+      },
+      {
+        "signal": "RED2",
+        "stud": [
+          5.0,
+          6,
+          -9.0
+        ],
+        "socket": [
+          5.0,
+          4,
+          -9.0
+        ],
+        "wideTop": true,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Two isolated leads. Join like colours. Place each end independently, socket y=3..4, stud y=6..7. Each end clips to a supported host. Both hosts may share a board.",
+    "independentEnds": true
+  },
+  "s53": {
+    "name": "Audio cable",
+    "model": "view_s53",
+    "contacts": [
+      {
+        "signal": "RETURN",
+        "stud": [
+          -11.0,
+          7,
+          12.0
+        ],
+        "socket": [
+          -11.0,
+          4,
+          12.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "SIGNAL",
+        "stud": [
+          11.0,
+          7,
+          12.0
+        ],
+        "socket": [
+          11.0,
+          4,
+          12.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Green to plug sleeve, red to tip. Ring isolated. Place ends independently, socket y=3..4, stud y=7..8. Each end clips to a supported host. Both hosts may share a board.",
+    "independentEnds": true
+  },
+  "s54": {
+    "name": "Metal wire",
+    "model": "view_s54",
+    "contacts": [
+      {
+        "signal": "END1",
+        "stud": [
+          -11.0,
+          6,
+          -9.0
+        ],
+        "socket": [
+          -11.0,
+          4,
+          -9.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "END2",
+        "stud": [
+          11.0,
+          6,
+          -9.0
+        ],
+        "socket": [
+          11.0,
+          4,
+          -9.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Bare span and both ends share one node. Place ends independently, socket y=3..4, stud y=6..7. Each end clips to a supported host. Both hosts may share a board.",
+    "independentEnds": true
+  },
+  "s56": {
+    "name": "Fibre tree",
+    "model": "view_s56",
+    "contacts": [],
+    "requires": [
+      "s57"
+    ],
+    "usage": "Seat the ferrule in the tree holder at y=16..21. The shoulder rests on its upper edge."
+  },
+  "s57": {
+    "name": "Tree holder",
+    "model": "view_s57",
+    "contacts": [],
+    "requires": [
+      "s20"
+    ],
+    "usage": "Seat on the RGB LED strip at y=4. The 5×5 bore clears its lens and holds the tree."
+  },
+  "s58": {
+    "name": "Light guide",
+    "model": "view_s58",
+    "contacts": [],
+    "requires": [
+      "s57"
+    ],
+    "usage": "Turn upright and insert the 4×5 end into the tree holder. Optical coupling only."
+  },
+  "s60": {
+    "name": "Metal hooks",
+    "model": "view_s60",
+    "contacts": [],
+    "requires": [
+      "e18"
+    ],
+    "usage": "Hang from a lifting line or hook block. Mechanical load only."
+  },
+  "s61": {
+    "name": "Permanent magnet",
+    "model": "view_s61",
+    "contacts": [],
+    "requires": [
+      "clip_s61"
+    ],
+    "usage": "Loose magnetic target held near a reed or Hall sensor. Retain in the matching insulated clip when placed."
+  },
+  "s62": {
+    "name": "Battery cover",
+    "model": "view_s62",
+    "contacts": [],
+    "requires": [
+      "s1"
+    ],
+    "usage": "Clips onto the battery holder."
+  },
+  "s63": {
+    "name": "Fluorescent rotor",
+    "model": "view_s63",
+    "contacts": [],
+    "requires": [
+      "s6"
+    ],
+    "usage": "Retain hub against the motor s6 bearing shoulder at y13. Small central pin drives only."
+  },
+  "e1": {
+    "name": "Knife switch",
+    "model": "view_e1",
+    "contacts": [
+      {
+        "signal": "A",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "B",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Close the blade to conduct."
+  },
+  "e2": {
+    "name": "Limit switch",
+    "model": "view_e2",
+    "contacts": [
+      {
+        "signal": "COM",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "NO",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Closes on mechanical contact. Feed wide strips from below where the case obstructs the top."
+  },
+  "e3": {
+    "name": "Rocker switch",
+    "model": "view_e3",
+    "contacts": [
+      {
+        "signal": "A",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "B",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Maintained contact."
+  },
+  "e4": {
+    "name": "Rotary selector",
+    "model": "view_e4",
+    "contacts": [
+      {
+        "signal": "COM",
+        "stud": [
+          -12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          6.0
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "T1",
+        "stud": [
+          12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          6.0
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "T2",
+        "stud": [
+          -12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "T3",
+        "stud": [
+          12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Connect common to one throw at a time. Feed wide strips from below where the case obstructs the top."
+  },
+  "e5": {
+    "name": "Coin cell",
+    "model": "view_e5",
+    "contacts": [
+      {
+        "signal": "BAT+",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "BAT-",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Integral holder feeds the two snaps."
+  },
+  "e6": {
+    "name": "Barrel jack",
+    "model": "view_e6",
+    "contacts": [
+      {
+        "signal": "CENTRE",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "SLEEVE",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Plug centre and outer contact feed separate snaps."
+  },
+  "e7": {
+    "name": "Inductor",
+    "model": "view_e7",
+    "contacts": [
+      {
+        "signal": "A",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "B",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": false,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Single winding. Feed wide strips from below where the case obstructs the top."
+  },
+  "e8": {
+    "name": "Variable capacitor",
+    "model": "view_e8",
+    "contacts": [
+      {
+        "signal": "A",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "B",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Adjust capacitance with the trimmer. Feed wide strips from below where the case obstructs the top."
+  },
+  "e9": {
+    "name": "Bridge rectifier",
+    "model": "view_e9",
+    "contacts": [
+      {
+        "signal": "DC+",
+        "stud": [
+          -12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          6.0
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "DC-",
+        "stud": [
+          12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          6.0
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "AC1",
+        "stud": [
+          -12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "AC2",
+        "stud": [
+          12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Rear AC input, front rectified output. Feed wide strips from below where the case obstructs the top."
+  },
+  "e10": {
+    "name": "Quartz crystal",
+    "model": "view_e10",
+    "contacts": [
+      {
+        "signal": "A",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "B",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Connect across the oscillator circuit."
+  },
+  "e11": {
+    "name": "Optical interrupter",
+    "model": "view_e11",
+    "contacts": [
+      {
+        "signal": "A",
+        "stud": [
+          -12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          6.0
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "K",
+        "stud": [
+          12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          6.0
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "C",
+        "stud": [
+          -12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "E",
+        "stud": [
+          12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Front emitter diode, rear detector transistor. Feed wide strips from below where the case obstructs the top."
+  },
+  "e12": {
+    "name": "PIR sensor",
+    "model": "view_e12",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          6.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "OUT",
+        "stud": [
+          0.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          0.0,
+          0,
+          6.0
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          6.0
+        ],
+        "wideTop": true,
+        "terminal": 2
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Motion drives OUT high. Feed wide strips from below where the case obstructs the top."
+  },
+  "e13": {
+    "name": "Ultrasonic sensor",
+    "model": "view_e13",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          6.0
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          6.0
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "TRIG",
+        "stud": [
+          -12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "ECHO",
+        "stud": [
+          12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Pulse TRIG and time the return pulse on ECHO. Feed wide strips from below where the case obstructs the top."
+  },
+  "e14": {
+    "name": "Water sensor",
+    "model": "view_e14",
+    "contacts": [
+      {
+        "signal": "A",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "B",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Water changes conductance between the electrodes."
+  },
+  "e17": {
+    "name": "Water pump",
+    "model": "view_e17",
+    "contacts": [
+      {
+        "signal": "M+",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "M-",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": false,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Power the internal motor. The hose ports carry water. Feed wide strips from below where the case obstructs the top."
+  },
+  "e18": {
+    "name": "Winch",
+    "model": "view_e18",
+    "contacts": [
+      {
+        "signal": "M+",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "M-",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Reverse drive to pay out the lifting line. Feed wide strips from below where the case obstructs the top."
+  },
+  "e19": {
+    "name": "Oscilloscope",
+    "model": "view_e19",
+    "contacts": [
+      {
+        "signal": "IN",
+        "stud": [
+          -12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          6.0
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "REF",
+        "stud": [
+          12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          6.0
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Measure IN relative to REF. Rear pair supplies the display. Feed wide strips from below where the case obstructs the top."
+  },
+  "e20": {
+    "name": "Signal generator",
+    "model": "view_e20",
+    "contacts": [
+      {
+        "signal": "OUT",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "REF",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -12.0,
+          4,
+          -12.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          -12.0
+        ],
+        "wideTop": true,
+        "terminal": 2
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12.0,
+          4,
+          -12.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          -12.0
+        ],
+        "wideTop": true,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Rear pair powers the oscillator. Set the output locally. Feed wide strips from below where the case obstructs the top."
+  },
+  "e21": {
+    "name": "Pulse counter",
+    "model": "view_e21",
+    "contacts": [
+      {
+        "signal": "V+",
+        "stud": [
+          -12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          6.0
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "IN",
+        "stud": [
+          0.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          0.0,
+          0,
+          6.0
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "GND",
+        "stud": [
+          12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          6.0
+        ],
+        "wideTop": false,
+        "terminal": 2
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Count rising edges on IN. Feed wide strips from below where the case obstructs the top."
+  },
+  "e22": {
+    "name": "Compass",
+    "model": "view_e22",
+    "contacts": [
+      {
+        "signal": "A",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "B",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Passive magnetic needle. Two isolated mounting studs, open circuit.",
+    "mountOnly": true
+  },
+  "transformer": {
+    "name": "Transformer",
+    "model": "view_transformer",
+    "contacts": [
+      {
+        "signal": "P1",
+        "stud": [
+          -12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          6.0
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "S1",
+        "stud": [
+          12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          6.0
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "P2",
+        "stud": [
+          -12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "S2",
+        "stud": [
+          12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Left pair primary, right pair isolated secondary. Feed wide strips from below where the case obstructs the top."
+  },
+  "fuse": {
+    "name": "Fuse",
+    "model": "view_fuse",
+    "contacts": [
+      {
+        "signal": "A",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "B",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Insert in series. Open when blown. Feed wide strips from below where the case obstructs the top."
+  },
+  "breaker": {
+    "name": "Breaker",
+    "model": "view_breaker",
+    "contacts": [
+      {
+        "signal": "A",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "B",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Insert in series. Reset after a trip."
+  },
+  "relay": {
+    "name": "Relay",
+    "model": "view_relay",
+    "contacts": [
+      {
+        "signal": "NC",
+        "stud": [
+          -12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          6.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "COM",
+        "stud": [
+          0.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          0.0,
+          0,
+          6.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "NO",
+        "stud": [
+          12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          6.0
+        ],
+        "wideTop": true,
+        "terminal": 2
+      },
+      {
+        "signal": "COIL1",
+        "stud": [
+          -12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": false,
+        "terminal": 3
+      },
+      {
+        "signal": "COIL2",
+        "stud": [
+          12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": false,
+        "terminal": 4
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Rear winding changes the centre contact from NC to NO. Feed wide strips from below where the case obstructs the top."
+  },
+  "electromagnet": {
+    "name": "Electromagnet",
+    "model": "view_electromagnet",
+    "contacts": [
+      {
+        "signal": "COIL+",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "COIL-",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": false,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Reverse current to swap poles. Aim mechanically. Feed wide strips from below where the case obstructs the top."
+  },
+  "solenoid": {
+    "name": "Solenoid",
+    "model": "view_solenoid",
+    "contacts": [
+      {
+        "signal": "COIL1",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "COIL2",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": false,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Power the winding to retract the plunger. Feed wide strips from below where the case obstructs the top."
+  },
+  "traffic_light": {
+    "name": "Traffic light",
+    "model": "view_traffic_light",
+    "contacts": [
+      {
+        "signal": "RED",
+        "stud": [
+          -12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          6.0
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "GREEN",
+        "stud": [
+          12.0,
+          4,
+          6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          6.0
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "AMBER",
+        "stud": [
+          -12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "COM-",
+        "stud": [
+          12.0,
+          4,
+          -6.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          -6.0
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Drive each lamp against the common return. Feed wide strips from below where the case obstructs the top."
+  },
+  "barrier": {
+    "name": "Barrier",
+    "model": "view_barrier",
+    "contacts": [
+      {
+        "signal": "M+",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "M-",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Forward raises the arm. Reverse lowers it. Keep the sweep free."
+  },
+  "bell": {
+    "name": "Bell",
+    "model": "view_bell",
+    "contacts": [
+      {
+        "signal": "COIL1",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "COIL2",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "Pulse the winding to strike the gong."
+  },
+  "w2": {
+    "name": "2-snap wire",
+    "model": "view_w2",
+    "contacts": [
+      {
+        "signal": "END1",
+        "stud": [
+          -6.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -6.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "END2",
+        "stud": [
+          6.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          6.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "All studs share a node. Only the two ends have bottom sockets."
+  },
+  "w3": {
+    "name": "3-snap wire",
+    "model": "view_w3",
+    "contacts": [
+      {
+        "signal": "END1",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "END2",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          12.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "TAP1",
+        "stud": [
+          0.0,
+          4,
+          0.0
+        ],
+        "socket": null,
+        "wideTop": true,
+        "terminal": 2
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "All studs share a node. Only the two ends have bottom sockets."
+  },
+  "w4": {
+    "name": "4-snap wire",
+    "model": "view_w4",
+    "contacts": [
+      {
+        "signal": "END1",
+        "stud": [
+          -18.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -18.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "END2",
+        "stud": [
+          18.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          18.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "TAP1",
+        "stud": [
+          -6.0,
+          4,
+          0.0
+        ],
+        "socket": null,
+        "wideTop": true,
+        "terminal": 2
+      },
+      {
+        "signal": "TAP2",
+        "stud": [
+          6.0,
+          4,
+          0.0
+        ],
+        "socket": null,
+        "wideTop": true,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "All studs share a node. Only the two ends have bottom sockets."
+  },
+  "w5": {
+    "name": "5-snap wire",
+    "model": "view_w5",
+    "contacts": [
+      {
+        "signal": "END1",
+        "stud": [
+          -24.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -24.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "END2",
+        "stud": [
+          24.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          24.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "TAP1",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": null,
+        "wideTop": true,
+        "terminal": 2
+      },
+      {
+        "signal": "TAP2",
+        "stud": [
+          0.0,
+          4,
+          0.0
+        ],
+        "socket": null,
+        "wideTop": true,
+        "terminal": 3
+      },
+      {
+        "signal": "TAP3",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": null,
+        "wideTop": true,
+        "terminal": 4
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "All studs share a node. Only the two ends have bottom sockets."
+  },
+  "w6": {
+    "name": "6-snap wire",
+    "model": "view_w6",
+    "contacts": [
+      {
+        "signal": "END1",
+        "stud": [
+          -30.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -30.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "END2",
+        "stud": [
+          30.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          30.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "TAP1",
+        "stud": [
+          -18.0,
+          4,
+          0.0
+        ],
+        "socket": null,
+        "wideTop": true,
+        "terminal": 2
+      },
+      {
+        "signal": "TAP2",
+        "stud": [
+          -6.0,
+          4,
+          0.0
+        ],
+        "socket": null,
+        "wideTop": true,
+        "terminal": 3
+      },
+      {
+        "signal": "TAP3",
+        "stud": [
+          6.0,
+          4,
+          0.0
+        ],
+        "socket": null,
+        "wideTop": true,
+        "terminal": 4
+      },
+      {
+        "signal": "TAP4",
+        "stud": [
+          18.0,
+          4,
+          0.0
+        ],
+        "socket": null,
+        "wideTop": true,
+        "terminal": 5
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "All studs share a node. Only the two ends have bottom sockets."
+  },
+  "w7": {
+    "name": "7-snap wire",
+    "model": "view_w7",
+    "contacts": [
+      {
+        "signal": "END1",
+        "stud": [
+          -36.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          -36.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 0
+      },
+      {
+        "signal": "END2",
+        "stud": [
+          36.0,
+          4,
+          0.0
+        ],
+        "socket": [
+          36.0,
+          0,
+          0.0
+        ],
+        "wideTop": true,
+        "terminal": 1
+      },
+      {
+        "signal": "TAP1",
+        "stud": [
+          -24.0,
+          4,
+          0.0
+        ],
+        "socket": null,
+        "wideTop": true,
+        "terminal": 2
+      },
+      {
+        "signal": "TAP2",
+        "stud": [
+          -12.0,
+          4,
+          0.0
+        ],
+        "socket": null,
+        "wideTop": true,
+        "terminal": 3
+      },
+      {
+        "signal": "TAP3",
+        "stud": [
+          0.0,
+          4,
+          0.0
+        ],
+        "socket": null,
+        "wideTop": true,
+        "terminal": 4
+      },
+      {
+        "signal": "TAP4",
+        "stud": [
+          12.0,
+          4,
+          0.0
+        ],
+        "socket": null,
+        "wideTop": true,
+        "terminal": 5
+      },
+      {
+        "signal": "TAP5",
+        "stud": [
+          24.0,
+          4,
+          0.0
+        ],
+        "socket": null,
+        "wideTop": true,
+        "terminal": 6
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "All studs share a node. Only the two ends have bottom sockets."
+  },
+  "support_carrier": {
+    "name": "Pillar bearing",
+    "model": "view_support_carrier",
+    "contacts": [],
+    "requires": [
+      "frame0"
+    ],
+    "usage": "Split cap C with captive journal. Seat a 6 × 6 post from below.",
+    "noseZ": 8.5,
+    "pillarMouths": [
+      {
+        "at": [
+          0,
+          4,
+          0
+        ],
+        "normal": [
+          0,
+          -1,
+          0
+        ],
+        "depth": 4
+      }
+    ],
+    "motionGroups": [
+      {
+        "role": "journal",
+        "axis": "Z",
+        "pivot": [
+          0,
+          20,
+          0
+        ],
+        "elements": [
+          [
+            19,
+            27
+          ]
+        ],
+        "quads": [
+          [
+            96,
+            288
+          ]
+        ]
+      }
+    ]
+  },
+  "support_hub": {
+    "name": "Wheel hub on pillar",
+    "model": "view_support_hub",
+    "contacts": [],
+    "requires": [
+      "frame0"
+    ],
+    "usage": "Shaft removed. The journal retains the rotor on the post.",
+    "example": true
+  },
+  "support_road": {
+    "name": "Road wheel on pillar",
+    "model": "view_support_road",
+    "contacts": [],
+    "requires": [
+      "frame0"
+    ],
+    "usage": "Shaft removed. The journal retains the rotor on the post.",
+    "example": true
+  },
+  "support_rail": {
+    "name": "Train wheel on pillar",
+    "model": "view_support_rail",
+    "contacts": [],
+    "requires": [
+      "frame0"
+    ],
+    "usage": "Shaft removed. The journal retains the rotor on the post.",
+    "example": true
+  },
+  "support_gear": {
+    "name": "Gear on pillar",
+    "model": "view_support_gear",
+    "contacts": [],
+    "requires": [
+      "frame0"
+    ],
+    "usage": "Shaft removed. The journal retains the rotor on the post.",
+    "example": true
+  },
+  "support_pulley": {
+    "name": "Pulley on pillar",
+    "model": "view_support_pulley",
+    "contacts": [],
+    "requires": [
+      "frame0"
+    ],
+    "usage": "Shaft removed. The journal retains the rotor on the post.",
+    "example": true
+  },
+  "support_flywheel": {
+    "name": "Flywheel on pillar",
+    "model": "view_support_flywheel",
+    "contacts": [],
+    "requires": [
+      "frame0"
+    ],
+    "usage": "Shaft removed. The journal retains the rotor on the post.",
+    "example": true
+  },
+  "support_crank": {
+    "name": "Crank arm on pillar",
+    "model": "view_support_crank",
+    "contacts": [],
+    "requires": [
+      "frame0"
+    ],
+    "usage": "Shaft removed. The journal retains the rotor on the post.",
+    "example": true
+  },
+  "support_worm": {
+    "name": "Worm screw on pillar",
+    "model": "view_support_worm",
+    "contacts": [],
+    "requires": [
+      "frame0",
+      "frame0"
+    ],
+    "usage": "Shaft removed. The journal retains the rotor on the post.",
+    "example": true
+  },
+  "support_coupling": {
+    "name": "Shaft coupling on pillar",
+    "model": "view_support_coupling",
+    "contacts": [],
+    "requires": [
+      "frame0"
+    ],
+    "usage": "Shaft removed. The journal retains the rotor on the post.",
+    "example": true
+  },
+  "support_universal": {
+    "name": "Universal joint on pillar",
+    "model": "view_support_universal",
+    "contacts": [],
+    "requires": [
+      "frame0",
+      "frame0"
+    ],
+    "usage": "Shaft removed. The journal retains the rotor on the post.",
+    "example": true
+  },
+  "support_adapter": {
+    "name": "Motor adapter on pillar",
+    "model": "view_support_adapter",
+    "contacts": [],
+    "requires": [
+      "frame0"
+    ],
+    "usage": "Shaft removed. The journal retains the rotor on the post.",
+    "example": true
+  },
+  "support_bogie": {
+    "name": "Bogie with four wheels",
+    "model": "view_support_bogie",
+    "contacts": [],
+    "requires": [
+      "frame0"
+    ],
+    "usage": "Four captive hubs at 39 px gauge. The upper post carries the frame.",
+    "example": true
+  },
+  "platform_top": {
+    "name": "D rotating deck",
+    "model": "view_platform_top",
+    "contacts": [],
+    "requires": [
+      "14"
+    ],
+    "usage": "4×4 input at y16, depth 8. Four load studs (±6,31,±6). Captive on frame even with drive removed.",
+    "mechanicalSnaps": [
+      [
+        -6.0,
+        31.0,
+        -6.0
+      ],
+      [
+        6.0,
+        31.0,
+        -6.0
+      ],
+      [
+        6.0,
+        31.0,
+        6.0
+      ],
+      [
+        -6.0,
+        31.0,
+        6.0
+      ]
+    ],
+    "motionGroups": [
+      {
+        "role": "deck",
+        "axis": "Y",
+        "pivot": [
+          0,
+          26,
+          0
+        ],
+        "elements": [
+          [
+            0,
+            10
+          ]
+        ],
+        "quads": [
+          [
+            0,
+            760
+          ]
+        ]
+      }
+    ]
+  },
+  "rack_guide": {
+    "name": "Rack saddle",
+    "model": "view_rack_guide",
+    "contacts": [],
+    "requires": [
+      "frame0"
+    ],
+    "usage": "6×6 downward socket y8..12. Twin lips trap rack 3 while its web slides.",
+    "pillarMouths": [
+      {
+        "at": [
+          0,
+          8,
+          0
+        ],
+        "normal": [
+          0,
+          -1,
+          0
+        ],
+        "depth": 4
+      }
+    ]
+  },
+  "pivot_cap": {
+    "name": "Drawbar retainer",
+    "model": "view_pivot_cap",
+    "contacts": [],
+    "requires": [
+      "frame0"
+    ],
+    "usage": "6×6 seat y23..27. Captive internal pivot between shoulder plates, no torque port.",
+    "pillarMouths": [
+      {
+        "at": [
+          0,
+          27,
+          0
+        ],
+        "normal": [
+          0,
+          1,
+          0
+        ],
+        "depth": 4
+      }
+    ]
+  },
+  "frame0": {
+    "name": "Pillar or beam",
+    "model": "view_frame0",
+    "contacts": [],
+    "requires": [],
+    "usage": "6×6 ends at y4 and 28. Seat each end 4 deep. Anchor to a foundation or a second retained structure.",
+    "physics": true
+  },
+  "frame1": {
+    "name": "board foot",
+    "model": "view_frame1",
+    "contacts": [],
+    "requires": [
+      "frame0"
+    ],
+    "usage": "Two passive anchors at x±12. Upward 6×6 seat at (0,14,0). Invert for the underside of a board.",
+    "mechanicalSnaps": [
+      [
+        -12.0,
+        4.0,
+        0.0
+      ],
+      [
+        12.0,
+        4.0,
+        0.0
+      ]
+    ],
+    "physics": true,
+    "pillarMouths": [
+      {
+        "at": [
+          0,
+          14,
+          0
+        ],
+        "normal": [
+          0,
+          1,
+          0
+        ],
+        "depth": 4
+      }
+    ]
+  },
+  "frame2": {
+    "name": "elbow",
+    "model": "view_frame2",
+    "contacts": [],
+    "requires": [
+      "frame0"
+    ],
+    "usage": "6×6 mouths at (10,16,0) and (0,26,0). Fixed right angle.",
+    "physics": true,
+    "pillarMouths": [
+      {
+        "at": [
+          0,
+          26,
+          0
+        ],
+        "normal": [
+          0,
+          1,
+          0
+        ],
+        "depth": 4
+      },
+      {
+        "at": [
+          10,
+          16,
+          0
+        ],
+        "normal": [
+          1,
+          0,
+          0
+        ],
+        "depth": 4
+      }
+    ]
+  },
+  "frame3": {
+    "name": "fixed T-joint",
+    "model": "view_frame3",
+    "contacts": [],
+    "requires": [
+      "frame0"
+    ],
+    "usage": "Same as elbow plus (0,6,0). Lock all axes.",
+    "physics": true,
+    "pillarMouths": [
+      {
+        "at": [
+          0,
+          26,
+          0
+        ],
+        "normal": [
+          0,
+          1,
+          0
+        ],
+        "depth": 4
+      },
+      {
+        "at": [
+          0,
+          6,
+          0
+        ],
+        "normal": [
+          0,
+          -1,
+          0
+        ],
+        "depth": 4
+      },
+      {
+        "at": [
+          10,
+          16,
+          0
+        ],
+        "normal": [
+          1,
+          0,
+          0
+        ],
+        "depth": 4
+      }
+    ]
+  },
+  "frame4": {
+    "name": "swivel T-joint",
+    "model": "view_frame4",
+    "contacts": [],
+    "requires": [
+      "frame0"
+    ],
+    "usage": "Uprights fixed. Side socket at (10,16,0) swivels about Y.",
+    "physics": true,
+    "pillarMouths": [
+      {
+        "at": [
+          0,
+          26,
+          0
+        ],
+        "normal": [
+          0,
+          1,
+          0
+        ],
+        "depth": 4
+      },
+      {
+        "at": [
+          0,
+          6,
+          0
+        ],
+        "normal": [
+          0,
+          -1,
+          0
+        ],
+        "depth": 4
+      },
+      {
+        "at": [
+          10,
+          16,
+          0
+        ],
+        "normal": [
+          1,
+          0,
+          0
+        ],
+        "depth": 4
+      }
+    ]
+  },
+  "15": {
+    "name": "Cross joint",
+    "model": "view_15",
+    "contacts": [],
+    "requires": [
+      "frame0"
+    ],
+    "usage": "6×6 mouths at (±10,16,0) and (0,16±10,0). All fixed.",
+    "physics": true,
+    "pillarMouths": [
+      {
+        "at": [
+          0,
+          26,
+          0
+        ],
+        "normal": [
+          0,
+          1,
+          0
+        ],
+        "depth": 4
+      },
+      {
+        "at": [
+          0,
+          6,
+          0
+        ],
+        "normal": [
+          0,
+          -1,
+          0
+        ],
+        "depth": 4
+      },
+      {
+        "at": [
+          10,
+          16,
+          0
+        ],
+        "normal": [
+          1,
+          0,
+          0
+        ],
+        "depth": 4
+      },
+      {
+        "at": [
+          -10,
+          16,
+          0
+        ],
+        "normal": [
+          -1,
+          0,
+          0
+        ],
+        "depth": 4
+      }
+    ]
+  },
+  "12": {
+    "name": "hinge",
+    "model": "view_12",
+    "contacts": [],
+    "requires": [
+      "frame0"
+    ],
+    "usage": "Elbow seat positions. Pin at (0,16,0) hinges about Z.",
+    "physics": true,
+    "pillarMouths": [
+      {
+        "at": [
+          0,
+          26,
+          0
+        ],
+        "normal": [
+          0,
+          1,
+          0
+        ],
+        "depth": 4
+      },
+      {
+        "at": [
+          10,
+          16,
+          0
+        ],
+        "normal": [
+          1,
+          0,
+          0
+        ],
+        "depth": 4
+      }
+    ]
+  },
+  "13": {
+    "name": "ball joint",
+    "model": "view_13",
+    "contacts": [],
+    "requires": [
+      "ball_foot"
+    ],
+    "usage": "Lower 6×6 tenon y13..17 fits a structural shoe. Upper socket takes a pillar. Free joint, no electrical input.",
+    "physics": true,
+    "offsetOnFoot": [
+      0,
+      -3,
+      0
+    ],
+    "pillarMouths": [
+      {
+        "at": [
+          0,
+          35,
+          0
+        ],
+        "normal": [
+          0,
+          1,
+          0
+        ],
+        "depth": 4
+      }
+    ]
+  },
+  "14": {
+    "name": "mechanical turntable",
+    "model": "view_14",
+    "contacts": [],
+    "requires": [
+      "frame0",
+      "frame0",
+      "frame0",
+      "frame0"
+    ],
+    "usage": "Four separate A pillars enter at (±12,16,±12), seating to y20. Retain platform_top on the y26 thrust face.",
+    "physics": true,
+    "pillarMouths": [
+      {
+        "at": [
+          -12,
+          16,
+          -12
+        ],
+        "normal": [
+          0,
+          -1,
+          0
+        ],
+        "depth": 4
+      },
+      {
+        "at": [
+          -12,
+          16,
+          12
+        ],
+        "normal": [
+          0,
+          -1,
+          0
+        ],
+        "depth": 4
+      },
+      {
+        "at": [
+          12,
+          16,
+          -12
+        ],
+        "normal": [
+          0,
+          -1,
+          0
+        ],
+        "depth": 4
+      },
+      {
+        "at": [
+          12,
+          16,
+          12
+        ],
+        "normal": [
+          0,
+          -1,
+          0
+        ],
+        "depth": 4
+      }
+    ]
+  },
+  "axle": {
+    "name": "Square shaft",
+    "model": "view_axle",
+    "contacts": [],
+    "requires": [
+      "bearing"
+    ],
+    "usage": "4×4 along Z at (0,16,0). Locate in a supported journal or paired drive sockets. Transfers torque only.",
+    "physics": true,
+    "alternativeSupports": [
+      [
+        "support_carrier"
+      ],
+      [
+        "21"
+      ],
+      [
+        "5"
+      ],
+      [
+        "shaft2"
+      ],
+      [
+        "f4",
+        "platform_top"
+      ],
+      [
+        "f5",
+        "platform_top"
+      ],
+      [
+        "journal_8"
+      ],
+      [
+        "journal_9"
+      ]
+    ]
+  },
+  "bearing": {
+    "name": "bearing",
+    "model": "view_bearing",
+    "contacts": [],
+    "requires": [
+      "board"
+    ],
+    "usage": "6×6 clearance along Z at (0,16,0). Use a captive carrier for any driven load.",
+    "mechanicalSnaps": [
+      [
+        -12.0,
+        4.0,
+        0.0
+      ],
+      [
+        12.0,
+        4.0,
+        0.0
+      ]
+    ],
+    "physics": true
+  },
+  "hub": {
+    "name": "wheel hub",
+    "model": "view_hub",
+    "contacts": [],
+    "requires": [
+      "support_carrier"
+    ],
+    "usage": "Seat on a captive carrier at the local Z axis through (0,20,0).",
+    "physics": true,
+    "alternativeSupports": [
+      [
+        "21"
+      ]
+    ]
+  },
+  "shaft0": {
+    "name": "shaft coupling",
+    "model": "view_shaft0",
+    "contacts": [],
+    "requires": [
+      "support_carrier"
+    ],
+    "usage": "Both shaft ends meet at z0 in a retained sleeve.",
+    "physics": true
+  },
+  "6": {
+    "name": "universal joint",
+    "model": "view_6",
+    "contacts": [],
+    "requires": [
+      "journal_9",
+      "journal_9"
+    ],
+    "usage": "Two 4×4 mouths at z±15. Use a retained carrier on each articulated side.",
+    "physics": true,
+    "carrierCentres": [
+      [
+        0,
+        20,
+        0
+      ],
+      [
+        0,
+        20,
+        48
+      ]
+    ],
+    "rotorCentre": [
+      0,
+      20,
+      24
+    ]
+  },
+  "18": {
+    "name": "motor adapter",
+    "model": "view_18",
+    "contacts": [],
+    "requires": [
+      "support_carrier"
+    ],
+    "usage": "2×2 motor side at z−5, 4×4 output at z7. Retain body independently on carrier.",
+    "physics": true
+  },
+  "gear": {
+    "name": "Gear",
+    "model": "view_gear",
+    "contacts": [],
+    "requires": [
+      "support_carrier"
+    ],
+    "usage": "Seat on a captive carrier at the local Z axis through (0,20,0).",
+    "physics": true
+  },
+  "3": {
+    "name": "gear rack",
+    "model": "view_3",
+    "contacts": [],
+    "requires": [
+      "rack_guide"
+    ],
+    "usage": "Slide the 9-wide lower flange along X inside rack_guide. Limit travel to ±18.",
+    "physics": true
+  },
+  "2": {
+    "name": "worm screw",
+    "model": "view_2",
+    "contacts": [],
+    "requires": [
+      "journal_8",
+      "journal_8"
+    ],
+    "usage": "Seat on a captive carrier at the local Z axis through (0,20,0).",
+    "physics": true,
+    "carrierCentres": [
+      [
+        0,
+        20,
+        0
+      ],
+      [
+        0,
+        20,
+        48
+      ]
+    ],
+    "rotorCentre": [
+      0,
+      20,
+      24
+    ]
+  },
+  "pulley": {
+    "name": "pulley",
+    "model": "view_pulley",
+    "contacts": [],
+    "requires": [
+      "support_carrier"
+    ],
+    "usage": "Seat on a captive carrier at the local Z axis through (0,20,0).",
+    "physics": true
+  },
+  "belt": {
+    "name": "flat belt",
+    "model": "view_belt",
+    "contacts": [],
+    "requires": [
+      "pulley",
+      "pulley"
+    ],
+    "usage": "Seat on two retained pulleys of matching diameter. Remove or slacken if either support is lost.",
+    "physics": true
+  },
+  "shaft1": {
+    "name": "Flywheel",
+    "model": "view_shaft1",
+    "contacts": [],
+    "requires": [
+      "support_carrier"
+    ],
+    "usage": "Seat on a captive carrier at the local Z axis through (0,20,0).",
+    "physics": true
+  },
+  "crank": {
+    "name": "Crank arm",
+    "model": "view_crank",
+    "contacts": [],
+    "requires": [
+      "support_carrier"
+    ],
+    "usage": "Rear bearing carries crank. Offset pin at x8 drives rod.",
+    "physics": true
+  },
+  "rod": {
+    "name": "connecting rod",
+    "model": "view_rod",
+    "contacts": [],
+    "requires": [
+      "crank",
+      "slide"
+    ],
+    "usage": "Retain both eyes on shoulder pins, centres 36 apart. No shaft support.",
+    "physics": true
+  },
+  "slide": {
+    "name": "linear slide",
+    "model": "view_slide",
+    "contacts": [],
+    "requires": [
+      "board"
+    ],
+    "usage": "Two mechanical snaps at x±12 hold the guide. Retain rod on the carriage pin.",
+    "mechanicalSnaps": [
+      [
+        -12.0,
+        4.0,
+        0.0
+      ],
+      [
+        12.0,
+        4.0,
+        0.0
+      ]
+    ],
+    "physics": true
+  },
+  "road": {
+    "name": "Road wheel",
+    "model": "view_road",
+    "contacts": [],
+    "requires": [
+      "hub"
+    ],
+    "usage": "Seat on a captive carrier at the local Z axis through (0,20,0).",
+    "physics": true
+  },
+  "29": {
+    "name": "swivel caster",
+    "model": "view_29",
+    "contacts": [],
+    "requires": [
+      "board"
+    ],
+    "usage": "Two upper studs at (−11,38,0) and (1,38,0) under the chassis. Fork carries the wheel.",
+    "mechanicalSnaps": [
+      [
+        -11.0,
+        38.0,
+        0.0
+      ],
+      [
+        1.0,
+        38.0,
+        0.0
+      ]
+    ],
+    "physics": true
+  },
+  "kart1": {
+    "name": "protective bumper",
+    "model": "view_kart1",
+    "contacts": [],
+    "requires": [
+      "board"
+    ],
+    "usage": "Retain both strip sockets on the vehicle board edge.",
+    "mechanicalSnaps": [
+      [
+        -12.0,
+        4.0,
+        0.0
+      ],
+      [
+        12.0,
+        4.0,
+        0.0
+      ]
+    ],
+    "physics": true
+  },
+  "rail": {
+    "name": "Train wheel",
+    "model": "view_rail",
+    "contacts": [],
+    "requires": [
+      "hub"
+    ],
+    "usage": "Seat on a captive carrier at the local Z axis through (0,20,0). On bogies use the journal inserts, flanges inward.",
+    "physics": true,
+    "alternativeMount": "A journal on bogie 21 replaces the carrier. Fit hub H between journal and wheel."
+  },
+  "21": {
+    "name": "bogie frame",
+    "model": "view_21",
+    "contacts": [],
+    "requires": [
+      "frame0"
+    ],
+    "usage": "6×6 top seat. Use trapped journals at (±18,20,±11) to carry train wheels.",
+    "physics": true,
+    "hubSeats": [
+      {
+        "at": [
+          -18,
+          20,
+          -17
+        ],
+        "axis": [
+          0,
+          0,
+          -1
+        ],
+        "capacity": 1,
+        "journal": 0
+      },
+      {
+        "at": [
+          -18,
+          20,
+          17
+        ],
+        "axis": [
+          0,
+          0,
+          1
+        ],
+        "capacity": 1,
+        "journal": 1
+      },
+      {
+        "at": [
+          18,
+          20,
+          -17
+        ],
+        "axis": [
+          0,
+          0,
+          -1
+        ],
+        "capacity": 1,
+        "journal": 2
+      },
+      {
+        "at": [
+          18,
+          20,
+          17
+        ],
+        "axis": [
+          0,
+          0,
+          1
+        ],
+        "capacity": 1,
+        "journal": 3
+      }
+    ],
+    "pillarMouths": [
+      {
+        "at": [
+          0,
+          28,
+          0
+        ],
+        "normal": [
+          0,
+          1,
+          0
+        ],
+        "depth": 4
+      }
+    ],
+    "motionGroups": [
+      {
+        "role": "journal",
+        "axis": "Z",
+        "pivot": [
+          -18,
+          20,
+          -11
+        ],
+        "elements": [
+          [
+            15,
+            23
+          ]
+        ],
+        "quads": [
+          [
+            96,
+            288
+          ]
+        ]
+      },
+      {
+        "role": "journal",
+        "axis": "Z",
+        "pivot": [
+          -18,
+          20,
+          11
+        ],
+        "elements": [
+          [
+            23,
+            31
+          ]
+        ],
+        "quads": [
+          [
+            384,
+            576
+          ]
+        ]
+      },
+      {
+        "role": "journal",
+        "axis": "Z",
+        "pivot": [
+          18,
+          20,
+          -11
+        ],
+        "elements": [
+          [
+            31,
+            39
+          ]
+        ],
+        "quads": [
+          [
+            672,
+            864
+          ]
+        ]
+      },
+      {
+        "role": "journal",
+        "axis": "Z",
+        "pivot": [
+          18,
+          20,
+          11
+        ],
+        "elements": [
+          [
+            39,
+            47
+          ]
+        ],
+        "quads": [
+          [
+            960,
+            1152
+          ]
+        ]
+      }
+    ]
+  },
+  "22": {
+    "name": "magnetic coupler",
+    "model": "view_22",
+    "contacts": [],
+    "requires": [
+      "pivot_cap"
+    ],
+    "usage": "Retain the 6×6 opening on pivot_cap at (0,20,0). Permanent magnet, passive release.",
+    "physics": true
+  },
+  "23": {
+    "name": "buffer stop",
+    "model": "view_23",
+    "contacts": [],
+    "requires": [
+      "board"
+    ],
+    "usage": "Mount beyond the last sleeper, buffer facing the centreline.",
+    "mechanicalSnaps": [
+      [
+        -12.0,
+        4.0,
+        0.0
+      ],
+      [
+        12.0,
+        4.0,
+        0.0
+      ]
+    ],
+    "physics": true
+  },
+  "railway0": {
+    "name": "Straight track",
+    "model": "view_railway0",
+    "contacts": [],
+    "requires": [
+      "railway1"
+    ],
+    "usage": "Stand under centre pair of ties. Local underside y4. Preserve 39 px gauge.",
+    "physics": true
+  },
+  "41": {
+    "name": "curved track",
+    "model": "view_41",
+    "contacts": [],
+    "requires": [
+      "railway1"
+    ],
+    "usage": "Stand under the central sleeper, tangent to curve. Local underside y4.",
+    "physics": true
+  },
+  "44": {
+    "name": "incline",
+    "model": "view_44",
+    "contacts": [],
+    "requires": [
+      "railway1"
+    ],
+    "usage": "Lock middle foot to both stand pads at Y0. Each pad overlaps the foot by 7 px. Optional end stands at X ±48.",
+    "physics": true
+  },
+  "42": {
+    "name": "turnout",
+    "model": "view_42",
+    "contacts": [],
+    "requires": [
+      "railway1"
+    ],
+    "usage": "Centre stand under x±6 ties. Shelf and motor origin (12,0,−60). Link shoulder to throw rod at (12,6.5,−37). Lock under train.",
+    "physics": true,
+    "actuator": {
+      "key": "27",
+      "at": [
+        12,
+        0,
+        -60
+      ],
+      "shelf": "shelf",
+      "direction": [
+        0,
+        0,
+        -1
+      ],
+      "travel": 6
+    },
+    "motionGroups": [
+      {
+        "role": "rod",
+        "axis": "Z",
+        "pivot": [
+          12,
+          6,
+          -37
+        ],
+        "elements": [],
+        "quads": [
+          [
+            1154,
+            1160
+          ]
+        ]
+      }
+    ]
+  },
+  "43": {
+    "name": "rail crossing",
+    "model": "view_43",
+    "contacts": [],
+    "requires": [
+      "railway1"
+    ],
+    "usage": "Stand under a through pair of sleepers away from the frog. Local underside y4.",
+    "physics": true
+  },
+  "railway1": {
+    "name": "track stand",
+    "model": "view_railway1",
+    "contacts": [],
+    "requires": [
+      "board"
+    ],
+    "usage": "A post with F foot. Bottom sockets at x±12, y7. Support sleeper underside at y51.",
+    "mechanicalSnaps": [
+      [
+        -12.0,
+        11.0,
+        0.0
+      ],
+      [
+        12.0,
+        11.0,
+        0.0
+      ]
+    ],
+    "physics": true
+  },
+  "gear1": {
+    "name": "Gear 8",
+    "model": "view_gear1",
+    "contacts": [],
+    "requires": [
+      "support_carrier"
+    ],
+    "usage": "Seat on a captive carrier at the local Z axis through (0,20,0)."
+  },
+  "gear2": {
+    "name": "Gear 16",
+    "model": "view_gear2",
+    "contacts": [],
+    "requires": [
+      "support_carrier"
+    ],
+    "usage": "Seat on a captive carrier at the local Z axis through (0,20,0)."
+  },
+  "gear4": {
+    "name": "Gear 32",
+    "model": "view_gear4",
+    "contacts": [],
+    "requires": [
+      "support_carrier"
+    ],
+    "usage": "Seat on a captive carrier at the local Z axis through (0,20,0)."
+  },
+  "gear5": {
+    "name": "Gear 40",
+    "model": "view_gear5",
+    "contacts": [],
+    "requires": [
+      "support_carrier"
+    ],
+    "usage": "Seat on a captive carrier at the local Z axis through (0,20,0)."
+  },
+  "pulley1": {
+    "name": "pulley 12",
+    "model": "view_pulley1",
+    "contacts": [],
+    "requires": [
+      "support_carrier"
+    ],
+    "usage": "Seat on a captive carrier at the local Z axis through (0,20,0)."
+  },
+  "pulley2": {
+    "name": "pulley 24",
+    "model": "view_pulley2",
+    "contacts": [],
+    "requires": [
+      "support_carrier"
+    ],
+    "usage": "Seat on a captive carrier at the local Z axis through (0,20,0)."
+  },
+  "pulley4": {
+    "name": "pulley 48",
+    "model": "view_pulley4",
+    "contacts": [],
+    "requires": [
+      "support_carrier"
+    ],
+    "usage": "Seat on a captive carrier at the local Z axis through (0,20,0)."
+  },
+  "pulley5": {
+    "name": "pulley 60",
+    "model": "view_pulley5",
+    "contacts": [],
+    "requires": [
+      "support_carrier"
+    ],
+    "usage": "Seat on a captive carrier at the local Z axis through (0,20,0)."
+  },
+  "belt1": {
+    "name": "flat belt 12",
+    "model": "view_belt1",
+    "contacts": [],
+    "requires": [
+      "pulley1",
+      "pulley1"
+    ],
+    "usage": "Seat on two retained pulleys of matching diameter. Remove or slacken if either support is lost."
+  },
+  "belt2": {
+    "name": "flat belt 24",
+    "model": "view_belt2",
+    "contacts": [],
+    "requires": [
+      "pulley2",
+      "pulley2"
+    ],
+    "usage": "Seat on two retained pulleys of matching diameter. Remove or slacken if either support is lost."
+  },
+  "belt4": {
+    "name": "flat belt 48",
+    "model": "view_belt4",
+    "contacts": [],
+    "requires": [
+      "pulley4",
+      "pulley4"
+    ],
+    "usage": "Seat on two retained pulleys of matching diameter. Remove or slacken if either support is lost."
+  },
+  "belt5": {
+    "name": "flat belt 60",
+    "model": "view_belt5",
+    "contacts": [],
+    "requires": [
+      "pulley5",
+      "pulley5"
+    ],
+    "usage": "Seat on two retained pulleys of matching diameter. Remove or slacken if either support is lost."
+  },
+  "fibre1": {
+    "name": "lead2_1",
+    "model": "view_fibre1",
+    "contacts": [],
+    "requires": [
+      "board"
+    ],
+    "usage": "Retain both plugs on supported optical devices. No load through the cable. Each end clips to a supported host. Both hosts may share a board."
+  },
+  "fibre2": {
+    "name": "lead2_2",
+    "model": "view_fibre2",
+    "contacts": [],
+    "requires": [
+      "board"
+    ],
+    "usage": "Retain both plugs on supported optical devices. No load through the cable. Each end clips to a supported host. Both hosts may share a board."
+  },
+  "fibre3": {
+    "name": "lead2_3",
+    "model": "view_fibre3",
+    "contacts": [],
+    "requires": [
+      "board"
+    ],
+    "usage": "Retain both plugs on supported optical devices. No load through the cable. Each end clips to a supported host. Both hosts may share a board."
+  },
+  "fibre4": {
+    "name": "lead2_4",
+    "model": "view_fibre4",
+    "contacts": [],
+    "requires": [
+      "board"
+    ],
+    "usage": "Retain both plugs on supported optical devices. No load through the cable. Each end clips to a supported host. Both hosts may share a board."
+  },
+  "free6": {
+    "name": "free6",
+    "model": "view_free6",
+    "contacts": [],
+    "requires": [
+      "board"
+    ],
+    "usage": "Retain both plugs on supported optical devices. No load through the cable.",
+    "example": true
+  },
+  "free0": {
+    "name": "free0",
+    "model": "view_free0",
+    "contacts": [],
+    "requires": [
+      "board"
+    ],
+    "usage": "Retain both plugs on supported optical devices. No load through the cable.",
+    "example": true
+  },
+  "fit_laser": {
+    "name": "fit0_laser",
+    "model": "view_fit_laser",
+    "contacts": [],
+    "requires": [
+      "board"
+    ],
+    "usage": "Retain both plugs on supported optical devices. No load through the cable.",
+    "example": true
+  },
+  "fit_led": {
+    "name": "fit0_led",
+    "model": "view_fit_led",
+    "contacts": [],
+    "requires": [
+      "board"
+    ],
+    "usage": "Retain both plugs on supported optical devices. No load through the cable.",
+    "example": true
+  },
+  "fit_spot": {
+    "name": "fit0_spot",
+    "model": "view_fit_spot",
+    "contacts": [],
+    "requires": [
+      "board"
+    ],
+    "usage": "Retain both plugs on supported optical devices. No load through the cable.",
+    "example": true
+  },
+  "fit_lamp": {
+    "name": "fit0_lamp",
+    "model": "view_fit_lamp",
+    "contacts": [],
+    "requires": [
+      "board"
+    ],
+    "usage": "Retain both plugs on supported optical devices. No load through the cable.",
+    "example": true
+  },
+  "fit_eye": {
+    "name": "fit0_eye",
+    "model": "view_fit_eye",
+    "contacts": [],
+    "requires": [
+      "board"
+    ],
+    "usage": "Retain both plugs on supported optical devices. No load through the cable.",
+    "example": true
+  },
+  "fit_tube": {
+    "name": "fit0_tube",
+    "model": "view_fit_tube",
+    "contacts": [],
+    "requires": [
+      "board"
+    ],
+    "usage": "Retain both plugs on supported optical devices. No load through the cable.",
+    "example": true
+  },
+  "panel6": {
+    "name": "both tint 5 6",
+    "model": "view_panel6",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "H",
+        "stud": [
+          -12,
+          4,
+          -6
+        ],
+        "socket": [
+          -12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "V",
+        "stud": [
+          12,
+          4,
+          -6
+        ],
+        "socket": [
+          12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "tube6": {
+    "name": "lens convex 7 6",
+    "model": "view_tube6",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "H",
+        "stud": [
+          -12,
+          4,
+          -6
+        ],
+        "socket": [
+          -12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "V",
+        "stud": [
+          12,
+          4,
+          -6
+        ],
+        "socket": [
+          12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "panel8": {
+    "name": "both tint 5 8",
+    "model": "view_panel8",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "H",
+        "stud": [
+          -12,
+          4,
+          -6
+        ],
+        "socket": [
+          -12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "V",
+        "stud": [
+          12,
+          4,
+          -6
+        ],
+        "socket": [
+          12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "tube8": {
+    "name": "lens convex 7 8",
+    "model": "view_tube8",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "H",
+        "stud": [
+          -12,
+          4,
+          -6
+        ],
+        "socket": [
+          -12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "V",
+        "stud": [
+          12,
+          4,
+          -6
+        ],
+        "socket": [
+          12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "panel10": {
+    "name": "both tint 5 10",
+    "model": "view_panel10",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "H",
+        "stud": [
+          -12,
+          4,
+          -6
+        ],
+        "socket": [
+          -12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "V",
+        "stud": [
+          12,
+          4,
+          -6
+        ],
+        "socket": [
+          12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "tube10": {
+    "name": "lens convex 7 10",
+    "model": "view_tube10",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "H",
+        "stud": [
+          -12,
+          4,
+          -6
+        ],
+        "socket": [
+          -12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "V",
+        "stud": [
+          12,
+          4,
+          -6
+        ],
+        "socket": [
+          12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "panel12": {
+    "name": "both tint 5 12",
+    "model": "view_panel12",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "H",
+        "stud": [
+          -12,
+          4,
+          -6
+        ],
+        "socket": [
+          -12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "V",
+        "stud": [
+          12,
+          4,
+          -6
+        ],
+        "socket": [
+          12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "tube12": {
+    "name": "lens convex 7 12",
+    "model": "view_tube12",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "H",
+        "stud": [
+          -12,
+          4,
+          -6
+        ],
+        "socket": [
+          -12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "V",
+        "stud": [
+          12,
+          4,
+          -6
+        ],
+        "socket": [
+          12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "panel16": {
+    "name": "both tint 5 16",
+    "model": "view_panel16",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          18,
+          4,
+          6
+        ],
+        "socket": [
+          18,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -18,
+          4,
+          6
+        ],
+        "socket": [
+          -18,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "H",
+        "stud": [
+          -18,
+          4,
+          -6
+        ],
+        "socket": [
+          -18,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "V",
+        "stud": [
+          18,
+          4,
+          -6
+        ],
+        "socket": [
+          18,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "tube16": {
+    "name": "lens convex 7 16",
+    "model": "view_tube16",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          18,
+          4,
+          6
+        ],
+        "socket": [
+          18,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -18,
+          4,
+          6
+        ],
+        "socket": [
+          -18,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "H",
+        "stud": [
+          -18,
+          4,
+          -6
+        ],
+        "socket": [
+          -18,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "V",
+        "stud": [
+          18,
+          4,
+          -6
+        ],
+        "socket": [
+          18,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "panel20": {
+    "name": "both tint 5 20",
+    "model": "view_panel20",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          18,
+          4,
+          6
+        ],
+        "socket": [
+          18,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -18,
+          4,
+          6
+        ],
+        "socket": [
+          -18,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "H",
+        "stud": [
+          -18,
+          4,
+          -6
+        ],
+        "socket": [
+          -18,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "V",
+        "stud": [
+          18,
+          4,
+          -6
+        ],
+        "socket": [
+          18,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "tube20": {
+    "name": "lens convex 7 20",
+    "model": "view_tube20",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          18,
+          4,
+          6
+        ],
+        "socket": [
+          18,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -18,
+          4,
+          6
+        ],
+        "socket": [
+          -18,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "H",
+        "stud": [
+          -18,
+          4,
+          -6
+        ],
+        "socket": [
+          -18,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "V",
+        "stud": [
+          18,
+          4,
+          -6
+        ],
+        "socket": [
+          18,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "panel24": {
+    "name": "both tint 5 24",
+    "model": "view_panel24",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          18,
+          4,
+          6
+        ],
+        "socket": [
+          18,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -18,
+          4,
+          6
+        ],
+        "socket": [
+          -18,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "H",
+        "stud": [
+          -18,
+          4,
+          -6
+        ],
+        "socket": [
+          -18,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "V",
+        "stud": [
+          18,
+          4,
+          -6
+        ],
+        "socket": [
+          18,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "tube24": {
+    "name": "lens convex 7 24",
+    "model": "view_tube24",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          18,
+          4,
+          6
+        ],
+        "socket": [
+          18,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -18,
+          4,
+          6
+        ],
+        "socket": [
+          -18,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "H",
+        "stud": [
+          -18,
+          4,
+          -6
+        ],
+        "socket": [
+          -18,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "V",
+        "stud": [
+          18,
+          4,
+          -6
+        ],
+        "socket": [
+          18,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "mirror24": {
+    "name": "both silver 5 24",
+    "model": "view_mirror24",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          18,
+          4,
+          6
+        ],
+        "socket": [
+          18,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -18,
+          4,
+          6
+        ],
+        "socket": [
+          -18,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "H",
+        "stud": [
+          -18,
+          4,
+          -6
+        ],
+        "socket": [
+          -18,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "V",
+        "stud": [
+          18,
+          4,
+          -6
+        ],
+        "socket": [
+          18,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "concave24": {
+    "name": "lens concave 7 24",
+    "model": "view_concave24",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          18,
+          4,
+          6
+        ],
+        "socket": [
+          18,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -18,
+          4,
+          6
+        ],
+        "socket": [
+          -18,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "H",
+        "stud": [
+          -18,
+          4,
+          -6
+        ],
+        "socket": [
+          -18,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "V",
+        "stud": [
+          18,
+          4,
+          -6
+        ],
+        "socket": [
+          18,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "power0": {
+    "name": "Lens -3",
+    "model": "view_power0",
+    "contacts": [],
+    "requires": [
+      "tube12"
+    ],
+    "usage": "Replace the 12 px optical insert on the retained tube yoke. Keep both pivots."
+  },
+  "power1": {
+    "name": "Lens -2",
+    "model": "view_power1",
+    "contacts": [],
+    "requires": [
+      "tube12"
+    ],
+    "usage": "Replace the 12 px optical insert on the retained tube yoke. Keep both pivots."
+  },
+  "power2": {
+    "name": "Lens -1",
+    "model": "view_power2",
+    "contacts": [],
+    "requires": [
+      "tube12"
+    ],
+    "usage": "Replace the 12 px optical insert on the retained tube yoke. Keep both pivots."
+  },
+  "power3": {
+    "name": "Lens 0",
+    "model": "view_power3",
+    "contacts": [],
+    "requires": [
+      "tube12"
+    ],
+    "usage": "Replace the 12 px optical insert on the retained tube yoke. Keep both pivots."
+  },
+  "power4": {
+    "name": "Lens 1",
+    "model": "view_power4",
+    "contacts": [],
+    "requires": [
+      "tube12"
+    ],
+    "usage": "Replace the 12 px optical insert on the retained tube yoke. Keep both pivots."
+  },
+  "power5": {
+    "name": "Lens 2",
+    "model": "view_power5",
+    "contacts": [],
+    "requires": [
+      "tube12"
+    ],
+    "usage": "Replace the 12 px optical insert on the retained tube yoke. Keep both pivots."
+  },
+  "power6": {
+    "name": "Lens 3",
+    "model": "view_power6",
+    "contacts": [],
+    "requires": [
+      "tube12"
+    ],
+    "usage": "Replace the 12 px optical insert on the retained tube yoke. Keep both pivots."
+  },
+  "setting0": {
+    "name": "both clear 5 12",
+    "model": "view_setting0",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "H",
+        "stud": [
+          -12,
+          4,
+          -6
+        ],
+        "socket": [
+          -12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "V",
+        "stud": [
+          12,
+          4,
+          -6
+        ],
+        "socket": [
+          12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "setting1": {
+    "name": "both tint 5 12",
+    "model": "view_setting1",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "H",
+        "stud": [
+          -12,
+          4,
+          -6
+        ],
+        "socket": [
+          -12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "V",
+        "stud": [
+          12,
+          4,
+          -6
+        ],
+        "socket": [
+          12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "setting2": {
+    "name": "both smoke 5 12",
+    "model": "view_setting2",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "H",
+        "stud": [
+          -12,
+          4,
+          -6
+        ],
+        "socket": [
+          -12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "V",
+        "stud": [
+          12,
+          4,
+          -6
+        ],
+        "socket": [
+          12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "setting3": {
+    "name": "both bronze 5 12",
+    "model": "view_setting3",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "H",
+        "stud": [
+          -12,
+          4,
+          -6
+        ],
+        "socket": [
+          -12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "V",
+        "stud": [
+          12,
+          4,
+          -6
+        ],
+        "socket": [
+          12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "setting4": {
+    "name": "both half 5 12",
+    "model": "view_setting4",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "H",
+        "stud": [
+          -12,
+          4,
+          -6
+        ],
+        "socket": [
+          -12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "V",
+        "stud": [
+          12,
+          4,
+          -6
+        ],
+        "socket": [
+          12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "setting5": {
+    "name": "both silver 5 12",
+    "model": "view_setting5",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "H",
+        "stud": [
+          -12,
+          4,
+          -6
+        ],
+        "socket": [
+          -12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "V",
+        "stud": [
+          12,
+          4,
+          -6
+        ],
+        "socket": [
+          12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "basepan12": {
+    "name": "basepan 12",
+    "model": "view_basepan12",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "H",
+        "stud": [
+          0,
+          4,
+          6
+        ],
+        "socket": [
+          0,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "basepan24": {
+    "name": "basepan 24",
+    "model": "view_basepan24",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          18,
+          4,
+          6
+        ],
+        "socket": [
+          18,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -18,
+          4,
+          6
+        ],
+        "socket": [
+          -18,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "H",
+        "stud": [
+          -18,
+          4,
+          -6
+        ],
+        "socket": [
+          -18,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "basetilt12": {
+    "name": "basetilt 12",
+    "model": "view_basetilt12",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "V",
+        "stud": [
+          0,
+          4,
+          6
+        ],
+        "socket": [
+          0,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "basetilt24": {
+    "name": "basetilt 24",
+    "model": "view_basetilt24",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          18,
+          4,
+          6
+        ],
+        "socket": [
+          18,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -18,
+          4,
+          6
+        ],
+        "socket": [
+          -18,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "V",
+        "stud": [
+          18,
+          4,
+          -6
+        ],
+        "socket": [
+          18,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "baseboth12": {
+    "name": "baseboth 12",
+    "model": "view_baseboth12",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          12,
+          4,
+          6
+        ],
+        "socket": [
+          12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -12,
+          4,
+          6
+        ],
+        "socket": [
+          -12,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "H",
+        "stud": [
+          -12,
+          4,
+          -6
+        ],
+        "socket": [
+          -12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "V",
+        "stud": [
+          12,
+          4,
+          -6
+        ],
+        "socket": [
+          12,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "baseboth24": {
+    "name": "baseboth 24",
+    "model": "view_baseboth24",
+    "contacts": [
+      {
+        "signal": "GND",
+        "stud": [
+          18,
+          4,
+          6
+        ],
+        "socket": [
+          18,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 0
+      },
+      {
+        "signal": "V+",
+        "stud": [
+          -18,
+          4,
+          6
+        ],
+        "socket": [
+          -18,
+          0,
+          6
+        ],
+        "wideTop": false,
+        "terminal": 1
+      },
+      {
+        "signal": "H",
+        "stud": [
+          -18,
+          4,
+          -6
+        ],
+        "socket": [
+          -18,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 2
+      },
+      {
+        "signal": "V",
+        "stud": [
+          18,
+          4,
+          -6
+        ],
+        "socket": [
+          18,
+          0,
+          -6
+        ],
+        "wideTop": false,
+        "terminal": 3
+      }
+    ],
+    "requires": [
+      "board"
+    ],
+    "usage": "H commands pan. V commands tilt. Glass or tube clips into the supported yoke. Feed from below to clear the full sweep."
+  },
+  "journal_8": {
+    "name": "Pillar bearing 8",
+    "model": "view_journal_8",
+    "contacts": [],
+    "requires": [
+      "frame0"
+    ],
+    "usage": "Captive journal. Z axis through (0,20,0), nose Z 8.",
+    "noseZ": 8,
+    "pillarMouths": [
+      {
+        "at": [
+          0,
+          4,
+          0
+        ],
+        "normal": [
+          0,
+          -1,
+          0
+        ],
+        "depth": 4
+      }
+    ],
+    "motionGroups": [
+      {
+        "role": "journal",
+        "axis": "Z",
+        "pivot": [
+          0,
+          20,
+          0
+        ],
+        "elements": [
+          [
+            19,
+            27
+          ]
+        ],
+        "quads": [
+          [
+            96,
+            288
+          ]
+        ]
+      }
+    ]
+  },
+  "journal_9": {
+    "name": "Pillar bearing 9",
+    "model": "view_journal_9",
+    "contacts": [],
+    "requires": [
+      "frame0"
+    ],
+    "usage": "Captive journal. Z axis through (0,20,0), nose Z 9.",
+    "noseZ": 9,
+    "pillarMouths": [
+      {
+        "at": [
+          0,
+          4,
+          0
+        ],
+        "normal": [
+          0,
+          -1,
+          0
+        ],
+        "depth": 4
+      }
+    ],
+    "motionGroups": [
+      {
+        "role": "journal",
+        "axis": "Z",
+        "pivot": [
+          0,
+          20,
+          0
+        ],
+        "elements": [
+          [
+            19,
+            27
+          ]
+        ],
+        "quads": [
+          [
+            96,
+            288
+          ]
+        ]
+      }
+    ]
+  },
+  "ball_foot": {
+    "name": "Ball joint shoe",
+    "model": "view_ball_foot",
+    "contacts": [],
+    "requires": [
+      "board"
+    ],
+    "usage": "Fix both sockets to an already supported board. Reserve the top mouth for 13.",
+    "mechanicalSnaps": [
+      [
+        -12,
+        4,
+        0
+      ],
+      [
+        12,
+        4,
+        0
+      ]
+    ],
+    "pillarMouths": [
+      {
+        "at": [
+          0,
+          14,
+          0
+        ],
+        "normal": [
+          0,
+          1,
+          0
+        ],
+        "depth": 4
+      }
+    ]
+  },
+  "shelf": {
+    "name": "Point motor shelf",
+    "model": "view_shelf",
+    "contacts": [],
+    "requires": [
+      "frame0"
+    ],
+    "usage": "Register the two passive top studs under motor 27. Seat the pillar from y−10 to −6.",
+    "mechanicalSnaps": [
+      [
+        -12,
+        -1,
+        0
+      ],
+      [
+        12,
+        -1,
+        0
+      ]
+    ],
+    "pillarMouths": [
+      {
+        "at": [
+          0,
+          -10,
+          0
+        ],
+        "normal": [
+          0,
+          -1,
+          0
+        ],
+        "depth": 4
+      }
+    ]
+  },
+  "clip_s50": {
+    "name": "Probe clip",
+    "model": "view_clip_s50",
+    "contacts": [],
+    "requires": [
+      "frame0"
+    ],
+    "usage": "Local coordinates match the accessory. Seat a 6×6 pillar at y−1..3. Capture the body between the cheeks.",
+    "pillarMouths": [
+      {
+        "at": [
+          0,
+          -1,
+          0
+        ],
+        "normal": [
+          0,
+          -1,
+          0
+        ],
+        "depth": 4
+      }
+    ]
+  },
+  "clip_s61": {
+    "name": "Magnet clip",
+    "model": "view_clip_s61",
+    "contacts": [],
+    "requires": [
+      "frame0"
+    ],
+    "usage": "Local coordinates match the accessory. Seat a 6×6 pillar at y−1..3. Capture the body between the cheeks.",
+    "pillarMouths": [
+      {
+        "at": [
+          0,
+          -1,
+          0
+        ],
+        "normal": [
+          0,
+          -1,
+          0
+        ],
+        "depth": 4
+      }
+    ]
+  }
+}

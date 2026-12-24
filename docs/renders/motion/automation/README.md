@@ -1,5 +1,7 @@
 # Automation components 21–40
 
+Use the [current connection kit](../../interfaces/README.md) for stud locations, control assignments and pillar supports. The original comparison drawings below preserve earlier designs.
+
 [Fillable comparison book](automation.pdf) · [Railway hardware](batch-1.png) · [Autonomous vehicles](batch-2.png) · [Lifting and handling](batch-3.png)
 
 Each row uses one view and one scale for A–H. Scale varies between rows. The owner delegated the choice. Gold dashes on the original grids identify the designs collected on the [selection sheet](../fleet/selected-1.png). Click any overview row in the PDF for larger views. Choose a circle and save a copy to record your own selections. All choices start blank.

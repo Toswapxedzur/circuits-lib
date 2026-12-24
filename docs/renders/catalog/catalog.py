@@ -190,6 +190,14 @@ for line in (STUDIO/'views.tsv').read_text().splitlines():
     if k.isdigit():
         PARTS[k]+=({'8':'08B','48':'48F'}.get(k,EARLIER[k][-1]),)
 assert set(allkeys)-set(archive)-scales.keys()=={'s39'}
+# Use revised interfaces for inventory drawings. Preserve the original
+# dimension studies, paired belt examples and earlier option sheets.
+kit=STUDIO.parent/'interfaces'
+for k in '5 shaft2 48 13 14 21 27 28 32 39 42 44 73 f4 f5 railway1 s6 s20 e20 s52 s53 s54'.split():
+    path=kit/(('fitted14' if k=='14' else k)+'.png')
+    w,h=ImageReader(str(path)).getSize()
+    rec=PARTS[k]
+    PARTS[k]=(rec[0],path,0,0,w,h,*rec[6:])
 W,H=900,1120
 INK,SUB,MINT,GOLD,BG,RULE='#F6FAFF','#CAD8E9','#83E8D2','#FFBE67','#303C50','#506078'
 titles=['Design index']+[s[0] for s in sections]+[s[0] for s in plates]+['Retired and optional studies']
@@ -330,8 +338,8 @@ for n,(title,_,groups) in enumerate(sections,1):
         plate(['motion/grounded/drive'],152,506)
         rule(531)
         text(36,565,'Proposed dual drive mode',19,MINT)
-        text(36,595,'Use two drivers with a shared return. Send left speed to the direct output and right speed to the bus data pin.',16,SUB,font='Book')
-        row('One board, two drivers, two motors and one caster    /    Two-wire bus disabled','73 31 16 29',625,214)
+        text(36,595,'Use two drivers with a shared return. Connect OUT1 to the left driver and OUT2 to the right driver.',16,SUB,font='Book')
+        row('One board, two drivers, two motors and one caster    /    Two-wire bus available','73 31 16 29',625,214)
         rule(858)
         text(36,891,'Train routing',19,MINT)
         text(36,923,'Choose a branch before entry. Keep it locked until the last axle has cleared the turnout.',16,SUB,font='Book')
@@ -466,7 +474,7 @@ folders = {
    ('optics','Optical studies 25–32'),('stands','Earlier servo stands'),('square','Square glass and lenses'),
    ('fibre','Optical cable and adapters'),('baseboard','Joinable baseboards')],
  'Mechanics and transport': [
-   ('motion','Colour key and early wheels'),('motion/grounded','Current cars and trains'),
+   ('interfaces','Current contacts and pillar mounts'),('motion','Colour key and early wheels'),('motion/grounded','Current cars and trains'),
    ('motion/platform','Shaft-driven platform'),('motion/octagon','Wheels and shafts'),
    ('motion/frame','Structural mounts'),('motion/railway','Tracks and supports'),
    ('motion/field','Environmental sensors and servos'),('motion/transmission','Gears, pulleys and belts'),
@@ -480,13 +488,14 @@ files = {p.relative_to(ROOT) for p in ROOT.rglob('*') if p.is_file() and OUT not
          and p.suffix in {'.gif','.png','.pdf','.glb','.zip'}}
 lines=['# CircuitsLib design catalog','',
        '[Browse by function](CircuitsLib.pdf) · [Illustrated index](page-01.png)','',
+       '[Control and support kit](../interfaces/README.md) · [All stud locations](../interfaces/index.md) · [Physics inventory](physics.png)','',
        'The catalog groups the current drawings by use. Scale varies to make small parts readable. '
        'The part numbers refer to the motion series. Grey numbers 01–18 mark provisional recommendations. '
        'Pedals 19–20 are archived. Gold numbers 21–80 are designer selections. Five transport studies have new recommendations pending review. '
        'The bumper and rear mount are kart proposals. Aircraft, dedicated steering and suspension stay in the original files. '
        'Design choices do not establish game availability or authorize integration.','',
        '[Surface comparison](page-20.png) · [Current car and train decisions](../motion/grounded/README.md) · [Motion study](../motion/grounded/drive.gif)','',
-       'The surface pass keeps the selected model geometry and existing snap patterns. '
+       'For current connectors and mount geometry use the control and support kit. '
        'The paired stud and socket cutaway, the reference charts, scenes and earlier option sheets retain their original artwork. '
        'The rendered model list includes size variants, light states and assemblies.','',
        '## Sheets','', '| Section | Contents |','| --- | --- |']
@@ -516,7 +525,7 @@ for heading,groups in folders.items():
         lines.append(f'| {title} | {links} |')
 assert not files,files
 lines.extend(['','## Regenerate','',
-    'Run `sh docs/renders/catalog/render.sh` first with the installed display libraries and JDK 21. '
+    'Run `sh docs/renders/catalog/render.sh` and `sh docs/renders/interfaces/render.sh` with the installed display libraries and JDK 21. '
     'This renders [the frozen source models](models.json.gz) using [material rules](surface.py), '
     '[metal reflections](metal.py) and [concrete patches](concrete.py). '
     'Use `--collect` only to refresh the model pack after regenerating the original selected studies and the new transport sheets.','',

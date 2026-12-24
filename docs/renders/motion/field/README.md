@@ -1,5 +1,7 @@
 # Environmental sensors and servos
 
+Use the [current connection kit](../../interfaces/README.md) for stud locations, control assignments and pillar supports. The original comparison drawings below preserve earlier designs.
+
 The owner selected **light colour A, optical distance A, wind speed F, air pressure A, compact servo B and heavy-duty servo F** from `828fb98`. [View the selected set](selected.png) · [Watch the wind rotor and both servo arms](selected.gif)
 
 The colour receiver faces up. The rangefinder and wind rotor face forward. Pressure A uses the metal lid with a central vent. The owner found the compact servo variants visually similar and chose B. The white nylon twin link identifies the compact unit and the gold twin arm identifies the larger one.

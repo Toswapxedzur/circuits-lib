@@ -1,5 +1,7 @@
 # Shaft couplings, flywheels and disc brakes
 
+Use the [current connection kit](../../interfaces/README.md) for stud locations, control assignments and pillar supports. The original comparison drawings below preserve earlier designs.
+
 The owner selected **coupling C (twin clamps), flywheel C (six spokes) and brake A (cast block)** from `db532b4`. The third coupling is C. [View the selected parts](selected.png) · [Watch them turn and stop](motion.gif) The three families fit [shaft A](../octagon/README.md) and can share a drive with [the selected gears and pulleys](../transmission/README.md). Orange identifies the mechanical mounts. The two red calipers are painted castings on the same orange strip.
 
 | Study | What to compare | Editable model |

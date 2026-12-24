@@ -1,5 +1,7 @@
 # Shaft-driven rotating platform
 
+Use the [current connection kit](../../interfaces/README.md) for stud locations, control assignments and pillar supports. The original comparison drawings below preserve earlier designs.
+
 **Selected deck D** · [Servo position](servo.png) · [Driven assembly in motion](servo.gif)
 
 The black heavy-duty servo sits on the bottom board, below the fixed support board. This fit study keeps F’s case and three front contacts and replaces the offset arm with a centred gold 4 × 4 socket. The proposed output aligns with the centre of the stand. The 48 px shaft seats 4 px in the servo and 8 px in the platform, leaving 36 px between the socket mouths. The 6 × 6 hole through the intermediate board clears the rotating shaft’s 5.66 px diagonal.

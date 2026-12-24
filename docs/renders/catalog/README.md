@@ -2,11 +2,13 @@
 
 [Browse by function](CircuitsLib.pdf) · [Illustrated index](page-01.png)
 
+[Control and support kit](../interfaces/README.md) · [All stud locations](../interfaces/index.md) · [Physics inventory](physics.png)
+
 The catalog groups the current drawings by use. Scale varies to make small parts readable. The part numbers refer to the motion series. Grey numbers 01–18 mark provisional recommendations. Pedals 19–20 are archived. Gold numbers 21–80 are designer selections. Five transport studies have new recommendations pending review. The bumper and rear mount are kart proposals. Aircraft, dedicated steering and suspension stay in the original files. Design choices do not establish game availability or authorize integration.
 
 [Surface comparison](page-20.png) · [Current car and train decisions](../motion/grounded/README.md) · [Motion study](../motion/grounded/drive.gif)
 
-The surface pass keeps the selected model geometry and existing snap patterns. The paired stud and socket cutaway, the reference charts, scenes and earlier option sheets retain their original artwork. The rendered model list includes size variants, light states and assemblies.
+For current connectors and mount geometry use the control and support kit. The paired stud and socket cutaway, the reference charts, scenes and earlier option sheets retain their original artwork. The rendered model list includes size variants, light states and assemblies.
 
 ## Sheets
 
@@ -41,7 +43,7 @@ The surface pass keeps the selected model geometry and existing snap patterns. T
 
 ## Original files
 
-These 397 files include alternatives, retired versions, comparisons, animations, models and texture maps. Select a family name for its design notes where available. The comparison books retain the original choices and numbering.
+These 402 files include alternatives, retired versions, comparisons, animations, models and texture maps. Select a family name for its design notes where available. The comparison books retain the original choices and numbering.
 
 ### Circuits and kit parts
 
@@ -79,6 +81,7 @@ These 397 files include alternatives, retired versions, comparisons, animations,
 
 | Family | Artwork and comparisons |
 | --- | --- |
+| [Current contacts and pillar mounts](../interfaces/README.md) | [CircuitsLib-interfaces.zip](../interfaces/CircuitsLib-interfaces.zip) · [circuits.png](../interfaces/circuits.png) · [controls.png](../interfaces/controls.png) · [mounts.png](../interfaces/mounts.png) · [supports.png](../interfaces/supports.png) |
 | [Colour key and early wheels](../motion/README.md) | [faces.png](../motion/faces.png) · [fit.png](../motion/fit.png) · [mounts.png](../motion/mounts.png) · [options.png](../motion/options.png) · [turn.gif](../motion/turn.gif) |
 | [Current cars and trains](../motion/grounded/README.md) | [chainwheel.png](../motion/grounded/chainwheel.png) · [curb.png](../motion/grounded/curb.png) · [deck.png](../motion/grounded/deck.png) · [drive.gif](../motion/grounded/drive.gif) · [drive.png](../motion/grounded/drive.png) · [engagement.png](../motion/grounded/engagement.png) · [splitdrive.png](../motion/grounded/splitdrive.png) · [switchrail.png](../motion/grounded/switchrail.png) · [wormdrive.png](../motion/grounded/wormdrive.png) |
 | [Shaft-driven platform](../motion/platform/README.md) | [connection.png](../motion/platform/connection.png) · [drive.gif](../motion/platform/drive.gif) · [options.png](../motion/platform/options.png) · [servo.gif](../motion/platform/servo.gif) · [servo.png](../motion/platform/servo.png) |
@@ -105,6 +108,6 @@ These 397 files include alternatives, retired versions, comparisons, animations,
 
 ## Regenerate
 
-Run `sh docs/renders/catalog/render.sh` first with the installed display libraries and JDK 21. This renders [the frozen source models](models.json.gz) using [material rules](surface.py), [metal reflections](metal.py) and [concrete patches](concrete.py). Use `--collect` only to refresh the model pack after regenerating the original selected studies and the new transport sheets.
+Run `sh docs/renders/catalog/render.sh` and `sh docs/renders/interfaces/render.sh` with the installed display libraries and JDK 21. This renders [the frozen source models](models.json.gz) using [material rules](surface.py), [metal reflections](metal.py) and [concrete patches](concrete.py). Use `--collect` only to refresh the model pack after regenerating the original selected studies and the new transport sheets.
 
 Run `python3 -B docs/renders/catalog/catalog.py` from the design checkout with NumPy, Pillow, ReportLab, pypdf and Poppler available. Set `PDFTOPPM` to the executable if it is outside PATH. The script reads the painted views and original plates, lays out the PDF, verifies inventory and links, and exports the PNG pages and this index.

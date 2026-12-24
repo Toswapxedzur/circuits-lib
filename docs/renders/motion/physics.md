@@ -4,6 +4,10 @@
 
 [All 60 parts in one image](../catalog/physics.png) · [Structure and transmission](../catalog/physics-1.png) · [Mechanisms and vehicles](../catalog/physics-2.png) · [Railways and sensors](../catalog/physics-3.png)
 
+[Current control and support kit](../interfaces/README.md) · [Stud and mount index](../interfaces/index.md) · [Model and texture archive](../interfaces/CircuitsLib-interfaces.zip)
+
+**Structural rule.** Every installed object needs a load path to at least one anchored pillar. A board can distribute support to all the modules attached to it. A 4 × 4 shaft only transmits torque. It cannot carry a wheel, a rotor, a board or any other load. A retained bearing carries the rotor even when the shaft is removed. Structural sockets accept fixed 6 × 6 posts. Rotation belongs to the bearing or joint. The extra fittings in the kit belong to the assemblies and do not change the 60-part inventory.
+
 ## Parts
 
 Each named entry counts once. Sizes, finishes, handedness and poses are settings. Compact and heavy-duty servos count as two models. The 60 exclude existing circuit parts, earlier servo variants and the baseboard itself.
@@ -24,7 +28,7 @@ Each named entry counts once. Sizes, finishes, handedness and poses are settings
 | [Environment and optics](field/README.md) | 6 | Light colour sensor, optical distance sensor, wind speed sensor, wind vane, air pressure sensor, rain gauge |
 | [Motion and contact sensing](../catalog/page-06.png) | 6 | Shaft encoder, line sensor, bumper switch, inertial sensor, Hall sensor, load cell |
 
-Both servos use square shaft outputs. The owner selected [rotating platform D](platform/README.md). The [servo preview](platform/servo.gif) shows a square drive turning the upper board on fixed structural posts. Earlier catalog renders still show servo arms.
+Both servos use square shaft outputs. The owner selected [rotating platform D](platform/README.md). The [servo preview](platform/servo.gif) shows a square drive turning the upper board on fixed structural posts. The older comparison sheets preserve the original arms.
 
 The ordinary gear also handles right-angle drives. The worm provides compact reduction. The mechanical turntable rotates an attached assembly, while the rail turntable aligns a section of track with an exit. The protective bumper takes contact and the bumper switch reports it electrically.
 
@@ -32,7 +36,7 @@ The ordinary gear also handles right-angle drives. The worm provides compact red
 
 - **Boards and ground.** Start with a primary board above a ground plane. Add more boards, join them on the stud grid and allow parts to straddle a seam. Support holes, studs on either face, solid and translucent finishes, and fixed or movable assemblies. A movable board can carry its own circuit and serve as a vehicle frame.
 - **Mechanical motion.** Support gravity, mass, contact, friction, rotation, sliding, joint limits and loads on motors. Fixed connections hold their relative positions. Swivels and hinges move on their allowed axes. Gears transfer rotation by ratio, belts link pulleys and linkages turn rotation into linear travel.
-- **Programmed cars.** Give each side an independent signed motor command. Equal speeds drive straight, unequal speeds turn and opposite speeds pivot. A caster supports the free end. The [drive animation](grounded/drive.gif) illustrates these cases. Dual drive on board 73G would reuse one bus contact and disable the two-wire bus. This pin assignment still needs implementation.
+- **Programmed cars.** Give each side an independent signed motor command. Equal speeds drive straight, unequal speeds turn and opposite speeds pivot. A caster supports the free end. The [drive animation](grounded/drive.gif) illustrates these cases. Revised board 73G provides three inputs and two signed outputs alongside its supply pair and two-wire bus.
 - **Trains.** Constrain wheelsets to the selected path while retaining motion along it. Lock a turnout until the last axle clears. Stop a train before rotating the deck and release it only when the rails align. Use onboard electrical power initially.
 - **Sensor readings.** Expose light colour, distance, wind speed and direction, air pressure, rainfall, shaft motion, line position, contact, inertial motion, magnetic field and load to circuits. The environmental readings need corresponding world conditions. Scenery and player skins remain separate artwork.
 

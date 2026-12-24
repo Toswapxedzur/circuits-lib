@@ -1,5 +1,7 @@
 # Mechanical parts 01–20
 
+Use the [current connection kit](../../interfaces/README.md) for stud locations, control assignments and pillar supports. The original comparison drawings below preserve earlier designs.
+
 [Fillable comparison book](mechanics.pdf) · [01–08](batch-1.png) · [09–16](batch-2.png) · [17–20](batch-3.png)
 
 Click a row in the PDF to compare that part at a larger scale. The eight letters identify shapes within a row. The designer pick appears in gold. The circles are blank so the owner can mark a different combination and save a copy. All recommendations are provisional.

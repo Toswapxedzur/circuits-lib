@@ -6,10 +6,10 @@ import java.util.List;
 import javax.imageio.ImageIO;
 
 /** Lay out the selected renders directly from the physics inventory.
- * Run catalog/render.sh, then java -Djava.awt.headless=true docs/renders/catalog/Physics.java
+ * Run sh docs/renders/interfaces/render.sh to refresh the selected inventory.
  */
 class Physics {
-    static final Path ROOT=Path.of("docs/renders"), STUDIO=Path.of("display/build/patina");
+    static final Path ROOT=Path.of("docs/renders"), STUDIO=Path.of("display/build/interfaces");
     static final Color BG=new Color(0x303C50),INK=new Color(0xF6FAFF),MINT=new Color(0x83E8D2),
         RULE=new Color(0x52657C),GOLD=new Color(0xFFBE67),SUB=new Color(0xCAD8E9);
     static final int W=1904, PAD=52, STEP=308, TOP=152, H=TOP+4*STEP+32;
@@ -58,7 +58,7 @@ class Physics {
         for(int i=0;i<parts.size();i++){
             Part p=parts.get(i);
             int cx=x+cell*i+cell/2;
-            var im=ImageIO.read(STUDIO.resolve(p.key()+".png").toFile());
+            var im=ImageIO.read(STUDIO.resolve((p.key().equals("14")?"fitted14":p.key())+".png").toFile());
             double ratio=Math.min((cell-42.)/im.getWidth(),172./im.getHeight());
             ratio=Math.min(ratio,420./im.getWidth());
             int w=(int)Math.round(im.getWidth()*ratio),h=(int)Math.round(im.getHeight()*ratio);

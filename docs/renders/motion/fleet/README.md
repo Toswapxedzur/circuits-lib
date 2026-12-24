@@ -1,5 +1,7 @@
 # Fleet artwork 21–80
 
+Use the [current connection kit](../../interfaces/README.md) for stud locations, control assignments and pillar supports. The original comparison drawings below preserve earlier designs.
+
 [Comparison book](fleet.pdf) · [Four example builds](examples.png) · [21–40](selected-1.png) · [41–56](selected-2.png) · [57–80](selected-3.png)
 
 The owner delegated the design choices. The [previous twenty picks](../automation/README.md) stand. The earlier list ended at 40, so this collection fills gaps in the rail, freight, aircraft and autonomous vehicle designs. It leaves the earlier driver pedals and deferred components outside the set. The aircraft are exploratory.
@@ -74,7 +76,7 @@ The curve, grade and track lengths can vary independently. Grades are exaggerate
 | 70 | Three motor phases and a 4 × 4 mechanical output |
 | 71 | Two supply snaps, three phase snaps and a separate command socket |
 | 72, 74 | Two supply and two serial connections |
-| 73 | Supply pair, two-wire bus and one direct output |
+| 73 | Revised G has a supply pair, three inputs, two outputs and a two-wire bus. The original illustration has five studs. |
 | 75, 76 | Positive and negative. The dock also has two exposed mating pads. |
 | 80 | Passive route ID for a compatible reader on the vehicle |
 
