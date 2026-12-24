@@ -143,6 +143,15 @@ export function placementStats(p: Part) {
       ' Ω',
     )
   switch (model) {
+    case 'motion_73':
+      if (!p.program || p.program === 'manual') {
+        slider('OUT1', 100 * (p.out1 ?? 0), [-100, 100], (n) => ({ out1: n / 100 }), '%')
+        slider('OUT2', 100 * (p.out2 ?? 0), [-100, 100], (n) => ({ out2: n / 100 }), '%')
+      }
+      break
+    case 'motion_79':
+      control(t('Simulated rain', '模拟降雨'), 100 * (p.control ?? 0), 0, 100, ' mm/h')
+      break
     case 'radio':
       control(t('Station', '电台'), radioChannel(p), 1, 3)
       break

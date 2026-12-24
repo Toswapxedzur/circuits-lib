@@ -1,3 +1,4 @@
+import { constrainVehicles, coupleVehicles, lockPoints, interlockDecks } from '../vehicleKit'
 import { StudLoads } from '../studRelease'
 import { constrainCables } from '../cableLimits'
 import { isExpansion } from '../board'
@@ -35,11 +36,14 @@ export class PhysicalWorld {
       }
     const mobile = Object.keys(state.bodies).length > 0
     if (!mobile) this.dispose()
+    const vehicles = board.parts.some((p) => p.model.startsWith('motion_'))
     if (!paused) {
+      const before = state
       if (board.parts.some((p) => isExpansion(p.model))) {
         const instruments = stepInstruments({ ...board, runtime: state }, readings, 3 * dt, true)
         if (Object.keys(instruments).length || state.instruments) state = { ...state, instruments }
       }
+      if (vehicles) state = lockPoints({ ...board, runtime: before }, state)
       let tripped = state.tripped
       for (const p of board.parts) {
         if (
@@ -83,9 +87,11 @@ export class PhysicalWorld {
     for (let i = 0; i < 3; i++) {
       const scene = { ...board, runtime }
       const { forces, loads, reeds } = fields(scene, readings)
+      if (vehicles) coupleVehicles(scene, forces, loads)
       const rotors = paused || !rotary ? runtime.rotors : stepRotors(scene, readings, dt, loads, rig)
       if (rotary && !paused) {
-        solveBelts(rig, rotors, dt)
+        solveBelts(rig, rotors, dt, scene)
+        if (vehicles) interlockDecks(scene, rotors, dt, readings)
         stopAtContacts(scene, rig, rotors, dt, readings, loads)
       }
       const driven = { ...scene, runtime: { ...runtime, rotors, reeds } }
@@ -99,6 +105,11 @@ export class PhysicalWorld {
           if (impulses?.size) reactToContacts(rig, rotors, impulses)
           constrainBodies(rig, bodies, rotors, board.gravity ?? 1, paused ? 0 : dt, board)
           constrainCables(driven, bodies)
+          if (vehicles && !paused) {
+            const projected = { ...driven.runtime, bodies }
+            constrainVehicles({ ...driven, runtime: projected }, rig, dt, runtime)
+            if (projected.instruments) driven.runtime.instruments = projected.instruments
+          }
         }) ?? runtime.bodies
       stress?.sample(driven, bodies, forces, dt)
       runtime = { ...driven.runtime, bodies }

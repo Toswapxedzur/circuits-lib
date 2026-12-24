@@ -1,6 +1,7 @@
+import { motionChinese, motionAliases } from './motionCatalog'
 import { ledChinese, ledModels } from './ledColors'
 import { catalog } from './board'
-import { fibreEnds } from './kit'
+import { fibreEnds, physicsKit } from './kit'
 import { standWidths } from './stands'
 
 // Model identifiers remain stable in saved designs, regardless of the language used to find them.
@@ -26,6 +27,7 @@ const english: Record<string, string> = {
 }
 
 const chinese: Record<string, string> = {
+  ...motionChinese,
   '': '指针',
   junction: '连接点',
   baseboard: '底板',
@@ -171,7 +173,7 @@ export function drawerName(model: string, locale: 'en' | 'zh-CN') {
 }
 
 const aliases: Record<string, string> = {
-  baseboard:'plate board baseplate stud panel di ban diban jiban 基板 拼装板',
+  baseboard: 'plate board baseplate stud panel di ban diban jiban 基板 拼装板',
   battery: 'battery case holder 3v 双节电池盒',
   battery_cell: 'AA 1.5V battery 单节电池',
   ...Object.fromEntries(ledModels.map((id) => [id, ledChinese(id) + '发光二极管'])),
@@ -445,6 +447,96 @@ const roman: Record<string, string> = {
   马: 'ma',
   鸣: 'ming',
   麦: 'mai',
+  万: 'wan',
+  减: 'jian',
+  列: 'lie',
+  制: 'zhi',
+  刹: 'sha',
+  力: 'li',
+  加: 'jia',
+  十: 'shi',
+  叉: 'cha',
+  台: 'tai',
+  合: 'he',
+  向: 'xiang',
+  四: 'si',
+  场: 'chang',
+  块: 'kuai',
+  坡: 'po',
+  基: 'ji',
+  套: 'tao',
+  字: 'zi',
+  寻: 'xun',
+  尔: 'er',
+  岔: 'cha',
+  巡: 'xun',
+  带: 'dai',
+  序: 'xu',
+  度: 'du',
+  弧: 'hu',
+  弯: 'wan',
+  循: 'xun',
+  性: 'xing',
+  惯: 'guan',
+  或: 'huo',
+  执: 'zhi',
+  承: 'cheng',
+  拐: 'guai',
+  挡: 'dang',
+  控: 'kong',
+  撞: 'zhuang',
+  支: 'zhi',
+  方: 'fang',
+  曲: 'qu',
+  杆: 'gan',
+  杠: 'gang',
+  条: 'tiao',
+  架: 'jia',
+  柄: 'bing',
+  柱: 'zhu',
+  标: 'biao',
+  梁: 'liang',
+  械: 'xie',
+  横: 'heng',
+  止: 'zhi',
+  正: 'zheng',
+  毂: 'gu',
+  汽: 'qi',
+  火: 'huo',
+  球: 'qiu',
+  皮: 'pi',
+  碟: 'die',
+  碰: 'peng',
+  离: 'li',
+  称: 'cheng',
+  程: 'cheng',
+  立: 'li',
+  缓: 'huan',
+  编: 'bian',
+  联: 'lian',
+  胎: 'tai',
+  脚: 'jiao',
+  臂: 'bi',
+  芯: 'xin',
+  蜗: 'wo',
+  行: 'xing',
+  角: 'jiao',
+  车: 'che',
+  轨: 'gui',
+  轮: 'lun',
+  辙: 'zhe',
+  迹: 'ji',
+  量: 'liang',
+  铰: 'jiao',
+  链: 'lian',
+  防: 'fang',
+  陀: 'tuo',
+  雨: 'yu',
+  霍: 'huo',
+  页: 'ye',
+  飞: 'fei',
+  驱: 'qu',
+  齿: 'chi',
 }
 function pinyin(name: string) {
   const syllables = Array.from(name, (c) => roman[c] ?? c)
@@ -462,6 +554,7 @@ const searchNames = new Map(
       drawerName(model, 'en'),
       drawerName(model, 'zh-CN'),
       aliases[model] ?? '',
+      ...(motionAliases[model] ?? []),
     ]
       .flatMap((name) => [name, ...pinyin(name)])
       .map(normalize),
@@ -471,6 +564,8 @@ const searchNames = new Map(
 export function matchesPart(model: string, query: string, flat: boolean) {
   if (!query) return true
   const term = normalize(query).replaceAll('ü', 'v')
+  if (!flat && ['physics', 'physicskit', '物理', '物理套件', 'wulitaojian'].includes(term))
+    return physicsKit.includes(model)
   if (!flat && ['guangxian', 'gx', 'toumingguangxian', 'tmgx'].includes(term) && fibreEnds.includes(model))
     return true
   if (!flat && fibreEnds.includes(model) && fibreSearch.has(term)) return true

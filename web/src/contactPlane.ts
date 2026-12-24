@@ -66,6 +66,13 @@ export function jointNode(s: StudJoint, board?: Board) {
   return s.support ? '@' + s.support + ':' + s.post : pinKey([s.x, s.z], 0, planeOf(s))
 }
 function keysFor(p: Part, board: Board | undefined, top: number[]) {
+  // A point motor clips onto the moving turnout. Its two wire nodes are
+  // local to the fitting, independent of any post underneath the track.
+  if (p.mount && p.model === 'motion_27')
+    return Array.from({ length: top.length / 2 }, (_, i) => '@' + p.id + ':' + i)
+  // Each raised axle-counter post has a dedicated conducting riser to
+  // the offset underside socket with the same ordinal.
+  if (p.model === 'motion_28') top = contacts(p, false)
   const bottom = p.studs && contacts(p, false)
   const keys: string[] = []
   for (let i = 0; i < top.length; i += 2) {
@@ -92,6 +99,8 @@ export function topPinKey(p: Part, pin: number, board?: Board) {
 // A wire's top contacts can belong to different boards. Resolve the same
 // face and lattice point as the circuit, excluding unseated, isolated ends.
 export function topSeat(board: Board, host: Part, top: number, pin: number): StudJoint | undefined {
+  // The raised counter clips take jumper ends, not rigid stud layers.
+  if (host.model === 'motion_28') return
   const key = topPinKey(host, top, board)
   const split = key.lastIndexOf('|')
   if (split < 0 && key.startsWith('@')) {
@@ -185,7 +194,12 @@ export function contactKeys(board: Board, p: Part) {
 // Resolve the footprint after branch expansion. Selectors, changeover
 // switches and instrument channels may reorder or omit terminals entirely.
 export function mapStudNodes(board: Board, p: Part, d: Device) {
-  if (!p.studs || p.lead || !d.xz.length) return
+  if (
+    (!p.studs && p.model !== 'motion_28' && !(p.mount && p.model === 'motion_27')) ||
+    p.lead ||
+    !d.xz.length
+  )
+    return
   const top = contacts(p, true)
   const keys = keysFor(p, board, top)
   d.nodes = []

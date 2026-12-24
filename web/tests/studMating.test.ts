@@ -26,15 +26,24 @@ test('every catalog post and all four walls of every socket have a matching loca
       const pts = kind === 'post' ? (m.studs ?? m.pins) : m.pins
       for (let pin = 0; pin < pts.length / 2; pin++) {
         const surfaces = pieces.filter(({ stud }) => stud?.kind === kind && surfacePin(m.model, stud) === pin)
-        assert.equal(surfaces.length, kind === 'post' ? 1 : 4, m.model + ' ' + kind + ' ' + pin)
+        // The caster hangs by two upper posts and has a wheel underneath.
+        const expected = kind === 'post' ? 1 : m.model === 'motion_29' ? 0 : 4
+        assert.equal(surfaces.length, expected, m.model + ' ' + kind + ' ' + pin)
       }
     }
   }
 })
-test('all catalog sockets accept a centered square post at arbitrary yaw in either collision order', () => {
+test('all exposed catalog sockets accept a centered square post at arbitrary yaw in either collision order', () => {
   for (const m of data.filter((m) => m.pins.length && m.model !== 'battery_cell')) {
+    if (m.model === 'motion_29') continue // Top posts only.
     for (let i = 0; i < m.pins.length; i += 2) {
       const p = upper(m.model, i / 2, 0.61)
+      // The turnout motor's dedicated shelf already fills its lower sockets.
+      if (m.model === 'motion_27') {
+        assert.equal(obstruction(board, p)?.id, base.id)
+        assert.equal(obstruction({ ...board, parts: [p] }, base)?.id, p.id)
+        continue
+      }
       assert.equal(obstruction(board, p)?.id, undefined, m.model + ':' + i)
       assert.equal(obstruction({ ...board, parts: [p] }, base)?.id, undefined, m.model + ':' + i)
     }

@@ -34,6 +34,7 @@ import {
   settleMounts,
   type Guidance,
 } from './mounts'
+import { deckLoads } from './motionMount'
 import { carryParts } from './construction'
 import { contactKeys, jointNode, topPinKey } from './contactPlane'
 import { studAtRay } from './studRay'
@@ -802,6 +803,12 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       guidance = mountChoice(live, { ...p, turn: angle }, aim, depthIndex, roll)
       let part = guidance.candidate
       if (!part) {
+        // Deck loads also have ordinary bottom sockets. Away from the
+        // rotating deck, fall through to the normal board stud solver.
+        if (deckLoads.has(p.model)) {
+          guidance = undefined
+          return
+        }
         if (g?.kind === 'grab') {
           guidance.label = ''
           return
@@ -847,6 +854,19 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       const group = parts.map((q) => updated.byId.get(q.id)!).filter(Boolean)
       return { part, group, valid: guidance.valid && group.length === parts.length, reason: guidance.label }
     }
+    function deckPlacement(parts: Part[], angle: number) {
+      if (
+        !deckLoads.has(parts[0].model) ||
+        layer !== undefined ||
+        rotation.suppress ||
+        !parts.every((q, i) => !i || q.mount) ||
+        !board.parts.some((q) => q.model === 'motion_14')
+      )
+        return
+      return accessory(parts, angle)
+    }
+    const offDeck = (parts: Part[]) =>
+      parts[0].mount?.port.startsWith('deck') ? [{ ...parts[0], mount: undefined }, ...parts.slice(1)] : parts
     if ((g?.kind === 'fibre' && g.moved) || (tool === 'fiber' && (!g || g.kind === 'place'))) {
       project(pos)
       guidance = fibreChoice(live, ray.ray, g?.fibreStart ?? fibreFirst, depthIndex, g?.rewiring)
@@ -978,7 +998,9 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
         return accessory(group, g.turn ?? p.turn)
       if (group.some((q) => q.loose)) return
       const frame = g.faceAnchor && attachmentFrame(live, p)
-      return placeAlongRay(live, group, ray.ray, g.turn ?? p.turn, {
+      const deck = deckPlacement(group, g.turn ?? p.turn)
+      if (deck) return deck
+      return placeAlongRay(live, offDeck(group), ray.ray, g.turn ?? p.turn, {
         grab: frame ? g.faceAnchor!.clone().applyMatrix4(frame) : g.anchor,
         grabSource: p,
         layer: layer ?? (!g.moved && depthIndex === 0 ? Math.min(...group.map((q) => q.y)) : undefined),
@@ -1019,7 +1041,9 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       if (guided(root.model) && carry.parts.every((q, i) => !i || q.mount))
         return accessory(carry.parts, turn)
       const grab = externalItem?.grab?.clone().add(new Vector3(root.x, root.y, root.z))
-      return placeAlongRay(live, carry.parts, ray.ray, turn, {
+      const deck = deckPlacement(carry.parts, turn)
+      if (deck) return deck
+      return placeAlongRay(live, offDeck(carry.parts), ray.ray, turn, {
         grab,
         pin: terminal,
         layer,
@@ -1075,14 +1099,17 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
     }
     const base = placement({ ...board, parts: [] }, tool, 0, 0, 0, 0, source).part
     const grab = externalItem?.grab?.clone().add(new Vector3(base.x, base.y, base.z))
-    return placeAlongRay(live, [base], ray.ray, turn, {
-      freshCable: flexible(base),
-      ...rotation,
-      grab,
-      pin: terminal,
-      layer,
-      cycle: depthIndex,
-    })
+    return (
+      deckPlacement([base], turn) ??
+      placeAlongRay(live, [base], ray.ray, turn, {
+        freshCable: flexible(base),
+        ...rotation,
+        grab,
+        pin: terminal,
+        layer,
+        cycle: depthIndex,
+      })
+    )
   }
   function control(p: Part, value: number) {
     const { board, change } = props()
@@ -1233,6 +1260,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
           !keys.has('KeyM') &&
           !flexible(shadow) &&
           !guided(s.tool) &&
+          !shadow.mount &&
           !s.flying &&
           (shadow.panel ||
             ((!s.carry || s.carry.parts.every((q, i) => !i || q.mount)) && contacts(shadow, false).length))

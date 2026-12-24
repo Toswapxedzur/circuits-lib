@@ -1,8 +1,9 @@
 import { Quaternion, Vector3 } from 'three'
 import { supportHeight, type Slab } from './scenery'
 import type { Rig } from './interfaces'
-import { inertia, inertiaScale, servo } from './mechanics'
-import type { BodyState, Part, RotorState } from './types'
+import { alignSlides, sliderRatio } from './driveKit'
+import { inertia, inertiaScale, travelLimits } from './mechanics'
+import type { Board, BodyState, Part, RotorState } from './types'
 import { frictionOf, massOf } from './worldModel'
 
 type Spins = Record<string, RotorState>
@@ -11,7 +12,7 @@ const clamp = (n: number, limit: number) => Math.max(-limit, Math.min(limit, n))
 
 // Impulses applied at any shaft act on the whole train. Work in that
 // shaft's coordinates, with inertia reflected through every gear ratio.
-function drive(rig: Rig, p: Part, spins: Spins) {
+export function drive(rig: Rig, p: Part, spins: Spins) {
   const train = rig.members.get(p.id)
   const members = train?.members ?? [{ part: p, ratio: 1 }]
   const scale = members.find((m) => m.part === p)!.ratio
@@ -25,8 +26,9 @@ function drive(rig: Rig, p: Part, spins: Spins) {
         dv = impulse * inverse * (ratio / scale)
       if (!dv) continue
       fraction = Math.min(fraction, (Math.sign(dv) * 500 - r.speed) / dv)
-      if (servo(part)) {
-        const gap = (dv > 0 ? Math.PI / 2 : 0) - r.angle
+      const limits = travelLimits(part)
+      if (limits) {
+        const gap = (dv > 0 ? limits[1] : limits[0]) - r.angle
         if (dt) fraction = Math.min(fraction, gap / (dv * dt))
         else if (gap === 0) fraction = Math.min(fraction, -r.speed / dv)
       }
@@ -40,8 +42,19 @@ function drive(rig: Rig, p: Part, spins: Spins) {
   return { inverse, apply }
 }
 
-export function solveBelts(rig: Rig, spins: Spins, dt: number) {
-  for (const belt of rig.belts) {
+export function solveBelts(rig: Rig, spins: Spins, dt: number, board?: Board) {
+  // A friction clutch has unit effective arms. The coil only controls
+  // available traction, so either side can coast independently when open.
+  let belts = rig.belts
+  if (rig.kit?.clutches.length) {
+    belts = belts.slice()
+    for (const { input: a, output: b, sign } of rig.kit.clutches) {
+      const engagement = board?.runtime?.instruments?.[a.id]?.pose ?? 0
+      if (engagement > 0)
+        belts.push({ a, b, ra: 1000, rb: sign * 1000, traction: 0.15 * Math.min(1, engagement) })
+    }
+  }
+  for (const belt of belts) {
     const { a, b, traction } = belt
     if (!spins[a.id] || !spins[b.id]) continue
     const ra = belt.ra * 0.001,
@@ -63,10 +76,29 @@ export function solveBelts(rig: Rig, spins: Spins, dt: number) {
     left.apply(ra * impulse, dt)
     right.apply(-rb * impulse, dt)
   }
+  transferSlides(rig, spins, dt)
+}
+
+function transferSlides(rig: Rig, spins: Spins, dt: number) {
+  for (const { crank, slide, sign } of rig.kit?.slides ?? []) {
+    const input = spins[crank.id],
+      output = spins[slide.id]
+    if (!input || !output) continue
+    // The crank-slider transmission ratio varies continuously with phase.
+    // Reflect slider momentum and friction before enforcing the rod length.
+    const arm = sign * sliderRatio(input.angle)
+    const shaft = drive(rig, crank, spins),
+      carriage = drive(rig, slide, spins)
+    const inverse = shaft.inverse * arm ** 2 + carriage.inverse
+    if (inverse) shaft.apply(((output.speed - input.speed * arm) * arm) / inverse, dt)
+  }
+  alignSlides(rig, spins)
 }
 
 export function reactToContacts(rig: Rig, spins: Spins, impulses: Map<Part, number>) {
   for (const [part, impulse] of impulses) drive(rig, part, spins).apply(impulse)
+  // Share the velocity change through the rod without advancing the crank.
+  if (rig.kit?.slides.length) transferSlides(rig, spins, 0)
 }
 
 // Jolt supplies the free step, including gravity and collisions. Remove

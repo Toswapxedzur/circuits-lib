@@ -35,7 +35,7 @@ import {
 import { Button } from './ui'
 import { api } from './api'
 import { createProject, working, type Project } from './history'
-import { world, validate } from './worlds'
+import { world, validate, imported } from './worlds'
 import { keyOf, entry, fork, synchronized, type Entry, type ProjectStore } from './projects'
 import { Thumbnail } from './Thumbnail'
 import { Community, Publish, type Publication } from './Community'
@@ -126,6 +126,7 @@ export function Home({
   const [sort, order] = useState('Recent')
   const [compact, layout] = useState(() => localStorage.getItem('circuitslib:compact') === '1')
   const [live, hover] = useState('')
+  const [template, setTemplate] = useState('')
   const [dialog, show] = useState<'new' | 'account' | 'menu' | 'folder' | 'delete' | 'share' | 'join' | ''>(
     initialJoin ? 'join' : '',
   )
@@ -197,6 +198,7 @@ export function Home({
     search('')
   }
   function close() {
+    setTemplate('')
     show('')
     fail('')
   }
@@ -544,8 +546,17 @@ export function Home({
               e.preventDefault()
               const f = new FormData(e.currentTarget)
               run(async () => {
+                const name = String(f.get('title')).trim()
+                if (template === 'gears') {
+                  const response = await fetch('/examples/motion.circuitslib.json')
+                  if (!response.ok) throw Error(t('Could not load example', '无法加载示例'))
+                  const example = imported(await response.json())
+                  example.board.title = name
+                  await create({ ...createProject(example), folder }, f.get('storage') === 'cloud')
+                  return
+                }
                 const board = {
-                  title: String(f.get('title')).trim(),
+                  title: name,
                   mode: '3d' as const,
                   ...boardValues(f),
                   parts: [],
@@ -564,7 +575,33 @@ export function Home({
               autoFocus
               onFocus={(e) => e.target.select()}
             />
-            <BoardFields />
+            <label>
+              {t('Start with', '初始内容')}
+              <select
+                name="template"
+                value={template}
+                onChange={(e) => {
+                  const input = e.currentTarget.form?.elements.namedItem('title') as HTMLInputElement
+                  const label = (value: string) =>
+                    value ? t('Switch and gears', '开关与齿轮') : t('Untitled', '未命名')
+                  if (input.value === label(template)) input.value = label(e.target.value)
+                  setTemplate(e.target.value)
+                }}
+              >
+                <option value="">{t('Empty board', '空白底板')}</option>
+                <option value="gears">{t('Switch and gears', '开关与齿轮')}</option>
+              </select>
+            </label>
+            {template ? (
+              <p>
+                {t(
+                  'Toggle the switch to drive two meshing gears with a geared motor.',
+                  '拨动开关，让减速电机带动两个啮合齿轮。',
+                )}
+              </p>
+            ) : (
+              <BoardFields />
+            )}
             <label>
               {t('Storage', '保存位置')}
               <select name="storage" defaultValue={user && area === 'Cloud' ? 'cloud' : 'local'}>

@@ -1,7 +1,8 @@
 import { applyLoad, carrier, center, motionAt, properties } from './bodyLoads'
 import { interfaces, type Train } from './interfaces'
 import { Vector3 } from 'three'
-import { massProp } from './geometry/colliders'
+import { kitRotor, kitMotor, kitAxis, linear } from './driveKit'
+import { colliders, massProp } from './geometry/colliders'
 import { builtIn, massOf, poseOf } from './worldModel'
 import type { Board, Part, Readings, RotorState, V3, Wrench } from './types'
 
@@ -13,6 +14,7 @@ export const servo = (p: Part) => compact(p) || p.model === 'servo_f' || p.model
 // The winch drum lies across the strip. The two horns have opposite
 // positive quarter turns in their baked drawings.
 export function driveAxis(p: Part): V3 {
+  if (kitRotor(p.model)) return kitAxis(p)
   return p.model === 'winch' ? [1, 0, 0] : [0, p.model === 'servo_f' ? -1 : 1, 0]
 }
 
@@ -21,6 +23,7 @@ export function driveAxis(p: Part): V3 {
 // In SI, the signed torque constant (N m/A) equals the back EMF constant (V s/rad).
 function constant(p: Part) {
   if (p.model === 'generator') return (p.params?.[0] ?? 6) / (4 * Math.PI)
+  if (kitMotor(p.model)) return 3.75 / (p.model === 'motion_48' ? 1.2 : 2 * Math.PI)
   return 3.75 / (p.model === 'slowmotor' || p.model === 'winch' ? 2 * Math.PI : 28)
 }
 function winding(p: Part) {
@@ -30,16 +33,22 @@ export function enabled(board: Board, p: Part) {
   return (
     board.mode === '3d' &&
     builtIn(p) &&
-    (p.model === 'winch' || servo(p) || p.motor || rotary(p) || interfaces(board.parts).members.has(p.id))
+    (kitRotor(p.model) ||
+      p.model === 'winch' ||
+      servo(p) ||
+      p.motor ||
+      rotary(p) ||
+      interfaces(board.parts).members.has(p.id))
   )
 }
 
+const powered = (p: Part) => builtIn(p) && (!kitRotor(p.model) || kitMotor(p.model))
 export function motorResistance(board: Board, p: Part) {
-  return !servo(p) && enabled(board, p) ? winding(p) : undefined
+  return !servo(p) && powered(p) && enabled(board, p) ? winding(p) : undefined
 }
 
 export function motorEmf(board: Board, p: Part) {
-  return !servo(p) && enabled(board, p)
+  return !servo(p) && powered(p) && enabled(board, p)
     ? bounded(constant(p) * (board.runtime?.rotors[p.id]?.speed ?? 0))
     : undefined
 }
@@ -50,10 +59,37 @@ function axisIndex(p: Part) {
 
 // Board units for the rigid bodies, SI on shafts.
 export const inertiaScale = 1e-6
+// Only spinning surfaces contribute to the rotor. Static journals and housings
+// contribute to the carrier mass. The baked pivot is local to each moving mesh.
+const rotorMoments = new Map<string, number>()
+function rotorMoment(p: Part) {
+  let moment = rotorMoments.get(p.model)
+  if (moment === undefined) {
+    moment = 0
+    const axis = kitAxis(p).indexOf(1)
+    for (const { binding, center, half, volume } of colliders(p.model)) {
+      if (binding?.channel !== 'spin' || !binding.pivot) continue
+      for (let i = 0; i < 3; i++)
+        if (i !== axis)
+          moment +=
+            volume * ((center.getComponent(i) - binding.pivot[i]) ** 2 + half.getComponent(i) ** 2 / 3)
+    }
+    moment /= massProp(p.model).volume
+    rotorMoments.set(p.model, moment)
+  }
+  return Math.max(1e-7, moment * massOf(p) * inertiaScale)
+}
+export function travelLimits(p: Part): [number, number] | undefined {
+  if (servo(p)) return [0, Math.PI / 2]
+  if (p.model === 'motion_3') return [-18, 18]
+  if (p.model === 'motion_slide') return [-8, 8]
+}
 export function inertia(p: Part) {
   if (p.inertia !== undefined) return p.inertia
   // The low-speed motor includes a reduction box with reflected armature inertia.
-  if (p.model === 'slowmotor' || p.model === 'winch') return 0.0015
+  if (p.model === 'slowmotor' || p.model === 'winch' || kitMotor(p.model)) return 0.0015
+  if (linear(p)) return massOf(p) * inertiaScale
+  if (kitRotor(p.model)) return rotorMoment(p)
   if (servo(p)) return compact(p) ? 0.00012 : 0.00035
   if (p.model === 'generator') return 0.001
   if (p.model === 'motor' || p.model === 'fan')
@@ -79,6 +115,7 @@ function weightTorque(board: Board, p: Part) {
 }
 
 function bearing(p: Part) {
+  if (kitMotor(p.model)) return (constant(p) ** 2 * 0.05) / 3.75
   switch (p.model) {
     case 'fan':
       return 0.00006 // blade drag is supplied by the surrounding medium
@@ -124,7 +161,7 @@ function shaftAt(
   const { speed = 0, angle = 0 } = board.runtime?.rotors[id] ?? {}
   const spring = part.joint === 'hinge' ? (part.stiffness ?? 0.01) : 0
   let feedbackDrag = part.model === 'generator' && part.control ? 0.015 : 0
-  const k = builtIn(part) && !servo(part) ? constant(part) : 0
+  const k = powered(part) && !servo(part) ? constant(part) : 0
   const current = readings[id]?.current ?? 0
   let motor = k * current + feedbackDrag * (part.control ?? 0) * 4 * Math.PI
   if (servo(part)) {
@@ -139,10 +176,20 @@ function shaftAt(
   // The circuit holds current for 50 ms. Treat the change in back EMF
   // implicitly over that interval to avoid overshoot with light rotors.
   const feedback = Math.abs(current) > 1e-10 ? (0.05 * k * k) / winding(part) : 0
-  const external = (loads[id] ?? 0) + weightTorque(board, part)
+  let external = (loads[id] ?? 0) + weightTorque(board, part)
   const moment = inertia(part) + feedback
+  if (part.model === 'motion_78' && board.wind) {
+    // Positive yaw turns the nose from -X toward +Z. Align against the flow.
+    const wind = new Vector3(...board.wind)
+    const w = wind.clone().transformDirection(poseOf(board, part).invert()).multiplyScalar(wind.length())
+    const stiffness = Math.min(80, Math.hypot(w.x, w.z) * 10)
+    external += Math.sin(Math.atan2(-w.z, w.x) - angle) * moment * stiffness
+    feedbackDrag = 2 * Math.sqrt(stiffness) * moment
+  }
   const drag = bearing(part) + feedbackDrag + 0.35 * Math.sqrt(spring * moment)
-  const brake = part.load ?? 0
+  const brake =
+    (part.load ?? 0) +
+    (part.model === 'motion_shaft2' ? 0.25 * (board.runtime?.instruments?.[id]?.pose ?? 0) : 0)
   return {
     part,
     ratio,
@@ -210,9 +257,10 @@ export function stepRotors(
       brake += Math.abs(ratio) * shaft.brake
       // The horn's mechanical stops constrain the entire transmission,
       // including a servo back-driven through a reversing gear.
-      if (servo(part) && dt * ratio) {
-        const a = -shaft.angle / (dt * ratio)
-        const b = (Math.PI / 2 - shaft.angle) / (dt * ratio)
+      const limits = travelLimits(part)
+      if (limits && dt * ratio) {
+        const a = (limits[0] - shaft.angle) / (dt * ratio)
+        const b = (limits[1] - shaft.angle) / (dt * ratio)
         minSpeed = Math.max(minSpeed, Math.min(a, b, 0))
         maxSpeed = Math.min(maxSpeed, Math.max(a, b, 0))
       }
@@ -255,7 +303,7 @@ export function stepRotors(
       }
       // At the drive, report applied motor + hand torque. A follower
       // reports torque transmitted across the joint in its own direction.
-      const applied = builtIn(part)
+      const applied = powered(part)
         ? s.motor - s.feedbackDrag * w
         : i
           ? torque
@@ -285,7 +333,7 @@ export function stoppedTorques(
     const r = next[part.id]
     const brake = s.brake * Math.sign(r.speed)
     r.speed = 0
-    if (builtIn(part)) r.torque = bounded(s.motor)
+    if (powered(part)) r.torque = bounded(s.motor)
     return (-s.moment * s.speed) / dt + s.spring * r.angle + brake - s.external - s.motor
   })
   const index = train.members.findIndex((m) => m.part === stop)
@@ -295,7 +343,7 @@ export function stoppedTorques(
   for (let i = train.members.length - 1; i > 0; i--) {
     const { part, parent, factor } = train.members[i]
     const torque = required[i] + (reactions.get(part) ?? 0)
-    if (!builtIn(part)) next[part.id].torque = bounded(torque)
+    if (!powered(part)) next[part.id].torque = bounded(torque)
     if (parent) reactions.set(parent, bounded((reactions.get(parent) ?? 0) + torque * factor, 1e50))
   }
 }
@@ -312,7 +360,7 @@ export function mechanicalForces(board: Board, forces: Record<string, Wrench>) {
   }
   for (const p of board.parts) {
     const spin = board.runtime?.rotors[p.id]
-    if (spin && enabled(board, p) && !p.ejected) {
+    if (spin && powered(p) && enabled(board, p) && !p.ejected) {
       const axis = new Vector3(...driveAxis(p)).transformDirection(poseOf(board, p))
       // Equal and opposite motor torque on the housing. Bearing friction
       // acts between rotor and casing and returns a portion of it.

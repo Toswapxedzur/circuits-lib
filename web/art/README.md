@@ -37,3 +37,18 @@ The [plate shader](../src/render/baseboard.ts) reads one texel per model pixel, 
 ## Environmental sensors and servos
 
 [Design revision 30c6b78](https://github.com/Toswapxedzur/circuits-lib/tree/30c6b781c76e5a7f4f649b64e367ffef4f984488/docs/renders/motion/field) records the selected color A, optical distance A, wind F, pressure A, compact servo B and heavy-duty servo F. Run `sh web/scripts/import-field.sh` at the repository root with the design revision available locally. The importer checks all six stud patterns and uses the designer’s separated rotor meshes, pivots and axes. Rebuild the assets and run tests as above. The older servo IDs remain distinct for saved circuits.
+
+## Motion and railway kit
+
+[Design revision 16553e6](https://github.com/Toswapxedzur/circuits-lib/tree/16553e6c33f8d5eb103eb166c6ecc8fab4d93b6d/docs/renders/interfaces) supplies 60 selected entries. The [motion importer](../scripts/import-motion.py) adds 54 under `motion_` IDs and replaces the two servo drawings with square outputs while preserving their IDs and socket positions. The four environmental sensors retain their existing drawings. Normal builds use the committed JSON files.
+
+To refresh from the pinned revision, run the following from `web` after fetching the design branch and installing dependencies. The importer also accepts a local copy of `CircuitsLib-interfaces.zip` as its first argument and checks its digest.
+
+```sh
+python3 scripts/import-motion.py
+npm run assets
+```
+
+`src/motionKit.json` preserves the original interface coordinates. The importer translates mounted geometry into the editor frame, where sockets sit at Y 0 and posts start at Y 4. Bearings, journals and other captive fittings follow the assembly drawings in `carrier.md`. Separate hub and crank variants fit the bogie and bearing. Only entries with electrical contacts register as electrical devices. The caster has upper posts only.
+
+The rail turntable, axle counter and buffer stop use captive terminal risers. Their lower sockets follow the board grid while `studs` and the contact height locate the original upper posts. The turntable includes the four selected feet and pillars. The counter's half-pitch offset aligns its 36-pixel rail segment with the ends of straight track at Y 54. A four-pixel socket extension aligns the rack saddle with a gear on a second pillar. A second bottom plate raises the shaft encoder to Y 21 for alignment with a bearing one layer higher.

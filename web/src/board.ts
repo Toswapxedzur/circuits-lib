@@ -2,7 +2,7 @@ import { mapStudNodes, planeOf } from './contactPlane'
 import { placementEpsilon as eps } from './studTypes'
 import { fitStuds, validJoints } from './studFit'
 import { defaultPanel, fitsPanel, hasPost, panelBounds } from './panels'
-import { mountIndex } from './mounts'
+import { mountIndex, needsMount } from './mounts'
 import { fitsStuds, cableDevices, flexible, validLeads } from './cables'
 import { standSpec } from './stands'
 import { blockedEdit, fittedBounds, obstruction } from './clearance'
@@ -129,12 +129,18 @@ export function isHolder(model: string) {
 }
 
 export function momentary(model: string) {
-  return model === 'limit' || model === 'press' || model === 'touch' || model === 'vibration'
+  return (
+    model === 'motion_34' ||
+    model === 'limit' ||
+    model === 'press' ||
+    model === 'touch' ||
+    model === 'vibration'
+  )
 }
 
 export function toggled(model: string) {
   return (
-    ['knife', 'rocker', 'selector', 'motion', 'fork', 'wet'].includes(model) ||
+    ['knife', 'rocker', 'selector', 'motion', 'fork', 'wet', 'motion_42'].includes(model) ||
     model === 'switch' ||
     model === 'reed' ||
     model === 'tilt' ||
@@ -222,6 +228,7 @@ function obstacle(board: Board, p: Part): string | undefined {
     return 'Invalid physical part'
   if (p.model === 'baseboard') return fitsPanel(board, p) ? undefined : 'This space is occupied'
   if (p.mount) return invalidMount(board, p) ? 'Incompatible or occupied mount' : undefined
+  if (p.model.startsWith('motion_') && needsMount(p.model)) return 'Incompatible or occupied mount'
   if (p.free && p.loose) return
   if (p.y < 0 || p.y > 100000) return 'Invalid physical part'
   const others = board.parts.filter(
@@ -262,7 +269,13 @@ function obstacle(board: Board, p: Part): string | undefined {
     }
   if (flexible(p)) return fitsStuds(board, p) ? undefined : 'Align all terminals with board posts'
   const box = bounds(p, 'collision')
-  if (!p.yaw && others.some((q) => !q.yaw && overlap(box, bounds(q, 'collision'))))
+  // Mechanical housings have open bearings, posts and overhangs. For those
+  // pairs the fitted solid test in clearance.ts decides the actual contact.
+  if (
+    !p.yaw &&
+    !p.model.startsWith('motion_') &&
+    others.some((q) => !q.yaw && !q.model.startsWith('motion_') && overlap(box, bounds(q, 'collision')))
+  )
     return 'This space is occupied'
   if (others.some((q) => blockedBy(p, q) || blockedBy(q, p))) return 'Leave room for the moving parts to turn'
 }
@@ -299,7 +312,10 @@ export function invalidPlacementIndex(board: Board, mode: 'validate' | 'restore'
   const buckets = new Map<string, Part[]>()
   const groups = board.parts.map((p) => {
     if (p.model === 'baseboard') return []
-    const box = p.mount || p.boardId || p.studs || p.loose ? fittedBounds(board, p) : visualBounds(p)
+    const box =
+      p.mount || p.boardId || p.studs || p.loose || p.model.startsWith('motion_')
+        ? fittedBounds(board, p)
+        : visualBounds(p)
     const nearby: Part[][] = []
     // Include the 1.6 unit support tolerance on bucket boundaries.
     const cell = (v: number) => Math.floor(v / (2 * pitch))
@@ -394,6 +410,9 @@ export function devices(board: Board, client = false, includeOptics = true): Dev
       }
       return { id: p.id, xz, kind: 'NONE', params: [] }
     }
+    // Passive mechanical studs cannot be turned into electrical sources
+    // by a manual driver or an engaged shaft.
+    if (p.model.startsWith('motion_')) return { id: p.id, xz, kind: 'NONE', params: [] }
     const winding = motorResistance(board, p)
     if (winding !== undefined)
       return { id: p.id, xz, kind: 'BATTERY', params: [motorEmf(board, p)!, winding] }

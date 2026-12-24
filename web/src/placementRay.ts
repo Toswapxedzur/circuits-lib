@@ -398,8 +398,15 @@ export function clipAlongRay(
   const primary = attachmentFrame(board, p)?.invert()
   const choices: { level: number; depth: number; end: ReturnType<typeof leadOf>['ends'][number] }[] = []
   for (const host of board.parts) {
-    if (host.model === 'baseboard' || host.loose || host.mount || flexible(host) || host.id === p.id) continue
-    const level = host.y + 5
+    if (
+      host.model === 'baseboard' ||
+      host.loose ||
+      (host.mount && host.model !== 'motion_27') ||
+      flexible(host) ||
+      host.id === p.id
+    )
+      continue
+    const level = host.y + mountHeight(host)
     if (layer !== undefined && level !== layer) continue
     const pins = contacts(host, true)
     for (let pin = 0; pin < pins.length / 2; pin++) {

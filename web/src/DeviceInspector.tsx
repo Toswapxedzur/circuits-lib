@@ -15,6 +15,7 @@ export function toggleLabel(model: string, on: boolean) {
     selector: ['A1 ↔ A2', 'B1 ↔ B2'],
     motion: [t('Simulate motion', '模拟运动'), t('Motion simulated', '正在模拟运动')],
     wet: [t('Simulate water', '模拟浸水'), t('Water simulated', '正在模拟浸水')],
+    motion_42: [t('Branch', '岔道'), t('Straight', '直行')],
     fork: [t('Block beam', '遮挡光束'), t('Beam blocked', '光束已遮挡')],
   }
   return toggles[model]?.[+on] ?? (on ? t('Closed · on', '闭合') : t('Open · off', '断开'))

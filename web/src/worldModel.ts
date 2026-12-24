@@ -1,3 +1,4 @@
+import { kitRotor, seatKitPhases } from './driveKit'
 import { validJoints } from './studFit'
 import { isPivotBody } from './studTypes'
 import { componentFrame, faceMatrix } from './panelPose'
@@ -6,7 +7,7 @@ import { mountIndex, mountedPose, validateMounts } from './mounts'
 import { interfaces } from './interfaces'
 import { Matrix4, Quaternion, Vector3 } from 'three'
 import { isFibreSource, isFibreTarget } from './fibre'
-import { airOptions, beamWidthRange, limits } from './dynamics'
+import { drivePrograms, airOptions, beamWidthRange, limits } from './dynamics'
 import { initialBody, massProp } from './geometry/colliders'
 import type { Board, BodyState, Part, PhysicalState } from './types'
 
@@ -30,6 +31,7 @@ export function massOf(p: Part) {
 export const frictionOf = (p: Part) => p.friction ?? surface(p)[1]
 export const restitutionOf = (p: Part) => p.restitution ?? surface(p)[2]
 export const builtIn = (p: Part) =>
+  kitRotor(p.model) ||
   [
     'motor',
     'slowmotor',
@@ -243,6 +245,7 @@ export function reconcile(board: Board, runtime?: PhysicalState, previous?: Boar
       const hub = next.rotors[edge.b.id]
       next.rotors[edge.b.id] = { ...hub, angle: shaft.angle * edge.ratio, speed: shaft.speed * edge.ratio }
     }
+  seatKitPhases(rig, next.rotors)
   return next
 }
 const record = (value: unknown) => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -291,6 +294,14 @@ export function validateDynamics(board: Board) {
   check(board.noBase === undefined || (snap && board.noBase === true), 'baseboard')
   let cells = 0
   for (const p of board.parts) {
+    if (p.program !== undefined || p.out1 !== undefined || p.out2 !== undefined) {
+      check(
+        snap && p.model === 'motion_73' && (p.program === undefined || drivePrograms.includes(p.program)),
+        'drive program',
+      )
+      for (const output of [p.out1, p.out2])
+        if (output !== undefined) check(bounded(output, [-1, 1]), 'drive command')
+    }
     if (p.yaw !== undefined)
       check(snap && typeof p.yaw === 'number' && Math.abs(p.yaw) <= Math.PI && !p.mount && !p.lead, 'yaw')
     if (p.releaseRotation !== undefined)

@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { needsMount } from '../src/mounts'
 import {
   catalog,
   anchorPoints,
@@ -20,10 +21,14 @@ const part = (model: string, x = 0, z = 0, y = 0, turn = 0): Part => ({ id: mode
 
 test('all registered physical terminals can be pinned to a socket in every orientation', () => {
   assert.equal(schematic.length, 21)
-  assert.equal(catalog.length, 166)
+  assert.equal(catalog.length, 220)
   assert.equal(new Set(physical).size, physical.length)
   assert.deepEqual([...physical].sort(), catalog.map((c) => c.model).sort())
   for (const { model } of catalog) {
+    if (model.startsWith('motion_') && needsMount(model)) {
+      assert.equal(snap(board(), model, 60, 48, 0, 0).valid, false, model)
+      continue
+    }
     if (model === 'baseboard') continue // Targets the ground, not a socket.
     const count = anchorPoints(part(model)).length / 2
     assert.ok(count >= 1)
@@ -162,6 +167,7 @@ test('demo can be assembled in order and the switch powers both parallel branche
 
 test('placed parts can rotate on the post lattice even with a half-pitch centre', () => {
   for (const { model } of catalog) {
+    if (model.startsWith('motion_') && needsMount(model)) continue
     const base = {
       ...board(),
       rows: 20,
@@ -175,9 +181,12 @@ test('placed parts can rotate on the post lattice even with a half-pitch centre'
   }
 })
 
-test('the entire kit is placeable and solves with unconnected transistors', async () => {
+test('the original kit demo is placeable and solves with unconnected transistors', async () => {
   const b = collection()
-  assert.deepEqual(b.parts.map((p) => p.model).sort(), [...physical].sort())
+  assert.deepEqual(
+    b.parts.map((p) => p.model).sort(),
+    physical.filter((m) => !m.startsWith('motion_')).sort(),
+  )
   const i = invalidPlacementIndex(b)
   assert.equal(i, -1, b.parts[i]?.model)
   const solver = await createSolver()

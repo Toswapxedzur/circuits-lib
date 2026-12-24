@@ -2,10 +2,10 @@ import { flexible, cablePieces, endPoint, leadOf, local, placedCable } from '../
 import * as T from 'three'
 import type { Board, Part } from '../types'
 import { adapterModel, mountAnchor, mountIndex } from '../mounts'
-import { modelOf, renderedModel } from '../partState'
+import { casterAngle, angleOf, modelOf, renderedModel } from '../partState'
 import { previewScene } from '../pivotDrag'
 import { heading } from '../studTypes'
-import { poseOf } from '../worldModel'
+import { poseOf, spinOf } from '../worldModel'
 import { isOptic, opticYaw } from '../opticalParts'
 import { bindStand, standBinding, standSpec } from '../stands'
 import { animate, bind, type Models } from './models'
@@ -227,7 +227,7 @@ export class Previews {
     const fitting = board && adapterModel(board, part)
     const base = renderedModel(part, board ? modelOf(board, part) : part.model)
     add(fitting ?? (scene === this.cards ? base : (appearance(part) ?? base)), origin)
-    for (const binding of this.models.get(standSpec(part.model) ? base : part.model)!.movables) {
+    for (const binding of this.models.get(fitting ?? (standSpec(part.model) ? base : part.model))!.movables) {
       if (standBinding(binding.channel)) {
         const insert = binding.channel === 'standInsert'
         if (insert && part.empty) continue
@@ -238,7 +238,20 @@ export class Previews {
         add(asset, bindStand(new T.Matrix4(), origin, binding, part, board))
         continue
       }
-      add(binding.part, bind(new T.Matrix4(), origin, binding, animate(0, part, undefined, 0)))
+      const value =
+        board && part.model.startsWith('motion_')
+          ? (angleOf(board, part, binding.channel) ?? spinOf(board, part))
+          : undefined
+      add(
+        binding.part,
+        bind(
+          new T.Matrix4(),
+          origin,
+          binding,
+          value ?? animate(0, part, undefined, 0),
+          casterAngle(board, part),
+        ),
+      )
     }
   }
 

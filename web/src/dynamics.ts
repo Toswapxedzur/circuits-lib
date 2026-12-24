@@ -23,7 +23,11 @@ export interface PhysicalState {
   tripped?: Record<string, true>
   reeds: Record<string, boolean>
 }
+export const drivePrograms = ['manual', 'inputs', 'line', 'avoid'] as const
 export interface PhysicalPart {
+  program?: (typeof drivePrograms)[number]
+  out1?: number
+  out2?: number
   caseCells?: boolean
   mount?: { host: string; port: string; u?: number; v?: number; w?: number; twist?: number }
   free?: boolean

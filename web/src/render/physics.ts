@@ -9,7 +9,7 @@ import { carriedParts, panelMass } from '../panelPayload'
 import { groundY } from '../scenery'
 import { adapterModel, carriedMount, localFittings, mountIndex } from '../mounts'
 import { bindings, initialBody, massProp } from '../geometry/colliders'
-import { angleOf, modelOf } from '../partState'
+import { casterAngle, angleOf, modelOf } from '../partState'
 import { bindStand, standBinding, standSpec } from '../stands'
 import { bodyMatrix, builtIn, frictionOf, massOf, poseOf, restitutionOf, spinOf } from '../worldModel'
 import { animate, bind } from './models'
@@ -30,6 +30,8 @@ const origin = new T.Matrix4()
 const axes = { x: new T.Vector3(1, 0, 0), y: new T.Vector3(0, 1, 0), z: new T.Vector3(0, 0, 1) }
 function sameDrive(a: Drive, b: Drive) {
   if (typeof a === 'number' || typeof b === 'number') return a === b
+  if ('primary' in a || 'primary' in b)
+    return 'primary' in a && 'primary' in b && a.primary === b.primary && a.secondary === b.secondary
   return a.frame.equals(b.frame) && (a.insert ? !!b.insert && a.insert.equals(b.insert) : !b.insert)
 }
 interface Loose {
@@ -53,6 +55,7 @@ interface Mounted {
   body: Body
   pose: T.Matrix4
   moving: boolean
+  scale?: T.Vector3
 }
 
 function surface(body: Body, part: Part) {
@@ -92,6 +95,9 @@ function cableFittings(board: Board, p: Part) {
   return result
 }
 
+// Jolt uses cylinders for the treads. Rotating those around their own
+// axis would invalidate the entire panel's contact manifold every tick.
+const treads = new Set(['$head_motion_road', '$head_motion_rail', '$head_motion_29'])
 function panelFittings(board: Board, host: Part) {
   const result: Fittings = []
   const inverse = poseOf(board, host).invert()
@@ -104,11 +110,13 @@ function panelFittings(board: Board, host: Part) {
     const model = adapterModel(board, p) ?? modelOf(board, p)
     const root = poseOf(board, p).premultiply(inverse)
     result.push({ model, pose: root, mated: matedPosts(board, p) })
-    const value = angleOf(board, p) ?? spinOf(board, p) ?? animate(0, p, undefined, 0)
     for (const m of bindings(model, p.empty)) {
+      const value = treads.has(m.part)
+        ? 0
+        : (angleOf(board, p, m.channel) ?? spinOf(board, p) ?? animate(0, p, undefined, 0))
       const pose = standBinding(m.channel)
         ? bindStand(new T.Matrix4(), root, m, p, board)
-        : bind(new T.Matrix4(), root, m, value)
+        : bind(new T.Matrix4(), root, m, value, casterAngle(board, p))
       result.push({ model: m.part, pose })
     }
   }
@@ -167,13 +175,16 @@ export class BoardPhysics {
     const model = adapterModel(board, p) ?? modelOf(board, p)
     const root = poseOf(board, p)
     const entries = this.fixed.get(p.id) ?? []
-    const mount = (index: number, name: string, pose: T.Matrix4, moving: boolean) => {
+    const mount = (index: number, name: string, pose: T.Matrix4, moving: boolean, scale?: T.Vector3) => {
       let entry = entries[index]
       const mated = index === 0 ? matedPosts(board, p) : ''
-      if (!entry || entry.model !== name || entry.moving !== moving || entry.mated !== mated) {
+      // Jolt's kinematic transform must be rigid. Bake the telescoping
+      // length into the shape only when the stroke actually changes.
+      const resized = scale && (!entry?.scale || entry.scale.distanceToSquared(scale) > 1e-12)
+      if (!entry || entry.model !== name || entry.moving !== moving || entry.mated !== mated || resized) {
         if (entry) this.world.remove(entry.body)
-        const body = this.world.mount(name, pose, moving, p.panel, mated)
-        entry = entries[index] = { body, pose, model: name, moving, mated }
+        const body = this.world.mount(name, pose, moving, p.panel, mated, scale)
+        entry = entries[index] = { body, pose, model: name, moving, mated, scale }
         changed = true
       } else if (!entry.pose.equals(pose)) {
         this.world.move(entry.body, pose)
@@ -192,13 +203,15 @@ export class BoardPhysics {
       this.fixed.set(p.id, entries)
       return changed
     }
-    mount(0, p.panel ? JSON.stringify(p.panel) : model, root, movingRoot)
+    mount(0, p.panel ? JSON.stringify(p.panel) : model, root, movingRoot || p.model === 'motion_rod')
     const heads = bindings(model, p.empty)
     heads.forEach((m, i) => {
       const pose = standBinding(m.channel)
         ? bindStand(new T.Matrix4(), root, m, p, board)
-        : bind(new T.Matrix4(), root, m, value)
-      mount(i + 1, m.part, pose, true)
+        : bind(new T.Matrix4(), root, m, angleOf(board, p, m.channel) ?? value, casterAngle(board, p))
+      const scale = m.channel === 'telescope' ? new T.Vector3().setFromMatrixScale(pose) : undefined
+      if (scale) pose.scale(new T.Vector3(1, 1, 1).divide(scale))
+      mount(i + 1, m.part, pose, true, scale)
     })
     while (entries.length > heads.length + 1) {
       this.world.remove(entries.pop()!.body)
@@ -219,7 +232,11 @@ export class BoardPhysics {
             ? undefined
             : bindStand(new T.Matrix4(), origin, { channel: 'standInsert' }, p, board),
         }
-      : angle
+      : name === 'motion_29'
+        ? { primary: 0, secondary: casterAngle(board, p) / (2 * Math.PI) }
+        : name === 'motion_5' || name === 'motion_shaft2'
+          ? { primary: angle, secondary: angleOf(board, p, name === 'motion_5' ? 'clutchOut' : 'brake') ?? 0 }
+          : angle
     const loosePart = cell ? { ...p, model: name, mass: undefined } : p
     const assembly = p.panel || isPivotBody(p)
     const props = assembly ? panelMass(board, p) : massProp(name, emptyStand(value))
@@ -393,10 +410,10 @@ export class BoardPhysics {
     this.previous = board
   }
 
-  // Convert the solver's normal impulse at the contact point into a signed
-  // angular impulse at the actual pivot, including counter-rotating pinions.
+  // Project a contact impulse onto the moving head's actual degree of
+  // freedom. A rack has a translation axis and no moment arm.
   private reactions(board: Board, impulses: Map<Part, number>) {
-    const shafts = new Map<number, { part: Part; pivot: T.Vector3; axis: T.Vector3 }>()
+    const shafts = new Map<number, { part: Part; pivot?: T.Vector3; axis: T.Vector3 }>()
     const rig = interfaces(board.parts)
     for (const p of board.parts) {
       const entries = this.fixed.get(p.id)
@@ -407,7 +424,12 @@ export class BoardPhysics {
         const axis = axes[p.axis ?? 'y'].clone().transformDirection(root)
         for (const e of entries) shafts.set(e.body.GetUserData(), { part: p, pivot, axis })
       } else
-        bindings(modelOf(board, p), p.empty).forEach((m, i) => {
+        bindings(adapterModel(board, p) ?? modelOf(board, p), p.empty).forEach((m, i) => {
+          if (m.channel === 'travel' && m.axis) {
+            const axis = new T.Vector3(...m.axis).transformDirection(root)
+            shafts.set(entries[i + 1].body.GetUserData(), { part: p, axis })
+            return
+          }
           if (m.channel !== 'spin' || !m.pivot || !m.axis) return
           const pivot = new T.Vector3(...m.at).add(new T.Vector3(...m.pivot)).applyMatrix4(root)
           const axis = new T.Vector3(...m.axis)
@@ -420,9 +442,10 @@ export class BoardPhysics {
     return (id: number, point: V3, normal: V3, impulse: number) => {
       const joint = shafts.get(id)
       if (!joint) return
-      const arm = new T.Vector3(...point).sub(joint.pivot)
-      const torque = arm.cross(new T.Vector3(...normal)).dot(joint.axis)
-      impulses.set(joint.part, (impulses.get(joint.part) ?? 0) + torque * impulse * inertiaScale)
+      const direction = new T.Vector3(...normal)
+      if (joint.pivot) direction.crossVectors(new T.Vector3(...point).sub(joint.pivot), direction)
+      const reaction = direction.dot(joint.axis) * impulse * inertiaScale
+      impulses.set(joint.part, (impulses.get(joint.part) ?? 0) + reaction)
     }
   }
 

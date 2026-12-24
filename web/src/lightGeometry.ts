@@ -1,9 +1,10 @@
+import { adapterModel } from './mounts'
 import { flexible, mountedCablePieces } from './cables'
 import * as T from 'three'
 import type { Board, Part } from './types'
 import { animate, bind, type Binding } from './render/models'
 import { cellPose, poseOf, spinOf } from './worldModel'
-import { modelOf, angleOf } from './partState'
+import { modelOf, casterAngle, angleOf } from './partState'
 import { bindStand, standBinding } from './stands'
 import { plateSurface, solidSurface } from './opticalMaterials'
 import { initialPlate, panelOf } from './panels'
@@ -178,7 +179,7 @@ export class LightGeometry {
         continue
       }
       const cell = cellPose(board, part)
-      const name = modelOf(board, part)
+      const name = adapterModel(board, part) ?? modelOf(board, part)
       if (!shapes[name]) continue
       const root = poseOf(board, part)
       this.add(part, name, root)
@@ -190,7 +191,7 @@ export class LightGeometry {
           continue
         }
         const turns = binding.channel === 'spin' ? spinOf(board, part) : undefined
-        const value = angleOf(board, part) ?? turns ?? animate(0, part, undefined, 0)
+        const value = angleOf(board, part, binding.channel) ?? turns ?? animate(0, part, undefined, 0)
         let sweep: T.Box3 | undefined
         if (part.model === 'anemometer') {
           // The blades turn about local Z. Rays outside their full sweep
@@ -226,7 +227,12 @@ export class LightGeometry {
             .applyMatrix4(root)
             .expandByScalar(0.001)
         }
-        this.add(part, binding.part, bind(new T.Matrix4(), root, binding, value), sweep)
+        this.add(
+          part,
+          binding.part,
+          bind(new T.Matrix4(), root, binding, value, casterAngle(board, part)),
+          sweep,
+        )
       }
     }
   }

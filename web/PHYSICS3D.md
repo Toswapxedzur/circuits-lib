@@ -4,7 +4,23 @@ The same [stepping code](src/sim/physicalWorld.ts) drives local, Cloud and Live 
 
 ## Backend choice
 
-Use Jolt Physics for rigid bodies and constraints in both 3D workers. Keep the circuit solver, mounting rules and optics in CircuitsLib. Run `npm run parity -- --benchmark` to time the 42 shared scenarios without network latency. Round zero warms the solvers. The mobile timings include world creation and electrical solves for scenarios with moving bodies.
+Use Jolt Physics for rigid bodies and constraints in both 3D workers. Keep the circuit solver, mounting rules and optics in CircuitsLib. Run `npm run parity -- --benchmark` to time the shared scenarios without network latency. Round zero warms the solvers. The mobile timings include world creation and electrical solves for scenarios with moving bodies.
+
+## Motion components
+
+The inventory follows the 60 primary entries in Design’s control and support kit at revision 16553e6. Six existing sensor and servo IDs stay available to saved designs. Support fittings belong to their assemblies. The comparison drawings, cargo studies and unselected vehicles stay outside the inventory.
+
+### Building a working assembly
+
+- In **New design → Start with → Switch and gears**, operate the lime switch. Opening the circuit lets both gears coast. Reversing the motor leads reverses the drive. The [same example](public/examples/motion.circuitslib.json) also works through Import.
+- Press **E** and choose **Physics kit**. Hover a part for its mounting hint. Start with a board foot, then a pillar, then a carrier. Fit parallel gears six studs apart, pulleys five apart for a belt, or a crank and linear slide three apart for a connecting rod. Fit a shaft encoder one layer below a bearing so the bores line up. The turntable takes four pillars in a two-stud square and retains a payload on top. Leave room for the shaft underneath.
+- To wire the program board, supply at least 1.5 V across V+ and GND. Wire OUT1 or OUT2 to CMD on a powered motor driver. Share ground and connect M1 and M2 to the motor. Use the sliders before placement or select the part afterwards. Manual uses signed commands. Follow inputs uses IN1 and IN2 for speed and IN3 to stop. Follow dark line uses left, center and right in order. Avoid obstacles uses a range signal on IN1 and two bumpers. CLK and DATA read the six inertial channels.
+- Fit track to a track stand. The straight spans six stud spacings and the counter spans three. [Straight, counter and turning deck](tests/controlKitFixture.ts) shows the offsets for a continuous line. Fit the point motor to the turnout shelf, then clip jumper leads to its raised terminals. The switch waits for an axle to clear. Use a pillar, bogie, four hubs and four inward-facing rail wheels for the running gear.
+- The brake, clutch and elevated rail equipment include their mounting hardware. The counter connects each raised terminal to its own offset underside socket. The [asset importer](scripts/import-motion.py) also fits the encoder shim and rack collar. These adapters keep the drawings aligned to the board grid.
+
+### Simulation limits
+
+The controller implements four built-in behaviors. The motor driver models average output with a series resistance. The load cell samples static weight, the rain gauge uses the selected rainfall and tests sky exposure, and the encoder can miss transitions above the sampling rate. The ball joint follows one pivot axis and the universal joint transmits aligned rotation at 1∶1. Automatic gear and shaft links require fixed supports or a shared moving support. Rail guidance projects paired wheels onto bounded track centerlines. This is a model for experiments, with no detailed deformation or wear.
 
 ## Stud joints
 
@@ -35,7 +51,7 @@ A socket on a moving post follows its parent through the stack. The electrical c
 
 A mounted motor transmits reaction torque to its housing and carrier. A keyed socket locks to shaft phase. Moving heads sweep their oriented collision shapes against mounted obstacles, so a blocked blade stalls its drive until it reverses or the obstruction moves. The solver samples the swept arc and refines the first contact. Fast, very thin geometry can pass between samples. Flexible cord spans are excluded from this mounted sweep. For loose bodies, both Jolt substeps feed estimated normal impulses back to mounted shafts.
 
-[Mechanical interfaces](src/interfaces.ts) are defined by model geometry. The current catalog uses the low-speed motor and fluorescent rotor. Private [tests](tests/hybrid.test.ts) exercise additional interfaces without adding parts to the inventory. Matching gears share a speed ratio and reflect inertia and torque through the train. Inconsistent loops lock. A taut open belt transfers torque up to its friction limit. A bearing allows twist and optional axial travel. A straight guide preserves motion along the rail and stops outward motion at its ends. Wheel traction uses a flat board and a friction limit based on weight. These are idealized constraints. Existing manual links remain available.
+[Mechanical interfaces](src/interfaces.ts) are defined by model geometry. [Kit drives](src/driveKit.ts) add shaft, pulley, crank, clutch and gear connections alongside the original motor and rotor. Matching gears share a speed ratio and reflect inertia and torque through the train. Inconsistent loops lock. A taut open belt transfers torque up to its friction limit. A bearing allows twist and optional axial travel. A straight guide preserves motion along the rail and stops outward motion at its ends. Wheel traction uses a flat board and a friction limit based on weight. These are idealized constraints. Existing manual links remain available.
 
 ## Time and persistence
 

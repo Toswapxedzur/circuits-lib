@@ -1,7 +1,7 @@
 import { Check } from 'lucide-react'
 import { toggled } from './board'
 import { Choice, Field } from './Controls'
-import { beamWidthRange } from './dynamics'
+import { beamWidthRange, drivePrograms } from './dynamics'
 import { language, t } from './i18n'
 import { isColorLed, ledColor, ledLens, ledModels } from './ledColors'
 import { surfaceOf } from './opticalMaterials'
@@ -89,6 +89,8 @@ function Binary({
 
 function initialStates(model: string): [string, string] {
   switch (model) {
+    case 'motion_42':
+      return [t('Branch', '岔道'), t('Straight', '直行')]
     case 'selector':
       return ['A1 ↔ A2', 'B1 ↔ B2']
     case 'tilt':
@@ -163,6 +165,29 @@ export function PlacementFields({ part, change }: Props) {
   const tintLabel = filter ? t('Color filter', '滤光片') : t('Light tint', '光源颜色')
   return (
     <div className="placement-fields">
+      {model === 'motion_73' && (
+        <div className="placement-choice">
+          <span>{t('Program', '程序')}</span>
+          <Choice
+            aria-label={t('Program', '程序')}
+            value={part.program ?? 'manual'}
+            onChange={(e) => update({ program: e.target.value as Part['program'] })}
+          >
+            {drivePrograms.map((key) => (
+              <option value={key} key={key}>
+                {
+                  {
+                    manual: t('Manual', '手动'),
+                    inputs: t('Follow inputs', '跟随输入'),
+                    line: t('Follow dark line', '黑线循迹'),
+                    avoid: t('Avoid obstacles', '避障'),
+                  }[key]
+                }
+              </option>
+            ))}
+          </Choice>
+        </div>
+      )}
       {stand && (
         <>
           <div className="placement-choice">

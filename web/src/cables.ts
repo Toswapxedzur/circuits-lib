@@ -70,6 +70,10 @@ const layouts = new Map<string, Layout>([
     },
   ],
 ])
+// A mechanical fixing can carry a load but has no electrical lead socket.
+const mechanical = new Set(
+  metadata.filter((m) => m.model.startsWith('motion_') && m.electrical === 'NONE').map((m) => m.model),
+)
 const boxes = new Map(metadata.map((m) => [m.model, m.collision]))
 export const flexible = (p: Part) => layouts.has(p.model) && !p.loose
 export const cableRuns = (p: Part) => layouts.get(p.model)!.runs
@@ -84,13 +88,14 @@ export function local(p: Part, v: V): Point {
   return v.clone().applyMatrix4(matrix(p).invert()).toArray()
 }
 export const audioHost = (p: Part) => ['speaker', 'amp', 'music', 'radio', 'recording'].includes(p.model)
+const postHeight = (part: Part) => part.y + boxes.get(part.model)![4]
 function socket(host: Part, pin: number) {
-  if (host.loose || !boxes.has(host.model)) return
+  if (host.loose || mechanical.has(host.model) || !boxes.has(host.model)) return
   if (pin === -1)
     return audioHost(host) ? new V(host.x, host.y + boxes.get(host.model)![4], host.z) : undefined
   const pins = contacts(host, true)
   if (Number.isInteger(pin) && pin >= 0 && 2 * pin < pins.length)
-    return new V(pins[pin * 2], host.y + 6, pins[pin * 2 + 1])
+    return new V(pins[pin * 2], postHeight(host) + 1, pins[pin * 2 + 1])
 }
 // A board connection travels in the part's local frame, including copies and
 // quarter turns. Legacy free ends remain free even when parked above a post.
@@ -130,7 +135,7 @@ function faceFrame(board: Board, p: Pick<Part, 'boardId' | 'under'>) {
   return host && host.panel ? faceMatrix(board, host, p.under) : new Matrix4()
 }
 function targetFrame(board: Board, host: Part) {
-  if (host.studs) return poseOf(board, host).multiply(matrix(host).invert())
+  if (host.studs || host.mount) return poseOf(board, host).multiply(matrix(host).invert())
   return faceFrame(board, host)
 }
 export function crossLead(board: Board, p: Part) {
@@ -138,7 +143,9 @@ export function crossLead(board: Board, p: Part) {
     p.lead?.ends.some((e) => {
       if (e.face) return true
       const host = e.target && index(board.parts).parts.get(e.target)
-      return !!host && (!!host.studs || planeOf(host) !== planeOf(p))
+      return (
+        !!host && (!!host.studs || !!host.mount || host.model === 'motion_28' || planeOf(host) !== planeOf(p))
+      )
     }) ?? false
   )
 }
@@ -215,18 +222,18 @@ export function seatClips(board: Board, part: Part, level?: number): Part {
         }
     }
     const posts = layout.posts.get(planeOf(face) + '|' + face.x + ',' + face.z)
-    let post = posts?.find((q) => level === undefined || q.part.y + 5 <= level)
+    let post = posts?.find((q) => level === undefined || postHeight(q.part) <= level)
     // A pivot can move a socket away from its authored grid coordinates.
     // Use only exact live matches for automatic seating, just as for a fixed post.
     if (layout.hinged.length) {
       const inverse = faceFrame(board, face).invert()
-      let best = post ? post.part.y + 5 : 0
+      let best = post ? postHeight(post.part) : 0
       for (const host of layout.hinged) {
         const relative = inverse.clone().multiply(targetFrame(board, host))
         if (new V(0, 1, 0).transformDirection(relative).y < 1 - 1e-6) continue
         const pins = contacts(host, true)
         for (let pin = 0; pin < pins.length / 2; pin++) {
-          const q = new V(pins[pin * 2], host.y + 6, pins[pin * 2 + 1]).applyMatrix4(relative)
+          const q = new V(pins[pin * 2], postHeight(host) + 1, pins[pin * 2 + 1]).applyMatrix4(relative)
           if (
             Math.hypot(q.x - face.x, q.z - face.z) > 1e-5 ||
             q.y - 1 <= best ||
@@ -277,7 +284,7 @@ export function relink(p: Part, parts: Part[], ids: Map<string, string>, unplug 
 function endPose(board: Board, p: Part, e: End) {
   const m = new Matrix4().makeRotationY(endAngle(p, e)).setPosition(resolve(p, e, board.parts)!)
   const host = e.target && index(board.parts).parts.get(e.target)
-  if (!e.face && (!host || (!host.studs && planeOf(host) === planeOf(p)))) return m
+  if (!e.face && (!host || (!host.studs && !host.mount && planeOf(host) === planeOf(p)))) return m
   const destination = host ? targetFrame(board, host) : faceFrame(board, e.face!)
   return m.premultiply(destination).premultiply(faceFrame(board, p).invert())
 }
@@ -478,8 +485,8 @@ class LayoutIndex {
         !Number.isSafeInteger(Math.floor(p.z))
       )
         continue
-      const pins = contacts(p, true)
-      if (p.studs) this.hinged.push(p)
+      const pins = mechanical.has(p.model) ? [] : contacts(p, true)
+      if (pins.length && (p.studs || p.mount)) this.hinged.push(p)
       else
         for (let i = 0; i < pins.length; i += 2) {
           const key = planeOf(p) + '|' + pins[i] + ',' + pins[i + 1]
@@ -506,7 +513,8 @@ class LayoutIndex {
           bucket.push(bounds)
         }
     }
-    for (const posts of this.posts.values()) if (posts.length > 1) posts.sort((a, b) => b.part.y - a.part.y)
+    for (const posts of this.posts.values())
+      if (posts.length > 1) posts.sort((a, b) => postHeight(b.part) - postHeight(a.part))
   }
   nearby(a: V, b: V, len: number, plane: string) {
     // A reachable joint lies inside both endpoint ranges.

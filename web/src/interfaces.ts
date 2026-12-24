@@ -1,3 +1,4 @@
+import { compileKit, type KitDrive } from './driveKit'
 import { Vector3 } from 'three'
 import { planeOf } from './contactPlane'
 import type { Part, V3 } from './types'
@@ -42,6 +43,7 @@ export type Train = {
 }
 export type Rig = {
   edges: Edge[]
+  kit?: KitDrive
   belts: Belt[]
   guides: Guide[]
   wheels: Endpoint[]
@@ -211,6 +213,7 @@ export function compileInterfaces(parts: Part[], profiles: Profiles): Rig {
       active.add(right.part)
     }
   }
+  const kit = compileKit(parts, link, belts)
   // A consistent closed train has one degree of freedom. An odd reversing
   // loop or conflicting ratios lock the entire connected set.
   const graph = new Map<Part, { to: Part; factor: number; edge: Edge }[]>()
@@ -250,5 +253,5 @@ export function compileInterfaces(parts: Part[], profiles: Profiles): Rig {
       }
     }
   }
-  return { members, edges, guides, belts, wheels, seats }
+  return { members, edges, guides, belts, wheels, seats, kit }
 }

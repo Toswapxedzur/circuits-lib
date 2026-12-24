@@ -1,0 +1,251 @@
+{
+  "format": "circuitslib-1",
+  "board": {
+    "title": "Switch and gears",
+    "mode": "3d",
+    "cols": 15,
+    "rows": 10,
+    "parts": [
+      {
+        "id": "supply",
+        "model": "jack",
+        "x": 60,
+        "y": 0,
+        "z": 84,
+        "turn": 1
+      },
+      {
+        "id": "positive",
+        "model": "wire_3",
+        "x": 132,
+        "y": 0,
+        "z": 84,
+        "turn": 3
+      },
+      {
+        "id": "negative",
+        "model": "wire_3",
+        "x": 96,
+        "y": 0,
+        "z": 72,
+        "turn": 0
+      },
+      {
+        "id": "bridge",
+        "model": "wire_7",
+        "x": 96,
+        "y": 5,
+        "z": 96,
+        "turn": 0
+      },
+      {
+        "id": "switch",
+        "model": "switch",
+        "x": 72,
+        "y": 5,
+        "z": 72,
+        "turn": 0,
+        "control": 1
+      },
+      {
+        "id": "post108_5",
+        "model": "wire_1",
+        "x": 108,
+        "y": 5,
+        "z": 72,
+        "turn": 0
+      },
+      {
+        "id": "post108_10",
+        "model": "wire_1",
+        "x": 108,
+        "y": 10,
+        "z": 72,
+        "turn": 0
+      },
+      {
+        "id": "post108_15",
+        "model": "wire_1",
+        "x": 108,
+        "y": 15,
+        "z": 72,
+        "turn": 0
+      },
+      {
+        "id": "post108_20",
+        "model": "wire_1",
+        "x": 108,
+        "y": 20,
+        "z": 72,
+        "turn": 0
+      },
+      {
+        "id": "post108_25",
+        "model": "wire_1",
+        "x": 108,
+        "y": 25,
+        "z": 72,
+        "turn": 0
+      },
+      {
+        "id": "post132_5",
+        "model": "wire_1",
+        "x": 132,
+        "y": 5,
+        "z": 72,
+        "turn": 0
+      },
+      {
+        "id": "post132_10",
+        "model": "wire_1",
+        "x": 132,
+        "y": 10,
+        "z": 72,
+        "turn": 0
+      },
+      {
+        "id": "post132_15",
+        "model": "wire_1",
+        "x": 132,
+        "y": 15,
+        "z": 72,
+        "turn": 0
+      },
+      {
+        "id": "post132_20",
+        "model": "wire_1",
+        "x": 132,
+        "y": 20,
+        "z": 72,
+        "turn": 0
+      },
+      {
+        "id": "post132_25",
+        "model": "wire_1",
+        "x": 132,
+        "y": 25,
+        "z": 72,
+        "turn": 0
+      },
+      {
+        "id": "motor",
+        "model": "motion_16",
+        "x": 120,
+        "y": 30,
+        "z": 72,
+        "turn": 2
+      },
+      {
+        "id": "adapterFoot",
+        "model": "motion_frame1",
+        "x": 120,
+        "y": 0,
+        "z": 48,
+        "turn": 0
+      },
+      {
+        "id": "adapterPost",
+        "model": "motion_frame0",
+        "x": 120,
+        "y": 6,
+        "z": 48,
+        "turn": 0,
+        "mount": {
+          "host": "adapterFoot",
+          "port": "post0"
+        }
+      },
+      {
+        "id": "adapter",
+        "model": "motion_18",
+        "x": 120,
+        "y": 26,
+        "z": 48,
+        "turn": 0,
+        "mount": {
+          "host": "adapterPost",
+          "port": "cap0"
+        }
+      },
+      {
+        "id": "shaft",
+        "model": "motion_axle",
+        "x": 120,
+        "y": 30,
+        "z": 36,
+        "turn": 0,
+        "mount": {
+          "host": "adapter",
+          "port": "drive"
+        }
+      },
+      {
+        "id": "driveFoot",
+        "model": "motion_frame1",
+        "x": 120,
+        "y": 0,
+        "z": 12,
+        "turn": 0
+      },
+      {
+        "id": "drivePost",
+        "model": "motion_frame0",
+        "x": 120,
+        "y": 6,
+        "z": 12,
+        "turn": 0,
+        "mount": {
+          "host": "driveFoot",
+          "port": "post0"
+        }
+      },
+      {
+        "id": "drive",
+        "model": "motion_gear",
+        "x": 120,
+        "y": 26,
+        "z": 12,
+        "turn": 0,
+        "mount": {
+          "host": "drivePost",
+          "port": "cap0"
+        }
+      },
+      {
+        "id": "followerFoot",
+        "model": "motion_frame1",
+        "x": 48,
+        "y": 0,
+        "z": 12,
+        "turn": 0
+      },
+      {
+        "id": "followerPost",
+        "model": "motion_frame0",
+        "x": 48,
+        "y": 6,
+        "z": 12,
+        "turn": 0,
+        "mount": {
+          "host": "followerFoot",
+          "port": "post0"
+        }
+      },
+      {
+        "id": "follower",
+        "model": "motion_gear",
+        "x": 48,
+        "y": 26,
+        "z": 12,
+        "turn": 0,
+        "mount": {
+          "host": "followerPost",
+          "port": "cap0"
+        }
+      }
+    ]
+  },
+  "charges": {},
+  "tick": 0,
+  "running": true
+}

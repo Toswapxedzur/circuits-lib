@@ -9,6 +9,7 @@ import { mountIndex } from './mounts'
 import { interfaces } from './interfaces'
 import { inertia } from './mechanics'
 import { coilTurns } from './fields'
+import { kitRotor, linear } from './driveKit'
 import { builtIn, frictionOf, massOf, restitutionOf } from './worldModel'
 import { label } from './ui'
 import { measure } from './flat/symbol'
@@ -122,7 +123,8 @@ const rotary = (p: Part) => !!p.joint && p.joint !== 'spring'
 export function PhysicsInspector({ p, editor, update, section }: Props) {
   const { board, notice, runtime } = editor
   const builtin = builtIn(p)
-  const fixedDrive = ['winch', 'servo_b', 'servo_f', 'servo_compact', 'servo_heavy'].includes(p.model)
+  const fixedDrive =
+    kitRotor(p.model) || ['winch', 'servo_b', 'servo_f', 'servo_compact', 'servo_heavy'].includes(p.model)
   const fitted = mountIndex(board).children.has(p.id) || mountIndex(board).linked.has(p.id)
   const engaged = interfaces(board.parts).seats.has(p.id)
   const linked = engaged || rotary(p) || board.parts.some((q) => q.driver === p.id && rotary(q))
@@ -263,7 +265,11 @@ export function PhysicsInspector({ p, editor, update, section }: Props) {
             <div className="meters">
               <div>
                 <small>{t('Speed', '转速')}</small>
-                <strong>{+((rotor.speed * 30) / Math.PI).toFixed(1)} rpm</strong>
+                <strong>
+                  {linear(p)
+                    ? rotor.speed.toFixed(1) + ' px/s'
+                    : +((rotor.speed * 30) / Math.PI).toFixed(1) + ' rpm'}
+                </strong>
               </div>
               <div>
                 <small>{t('Torque', '扭矩')}</small>
@@ -292,7 +298,11 @@ export function PhysicsInspector({ p, editor, update, section }: Props) {
             <Choice
               title={t('Joint', '连接类型')}
               empty={t('None', '无')}
-              values={['shaft', 'gear', 'hinge', 'spring'] as const}
+              values={
+                p.mount
+                  ? (['shaft', 'gear', 'hinge'] as const)
+                  : (['shaft', 'gear', 'hinge', 'spring'] as const)
+              }
               value={p.joint}
               change={(joint) =>
                 update({
@@ -335,7 +345,9 @@ export function PhysicsInspector({ p, editor, update, section }: Props) {
                 {number('inertia', t('Inertia (kg·m²)', '转动惯量 (kg·m²)'), inertia(p))}
                 {rotor && (
                   <p>
-                    {t('Angle ·', '角度 ·')} {+(((rotor.angle * 180) / Math.PI) % 360).toFixed(1)}°
+                    {linear(p)
+                      ? t('Travel · ', '行程 · ') + rotor.angle.toFixed(1) + ' px'
+                      : t('Angle · ', '角度 · ') + +(((rotor.angle * 180) / Math.PI) % 360).toFixed(1) + '°'}
                   </p>
                 )}
               </>

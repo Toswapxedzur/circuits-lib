@@ -36,14 +36,15 @@ interface Piece {
   points?: T.Vector3[]
   binding?: Binding
 }
-function identifyStuds(pieces: Piece[]) {
+function identifyStuds(pieces: Piece[], height: number) {
   const key = (x: number, y: number, z: number, dx: number, dy: number, dz: number) =>
     [x, y, z, dx, dy, dz].join(',')
   const boxes = new Map<string, Piece>()
   for (const piece of pieces) {
     if (piece.points || piece.binding) continue
     const { center: c, half: h } = piece
-    if (c.y === 4.5 && h.x === 1.5 && h.y === 0.5 && h.z === 1.5) piece.stud = { kind: 'post', center: c }
+    if (c.y === height - 0.5 && h.x === 1.5 && h.y === 0.5 && h.z === 1.5)
+      piece.stud = { kind: 'post', center: c }
     if (c.y === -0.5 && h.y === 0.5) boxes.set(key(c.x, c.y, c.z, h.x, h.y, h.z), piece)
   }
   if (!boxes.size) return
@@ -129,7 +130,7 @@ export function colliders(model: string, empty = false, panel: Panel = defaultPa
     }
   }
   add(models[model])
-  identifyStuds(result)
+  identifyStuds(result, specs.get(model)?.collision[4] ?? 5)
   for (const m of bindings(model, empty)) add(models[m.part], m)
   pieces.set(key, result)
   return result

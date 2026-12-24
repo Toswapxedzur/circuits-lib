@@ -11,7 +11,7 @@ import { selectionVolume } from './selection'
 import { flexible, mountedCablePieces, crossLead } from '../cables'
 import type { Highlight, Silhouette } from './contour'
 import * as T from 'three'
-import { modelOf, angleOf, renderedModel } from '../partState'
+import { modelOf, casterAngle, angleOf, renderedModel } from '../partState'
 import { adapterModel } from '../mounts'
 import { isOptic } from '../opticalParts'
 import { surfaceOf } from '../opticalMaterials'
@@ -58,8 +58,9 @@ class Instance {
     public value = 0,
     readonly cell = false,
     readonly channel?: string,
+    public swivel = 0,
   ) {
-    this.pose = binding ? bind(new T.Matrix4(), root, binding, value) : root
+    this.pose = binding ? bind(new T.Matrix4(), root, binding, value, swivel) : root
   }
 }
 
@@ -79,7 +80,7 @@ function channelValue(
   readings: Readings,
   dt: number,
 ) {
-  const angle = angleOf(board, part)
+  const angle = angleOf(board, part, binding.channel)
   if (angle !== undefined) return angle
   if (binding.channel === 'spin') {
     // A solver angle of zero is as authoritative as any other angle. Keep
@@ -324,6 +325,7 @@ export class Instances {
         instance.cell ||
         instance.channel?.startsWith('bend:') ||
         (instance.channel?.startsWith('end:') && crossLead(board, instance.part)) ||
+        (instance.binding && instance.part.model.startsWith('motion_')) ||
         instance.part.mount ||
         instance.part.boardId ||
         instance.part.studs ||
@@ -378,14 +380,15 @@ export class Instances {
       const pieces = [body]
       this.pieces.set(part.id, pieces)
       if (sensors.has(part.model)) this.detectors.push(body)
-      register(adapterModel(board, part) ?? frame ?? part.model, body)
+      const adapter = adapterModel(board, part)
+      register(adapter ?? frame ?? part.model, body)
       if (part.ejected) {
         const pose = looseCell(board, part, entities)
         const cell = new Instance(part, pose.clone(), undefined, 0, true)
         this.ejected.push(cell)
         register('battery_cell', cell)
       }
-      const rig = standSpec(part.model) && frame ? frame : part.model
+      const rig = adapter ?? (standSpec(part.model) && frame ? frame : part.model)
       for (const binding of this.models.get(rig)!.movables) {
         const insert = binding.channel === 'standInsert'
         if (insert && part.empty) continue
@@ -397,7 +400,7 @@ export class Instances {
         values.set(part.id, value)
         // The pinion and wheel share the drive angle but only the handle takes hand input.
         const handle = binding.part === 'cranklaser_dynamo_lever' ? 'crank' : undefined
-        const item = new Instance(part, root, binding, value, false, handle)
+        const item = new Instance(part, root, binding, value, false, handle, casterAngle(board, part))
         pieces.push(item)
         this.animated.push(item)
         if (standBinding(binding.channel)) bindStand(item.pose, root, binding, part, board)
@@ -614,10 +617,12 @@ export class Instances {
         // eases to its new stop, retargeting from wherever it is on screen.
         value += (item.value - value) * Math.exp(-dt / (item.part.model === 'press' ? 0.014 : 0.023))
       }
-      if (value === item.value && !changed.has(item)) continue
+      const swivel = casterAngle(board, item.part)
+      if (value === item.value && item.swivel === swivel && !changed.has(item)) continue
+      item.swivel = swivel
       item.value = value
       this.values.set(item.part.id, value)
-      bind(item.pose, item.root, binding, value)
+      bind(item.pose, item.root, binding, value, swivel)
       changed.add(item)
     }
     let dirty = rebuild

@@ -146,7 +146,7 @@ final class WebCircuit {
                 panelCells += validatePanel(part);
                 require(panelCells <= 100_000);
             }
-            if (INSERTS.contains(model.model)) require(part.has("mount"));
+            if (INSERTS.contains(model.model) || MotionMounts.required(model.model)) require(part.has("mount"));
             if (part.has("control")) number(part.get("control"), 0, 1);
             if (part.has("focalLength")) {
                 require(model.model.equals("lens") || model.model.equals("lens_insert"));
@@ -210,6 +210,39 @@ final class WebCircuit {
             String host = string(m, "host"), port = string(m, "port");
             require(byId.containsKey(host) && !host.equals(string(p, "id")));
             JsonObject parent = byId.get(host);
+            // Match the geometry worker's 32-level limit, including cycles,
+            // even for published designs that never run a simulation.
+            JsonObject ancestor = parent;
+            for (int depth = 1; ancestor.has("mount"); depth++) {
+                require(depth < 32);
+                ancestor = byId.get(string(object(ancestor, "mount"), "host"));
+                require(ancestor != null);
+            }
+            if (string(p, "model").startsWith("motion_")) {
+                Model spec = CATALOG.get(string(parent, "model"));
+                require(!loose(parent) && MotionMounts.compatible(spec.model, port, string(p, "model"), spec.pins));
+                if (port.startsWith("deck")) {
+                    require(m.size() == (m.has("twist") ? 3 : 2));
+                    if (m.has("twist")) {
+                        double angle = number(m.get("twist"), 0, Math.PI / 2 + 1e-6);
+                        require(angle <= 1e-6 || Math.abs(angle - Math.PI / 2) <= 1e-6);
+                    }
+                }
+                if (port.startsWith("caster")) {
+                    require(!parent.has("mount") && m.size() == 2);
+                    for (int i = 6; i <= 7; i++) {
+                        int socket = port.charAt(i) - '0';
+                        require(seats.add(host + ":socket" + socket));
+                        if (parent.has("studs")) for (JsonElement post : parent.getAsJsonArray("studs")) {
+                            require(post.isJsonObject() && integer(post.getAsJsonObject(), "pin", 0, Integer.MAX_VALUE) != socket);
+                        }
+                    }
+                }
+                if (port.startsWith("post") && parent.has("mount"))
+                    require(!string(object(parent, "mount"), "port").equals("cap" + port.charAt(4)));
+                // capN chooses the incoming socket on the fitting. All choices use the same post.
+                if (port.startsWith("cap")) port = "cap";
+            }
             if (port.equals("insert")) {
                 String stand = string(parent, "model");
                 require(!loose(parent));
@@ -352,6 +385,12 @@ final class WebCircuit {
                 number(value, -Math.PI, Math.PI);
             }
             case "studs" -> require(value.isJsonArray());
+            case "program" -> require(string(part, "model").equals("motion_73")
+                    && Set.of("manual", "inputs", "line", "avoid").contains(string(part, key)));
+            case "out1", "out2" -> {
+                require(string(part, "model").equals("motion_73"));
+                number(value, -1, 1);
+            }
             case "cranking" -> require(bool(part, key) && string(part, "model").equals("generator")
                     && number(part.get("control"), 0, 1) > 0);
             case "boardId" -> require(ID.matcher(string(part, key)).matches());
@@ -384,7 +423,9 @@ final class WebCircuit {
                         || CATALOG.get(string(part, "model")).pins.length > 0));
             case "mount" -> {
                 JsonObject mount = object(part, key);
-                require(!loose(part) && !part.has("driver") && !part.has("joint"));
+                require(!loose(part) && (!part.has("driver") || part.has("joint")));
+                if (part.has("joint"))
+                    require(MotionMounts.acceptsJoint(string(part, "model")) && !string(part, "joint").equals("spring"));
                 require(Set.of("host", "port", "twist", "u", "v", "w").containsAll(mount.keySet()));
                 require(ID.matcher(string(mount, "host")).matches());
                 require(switch (string(mount, "port")) {
@@ -396,7 +437,7 @@ final class WebCircuit {
                     case "tray" -> "cover".equals(string(part, "model"));
                     case "cellA", "cellB" -> "battery_cell".equals(string(part, "model"));
                     case "shaft" -> "rotor".equals(string(part, "model"));
-                    default -> false;
+                    default -> MotionMounts.required(string(part, "model")) || MotionMounts.deckLoad(string(part, "model")); // Paired after resolving host IDs.
                 });
                 for (String coord : List.of("u", "v", "w", "twist"))
                     if (mount.has(coord)) number(mount.get(coord), -1e6, 1e6);

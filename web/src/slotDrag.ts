@@ -13,20 +13,21 @@ export function templates(): Templates {
         try {
           const slot: Part[] = stored[i]
           let parts = slot
-          // Inserts are only valid in a stand in saved worlds. Verify a bare
-          // insert template against a temporary compatible seat.
-          if (slot.length === 1 && isInsert(slot[0].model) && !slot[0].mount) {
-            const p = slot[0]
+          // Bare insert and turnout presets need a temporary seat to pass
+          // world validation. Retain only the preset in the quickbar.
+          const p = slot[0]
+          const turnout = p.model === 'motion_42'
+          if (slot.length === 1 && (turnout || isInsert(p.model)) && !p.mount) {
             const host: Part = {
-              id: 'stand',
-              model: 'panel_dual_12',
-              empty: true,
+              id: p.id === 'stand' ? 'support' : 'stand',
+              model: turnout ? 'motion_railway1' : 'panel_dual_12',
+              empty: turnout ? undefined : true,
               x: p.x,
               y: 0,
               z: p.z,
               turn: p.turn,
             }
-            parts = [host, { ...p, mount: { host: host.id, port: 'insert' } }]
+            parts = [host, { ...p, mount: { host: host.id, port: turnout ? 'track' : 'insert' } }]
           }
           validate({ mode: '3d', cols: 1, rows: 1, title: 'Slot', parts })
           result[i] = slot

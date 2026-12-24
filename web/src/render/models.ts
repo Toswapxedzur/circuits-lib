@@ -84,6 +84,8 @@ export { elevation }
 const behaviour = new Map<string, Behaviour>([
   ['switch', (_v, p) => (p.control ?? 0) * 4 - 2],
   ['press', (_v, p) => p.control ?? 0],
+  ['motion_34', (_v, p) => p.control ?? 0],
+  ['motion_42', (_v, p) => p.control ?? 0],
   ['varres_bar', (_v, p) => (p.control ?? 0) * 2],
   ['varres_clock', (_v, p) => p.control ?? 0],
   ['varres_tee', (_v, p) => (p.control ?? 0) * 2 - 1],
@@ -112,8 +114,24 @@ export function animate(v: number, p: Part, r: Reading | undefined, dt: number) 
 
 const motion = new T.Matrix4()
 const axis = new T.Vector3()
-export function bind(out: T.Matrix4, root: T.Matrix4, m: Binding, v: number) {
-  out.copy(root).multiply(motion.makeTranslation(...m.at))
+export function bind(out: T.Matrix4, root: T.Matrix4, m: Binding, v: number, swivel = 0) {
+  out.copy(root)
+  // The tire rotates in the steering fork's local frame.
+  if (swivel && m.part === '$head_motion_29') out.multiply(motion.makeRotationY(swivel))
+  out.multiply(motion.makeTranslation(...m.at))
+  if (m.channel === 'telescope') {
+    // The cylinder stays fixed. Stretch only the rod along its travel axis
+    // around its seated end, leaving the separate tip at full thickness.
+    const [x, y, z] = m.pivot!
+    const [dx, dy, dz] = m.axis!
+    // At full retraction keep a sub-skin sliver inside the clevis so
+    // inverse ray and normal transforms stay finite.
+    const length = (d: number) => Math.max(0.001, 1 + v * d)
+    return out
+      .multiply(motion.makeTranslation(x, y, z))
+      .multiply(motion.makeScale(length(dx), length(dy), length(dz)))
+      .multiply(motion.makeTranslation(-x, -y, -z))
+  }
   if (m.bindingType === 'scale') return out.multiply(motion.makeScale(1 + v, 1 + v, 1 + v))
   axis.fromArray(m.axis!)
   if (m.bindingType === 'translate') return out.multiply(motion.makeTranslation(axis.multiplyScalar(v)))

@@ -21,6 +21,8 @@ import { demo, clientDevices } from '../src/board'
 import { flatDemo } from '../src/flat/circuit'
 import { bench, transitions } from '../tests/expansionFixture'
 import { illuminationFixture, sunFixture } from '../tests/illuminationFixture'
+import { motionExample } from '../tests/motionExample'
+import { controlKitFixture, railLineFixture } from '../tests/controlKitFixture'
 import { sweep } from '../tests/motionFixture'
 import { Live } from '../src/sim/live'
 import { createSolver } from '../src/sim/spice'
@@ -214,6 +216,10 @@ const cases: [Board, number][] = [
   [fitFixture(), 4],
   [mountFixture(false), 4],
   // Paused rooms continue settling free bodies between step requests.
+  [motionExample(), 10],
+  [controlKitFixture(), 15],
+  [controlKitFixture(true), 6],
+  [railLineFixture(), 4],
   // Compare this final case on the uninterrupted 50 ms simulation clock.
   [impact, 8],
 ]
@@ -349,6 +355,12 @@ try {
       if (board.title === 'Stud circuit') assert.ok(Math.abs(remote.load.current - 5 / 100.01) < 1e-7)
       if (board.title === 'Stud loop')
         assert.ok(Math.abs(remote.load.current) > 0.001 && Math.abs(local.load.current) > 0.001)
+      if (board.title === 'Program control' && tick === count) {
+        assert.equal(frame.runtime.instruments.control.out1, -0.65)
+        assert.equal(frame.runtime.instruments.control.out2, 0.8)
+      }
+      if (board.title === 'Turnout control' && tick === count)
+        assert.equal(frame.runtime.instruments.turnout.pose, 1)
       if (runtime) {
         assert.deepEqual({ ...runtime.reeds }, frame.runtime.reeds)
         assert.deepEqual(runtime.tripped, frame.runtime.tripped)

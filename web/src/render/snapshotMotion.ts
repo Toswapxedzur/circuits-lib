@@ -1,4 +1,5 @@
 import { Quaternion } from 'three'
+import { linear } from '../driveKit'
 import { enabled } from '../mechanics'
 import { builtIn } from '../worldModel'
 import type { Board, BodyState, PhysicalState, RotorState, Part } from '../types'
@@ -21,6 +22,7 @@ function body(a: BodyState, b: BodyState, t: number): BodyState {
 const cycle = 4 * Math.PI
 function rotorDelta(board: Board, p: Part, a: RotorState, b: RotorState) {
   const d = b.angle - a.angle
+  if (linear(p)) return d
   // Only free-running drives wrap after two turns. A fast coupled shaft
   // can legitimately turn several times per sample, including in reverse.
   if (Math.abs(d) > 2 * Math.PI && ((builtIn(p) && !enabled(board, p)) || Math.abs(a.angle) > 999900)) {
@@ -29,7 +31,17 @@ function rotorDelta(board: Board, p: Part, a: RotorState, b: RotorState) {
   return d
 }
 type Dial = Record<string, number>
-const channels: Record<string, string[]> = { gate: ['pose'], anemometer: ['angle'], compass: ['heading'] }
+const channels: Record<string, string[]> = {
+  gate: ['pose'],
+  anemometer: ['angle'],
+  compass: ['heading'],
+  motion_shaft2: ['pose'],
+  motion_27: ['pose'],
+  motion_29: ['swivel'],
+  motion_34: ['pose'],
+  motion_39: ['pose'],
+  motion_42: ['pose'],
+}
 function dial(p: Part, a: Dial, b: Dial) {
   const keys = channels[p.model] ?? ['pan', 'tilt']
   const changes: [string, number][] = []

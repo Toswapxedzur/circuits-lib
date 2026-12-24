@@ -94,7 +94,7 @@ class WorldValidationTest {
 
     @Test void everyExpansionModelProducesAValidNativePlanBeforeAndAfterMotion() throws Exception {
         var all = JsonParser.parseString("""
-                {"title":"Catalog","mode":"3d","cols":72,"rows":72,"parts":[]}
+                {"title":"Catalog","mode":"3d","cols":96,"rows":96,"parts":[]}
                 """).getAsJsonObject();
         var parts = all.getAsJsonArray("parts");
         try (var reader = new InputStreamReader(WebCircuit.class.getResourceAsStream("metadata.json"),
@@ -106,6 +106,21 @@ class WorldValidationTest {
                             "ic", "digit", "space").contains(spec.get("model").getAsString())) continue;
                 int i = parts.size();
                 String name = spec.get("model").getAsString();
+                if (name.equals("motion_27")) {
+                    // The point motor works only on a turnout supported by a track stand.
+                    parts.add(JsonParser.parseString("""
+                            {"id":"stand","model":"motion_railway1","x":936,"y":0,"z":240,"turn":0}
+                            """));
+                    parts.add(JsonParser.parseString("""
+                            {"id":"turnout","model":"motion_42","x":936,"y":40,"z":240,"turn":0,
+                             "mount":{"host":"stand","port":"track"}}
+                            """));
+                    parts.add(JsonParser.parseString("""
+                            {"id":"motion_27","model":"motion_27","x":948,"y":40,"z":180,"turn":0,
+                             "mount":{"host":"turnout","port":"points"}}
+                            """));
+                    continue;
+                }
                 parts.add(JsonParser.parseString("""
                         {"id":"%s","model":"%s","x":%d,"y":0,"z":%d,"turn":%d}
                         """.formatted(name, name, 48 + 96 * (i % 8), 48 + 96 * (i / 8), i % 4)));
@@ -114,7 +129,8 @@ class WorldValidationTest {
         try (WorldWorker node = new WorldWorker()) {
             var plan = node.compute("all", all, null, null, null, false);
             var readings = WebCircuit.computed(all, plan.devices(), Map.of(), 100).step(Map.of(), null);
-            assertTrue(readings.keySet().containsAll(java.util.Set.of("signal~amber", "scope~b", "tube_24~tilt")));
+            assertTrue(readings.keySet().containsAll(java.util.Set.of("signal~amber", "scope~b", "tube_24~tilt",
+                    "motion_27", "motion_73~clock", "motion_73~out2")));
             var moved = node.compute("all", all, plan.runtime(), null, readings, false);
             WebCircuit.validateRuntime(moved.runtime(), all, 100);
             WebCircuit.computed(all, moved.devices(), Map.of(), 100).step(Map.of(), readings);

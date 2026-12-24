@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { searchParts } from '../src/partNames'
-import { physical } from '../src/kit'
+import { physical, physicsKit } from '../src/kit'
+import { saveTemplates, templates, type Templates } from '../src/slotDrag'
+import { hasPlacementStats } from '../src/placementStats'
 import { configured, slots, slotFor, starter } from '../src/inventory'
 import { anchorPoints, invalidPlacementIndex, snap } from '../src/board'
 import { wireRun, drop, transform, carryParts, placement } from '../src/construction'
@@ -22,6 +24,11 @@ test('quick search ranks pinyin, units, names and model IDs without switching la
     dianzu: 'resistor',
     kg: 'switch',
     diandongji: 'motor',
+    gear: 'motion_gear',
+    chilun: 'motion_gear',
+    zhoucheng: 'motion_bearing',
+    'turnout motor': 'motion_27',
+    zhuanzheji: 'motion_27',
   }))
     assert.equal(searchParts(physical, name)[0], model, name)
 })
@@ -109,5 +116,40 @@ test('bridge spacing remains valid on long runs between raised endpoints', () =>
       const run = wireRun({ ...board, parts: supports }, dir * 12 * n, 0, (1 - dir) * 12 * n, 0)!
       assert.ok(run.valid, 'length ' + n + ' direction ' + dir)
     }
+  }
+})
+
+test('physics parts fit every quickbar slot and retain placement presets on reload', () => {
+  for (const query of ['Physics kit', '物理套件']) assert.deepEqual(searchParts(physical, query), physicsKit)
+  for (const model of physicsKit) {
+    const deck = ['', ...Array(9).fill(model)]
+    assert.deepEqual(slots(deck), deck)
+  }
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const data = new Map<string, string>()
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: data.get.bind(data), setItem: data.set.bind(data) },
+  })
+  try {
+    const seed = { id: 'preset', x: 0, y: 0, z: 0, turn: 0 }
+    const presets: Templates = {
+      1: [{ ...seed, model: 'motion_73', program: 'line', out1: -0.5, out2: 0.75 }],
+      2: [{ ...seed, model: 'motion_79', control: 0.75 }],
+      3: [{ ...seed, model: 'motion_42', control: 1 }],
+    }
+    for (const [p] of Object.values(presets)) assert.ok(hasPlacementStats(p.model), p.model)
+    assert.ok(saveTemplates({ ...presets, 4: [{ ...seed, model: 'motion_42', control: 2 }] }))
+    const loaded = templates()
+    assert.deepEqual(loaded, presets)
+    const source = loaded[1][0]
+    const result = placement(board, source.model, 120, 120, 0, 0, source)
+    assert.ok(result.valid)
+    assert.equal(result.part.program, 'line')
+    assert.equal(result.part.out1, -0.5)
+    assert.equal(result.part.out2, 0.75)
+  } finally {
+    if (old) Object.defineProperty(globalThis, 'localStorage', old)
+    else Reflect.deleteProperty(globalThis, 'localStorage')
   }
 })

@@ -891,6 +891,7 @@ export function opticalKey(board: Board) {
         if (!state) return []
         const model = modelOf(board, p),
           angle = angleOf(board, p)
+        if (p.model === 'motion_shaft2' || p.model === 'motion_5') return [[p.id, model, state.pose]]
         if (p.model === 'anemometer') {
           spins.push(angle ?? 0)
           return [[p.id, 'vane']]

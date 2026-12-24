@@ -42,7 +42,7 @@ for (const [, model, label, electrical] of registry) {
   const length = /^wire_([3-7])$/.exec(model)
   const studs = length
     ? Array.from({ length: Number(length[1]) }, (_, i) => [pins[0] + i * 12, 0]).flat()
-    : undefined
+    : art[model].studs
   rows.push(
     JSON.stringify({
       model,
@@ -68,10 +68,17 @@ const { motion } = await import('./motion.mjs')
 const models = new Map(Object.entries(art))
 motion(models)
 const shapes = {}
-const used = new Set([...included, '$emptyCase', '$seatedCell', '$caseLid'])
+const used = new Set([
+  ...included,
+  '$emptyCase',
+  '$seatedCell',
+  '$caseLid',
+  '$motion_hub_carrier',
+  '$motion_crank_bearing',
+])
 for (const id of models.keys()) if (/^\$fibre_(spot|laser|lamp|eye|led|tube)/.test(id)) used.add(id)
 for (const id of models.keys()) if (/^\$(cord_|on_|red_|amber_|green_)/.test(id)) used.add(id)
-for (const id of included) for (const m of models.get(id).movables ?? []) used.add(m.part)
+for (const id of used) for (const m of models.get(id).movables ?? []) used.add(m.part)
 for (const id of used) {
   const model = models.get(id)
   const boxes = model.elements.filter((e) => !e.aperture && !e.visualOnly).map(box)
@@ -86,7 +93,12 @@ for (const id of used) {
       id === 'collimator' ? to[2] : 0,
     ])
   const movable = model.movables ?? []
-  const quads = model.quads?.map((q) => q.corners.map((point) => point.map(Math.fround)))
+  const quads = model.quads?.map((q) => {
+    const points = q.corners.map((point) => point.map(Math.fround))
+    // Triangle UVs repeat the middle corner. Hulls need the first three vertices to span a face.
+    if (points[1].every((v, i) => v === points[2][i])) points[2] = points[3]
+    return points
+  })
   shapes[id] = {
     boxes,
     panes: panes.length ? panes : undefined,

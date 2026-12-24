@@ -3,7 +3,8 @@ import { hasPlacementStats } from './placementStats'
 import { Choice, Field } from './Controls'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Star, CircleDot, Check, Plus, ListPlus, MousePointer2, Search, Trash2 } from 'lucide-react'
-import { families, fibreEnds, physical, schematic } from './kit'
+import { families, fibreEnds, physical, physicsKit, schematic } from './kit'
+import { motionHint } from './motionCatalog'
 import { loadList, saveList, slotFor, slots, starter } from './inventory'
 import {
   collectionModels,
@@ -181,10 +182,19 @@ interface DrawerProps extends DeckProps {
   flat: boolean
   update: (deck: string[], i: number) => void
 }
-const snapGroups = { ...families, 'Clear fibre': ['fiber', 'adapters', ...fibreEnds].join(' ') }
+const snapGroups = {
+  'Physics kit': physicsKit.join(' '),
+  ...families,
+  'Clear fibre': ['fiber', 'adapters', ...fibreEnds].join(' '),
+}
 // Keep the schematic motor in Power. All other motion parts are 3D-only.
 const flatGroups = { ...families, Power: families.Power + ' motor', Motion: '' }
 const categories: Record<keyof typeof snapGroups, string> = {
+  'Physics kit': '物理套件',
+  Structure: '结构件',
+  Transmission: '传动',
+  Vehicles: '车辆',
+  Railway: '铁路',
   Power: '电源',
   Light: '光源',
   Optics: '光学',
@@ -229,6 +239,7 @@ export function Drawer(props: DrawerProps) {
   )
   const [focus, point] = useState(0)
   const id = parts[focus]
+  const hint = !flat && id ? motionHint(id, language()) : undefined
   function take(slot = 0, model = id) {
     if (!model) return
     const next = deck.slice()
@@ -359,6 +370,7 @@ export function Drawer(props: DrawerProps) {
                   data-model={m}
                   id={'item-' + i}
                   aria-label={drawerLabel(m, flat)}
+                  aria-description={flat ? undefined : motionHint(m, language())}
                   aria-pressed={i === focus}
                   onFocus={() => point(i)}
                   onPointerMove={() => {
@@ -398,6 +410,7 @@ export function Drawer(props: DrawerProps) {
             {!parts.length && <p>{t('No matches', '未找到匹配的元件')}</p>}
           </div>
           {!flat &&
+            !hint &&
             (family || query) &&
             parts.some((m) => m === 'fiber' || m === 'adapters' || fibreEnds.includes(m)) && (
               <small className="fibre-help">
@@ -408,7 +421,9 @@ export function Drawer(props: DrawerProps) {
               </small>
             )}
           <div className="row insert">
-            {!flat && <small>{t('Drag to the board or a slot · 1–9', '拖至底板或快捷栏 · 1–9')}</small>}
+            {!flat && (
+              <small>{hint ?? t('Drag to the board or a slot · 1–9', '拖至底板或快捷栏 · 1–9')}</small>
+            )}
             <Button
               label={t('Remove held part (Delete)', '移除当前元件 (Delete)')}
               disabled={!index}

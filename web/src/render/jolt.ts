@@ -9,9 +9,9 @@ import { bind } from './models'
 
 export type Engine = typeof Jolt
 export type Body = Jolt.Body
-export type Drive = number | { frame: T.Matrix4; insert?: T.Matrix4 }
+export type Drive = number | { primary: number; secondary: number } | { frame: T.Matrix4; insert?: T.Matrix4 }
 export type Fittings = (ReturnType<typeof localFittings>[number] & { mated?: string })[]
-export const emptyStand = (drive: Drive) => typeof drive !== 'number' && !drive.insert
+export const emptyStand = (drive: Drive) => typeof drive !== 'number' && 'frame' in drive && !drive.insert
 export const components = (v: Jolt.Vec3 | Jolt.RVec3): V3 => [v.GetX(), v.GetY(), v.GetZ()]
 
 // One WASM module per worker, separate native worlds for independent rooms.
@@ -154,6 +154,8 @@ export function createEntityWorld(a: Engine, capacity = 1024) {
       a.destroy(settings)
     }
   }
+  const tireTag = 0x74797265
+  let hasTires = false
   function compound(
     model: string,
     value?: Drive,
@@ -161,29 +163,60 @@ export function createEntityWorld(a: Engine, capacity = 1024) {
     panel?: Panel,
     center?: V3,
     mated = '',
+    scale?: T.Vector3,
   ) {
     const settings = new a.StaticCompoundShapeSettings()
     const local = new T.Matrix4(),
+      size = new T.Vector3(),
       at = new T.Vector3()
     const offset = new T.Vector3(...(center ?? []))
     let stud: Jolt.Shape | undefined
     let count = 0
     function append(name: string, mask: string, frame?: T.Matrix4) {
+      // Visual octagons roll on circular treads. Only these subshapes
+      // replace isotropic skid friction with the wheel/shaft solver.
+      const caster = name === '$head_motion_29'
+      if (caster || name === '$head_motion_road' || name === '$head_motion_rail') {
+        const half = caster ? 4 : name === '$head_motion_rail' ? 2.5 : 4.5
+        const child = new a.CylinderShape(half, caster ? 9 : 12, 0.03)
+        child.SetUserData(tireTag)
+        hasTires = true
+        local.copy(frame ?? identity)
+        at.set(caster ? 5 : 0, caster ? -14 : 20, 0)
+          .applyMatrix4(local)
+          .sub(offset)
+        local.extractRotation(local)
+        q.setFromRotationMatrix(local)
+          .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), Math.PI / 2))
+          .normalize()
+        rot.Set(q.x, q.y, q.z, q.w)
+        vec.Set(at.x, at.y, at.z)
+        settings.AddShapeShape(vec, rot, child, count++)
+        return
+      }
+      // A detached caster carries its fork angle with it. The moving tread
+      // is still a single cylinder, just like the panel-mounted assembly.
+      const looseCaster =
+        name === 'motion_29' && !frame && value && typeof value !== 'number' && 'primary' in value
+      if (looseCaster)
+        append('$head_motion_29', '', new T.Matrix4().makeRotationY(value.secondary * 2 * Math.PI))
       for (const piece of colliders(
         name,
         value !== undefined && !frame && emptyStand(value),
         frame ? undefined : panel,
       )) {
         const { binding, points, half } = piece
-        if (binding && (value === undefined || frame)) continue
+        if (binding && (value === undefined || frame || (looseCaster && binding.channel === 'spin'))) continue
         local.copy(frame ?? identity)
         if (binding && value !== undefined) {
           if (typeof value === 'number') bind(local, identity, binding, value)
+          else if ('primary' in value)
+            bind(local, identity, binding, binding.channel === 'spin' ? value.primary : value.secondary)
           else local.copy(binding.channel === 'standFrame' ? value.frame : value.insert!)
         }
         at.copy(piece.center).applyMatrix4(local).sub(offset)
-        const size = local.getMaxScaleOnAxis()
-        if (size < 1e-6) continue
+        size.setFromMatrixScale(local)
+        if (Math.min(size.x, size.y, size.z) < 1e-6) continue
         local.extractRotation(local)
         q.setFromRotationMatrix(local).normalize()
         rot.Set(q.x, q.y, q.z, q.w)
@@ -208,15 +241,15 @@ export function createEntityWorld(a: Engine, capacity = 1024) {
           for (const point of points)
             for (const side of [-1, 1]) {
               vec.Set(
-                (point.x + side * n.x) * size,
-                (point.y + side * n.y) * size,
-                (point.z + side * n.z) * size,
+                (point.x + side * n.x) * size.x,
+                (point.y + side * n.y) * size.y,
+                (point.z + side * n.z) * size.z,
               )
               hull.mPoints.push_back(vec)
             }
           child = build(hull)
         } else {
-          child = box(half.x * size, half.y * size, half.z * size)
+          child = box(half.x * size.x, half.y * size.y, half.z * size.z)
           if (post) stud = child
         }
         vec.Set(at.x, at.y, at.z)
@@ -224,7 +257,7 @@ export function createEntityWorld(a: Engine, capacity = 1024) {
         if (points) child.Release()
       }
     }
-    append(model, mated)
+    append(model, mated, scale && new T.Matrix4().makeScale(scale.x, scale.y, scale.z))
     for (const fit of fittings) append(fit.model, fit.mated ?? '', fit.pose)
     if (!count) {
       a.destroy(settings)
@@ -240,11 +273,11 @@ export function createEntityWorld(a: Engine, capacity = 1024) {
     shape.Release()
     return centered
   }
-  function mount(model: string, m: T.Matrix4, moving: boolean, panel?: Panel, mated = '') {
-    if (panel) {
-      const shape = compound('baseboard', undefined, [], panel)
+  function mount(model: string, m: T.Matrix4, moving: boolean, panel?: Panel, mated = '', scale?: T.Vector3) {
+    if (panel || scale) {
+      const shape = compound(panel ? 'baseboard' : model, undefined, [], panel, undefined, mated, scale)
       try {
-        return add(shape, m)
+        return add(shape, m, 0, undefined, moving)
       } finally {
         shape.Release()
       }
@@ -415,11 +448,20 @@ export function createEntityWorld(a: Engine, capacity = 1024) {
   // Contact callbacks run before the solve. Estimate each normal impulse
   // using Jolt's material response, then return the moment to the shaft.
   listener.OnContactAdded = listener.OnContactPersisted = (p1, p2, m, s) => {
-    if (!collect) return
+    if (!collect && !hasTires) return
     const first = a.wrapPointer(p1, a.Body),
       second = a.wrapPointer(p2, a.Body)
-    if (!first.IsKinematic() && !second.IsKinematic()) return
     const manifold = a.wrapPointer(m, a.ContactManifold)
+    if (
+      hasTires &&
+      (first.GetShape().GetSubShapeUserData(manifold.mSubShapeID1) === tireTag ||
+        second.GetShape().GetSubShapeUserData(manifold.mSubShapeID2) === tireTag)
+    ) {
+      const material = a.wrapPointer(s, a.ContactSettings)
+      material.mCombinedFriction = 0
+      material.mCombinedRestitution = 0
+    }
+    if (!collect || (!first.IsKinematic() && !second.IsKinematic())) return
     world.sEstimateCollisionResponse(first, second, manifold, estimate, a.wrapPointer(s, a.ContactSettings))
     const impulses = estimate.mContactImpulse,
       normal = components(manifold.mWorldSpaceNormal)

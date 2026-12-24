@@ -3,6 +3,7 @@ import { massProp } from './geometry/colliders'
 import { paths } from './lightPaths'
 import { airDensityRatio, sampleFields } from './fields'
 import { motorEmf, motorResistance } from './mechanics'
+import { motionPins, motionBranches, motionSensors } from './motionCircuit'
 import { latched } from './partState'
 import { functionalDevices, functionalPins, isFunctional, soundModel, stepFunctional } from './functional'
 import { sensorInputs } from './sensors'
@@ -48,6 +49,8 @@ for (const model of ['fuse', 'breaker', 'knife', 'rocker', 'limit', 'inductor', 
 pins.compass = ['NC', 'NC']
 
 export function pinLabels(model: string): readonly string[] | undefined {
+  const motion = motionPins(model)
+  if (motion) return motion
   const stand = standSpec(model)
   if (stand) return ['GND', '+', ...(stand.pan ? ['H'] : []), ...(stand.tilt ? ['V'] : [])]
   return Object.hasOwn(pins, model) ? pins[model] : functionalPins(model)
@@ -59,7 +62,7 @@ export function expanded(board: Board, p: Part, xz: number[]): Device[] | undefi
   const { id, model } = p
   if (board.mode === '3d' && isFunctional(model)) return functionalDevices(board, p, xz)
   const stand = standSpec(model)
-  if (!stand && !Object.hasOwn(pins, model)) return
+  if (!stand && !Object.hasOwn(pins, model) && !motionPins(model)) return
   const previous = board.runtime?.instruments?.[id]
   const on = controlValue(p) > 0.5
   function branch(kind: Kind, params: number[], a = 0, b = 1, suffix = ''): Device {
@@ -70,6 +73,7 @@ export function expanded(board: Board, p: Part, xz: number[]): Device[] | undefi
       xz: [xz[2 * a], xz[2 * a + 1], xz[2 * b], xz[2 * b + 1]],
     }
   }
+  if (motionPins(model)) return motionBranches(board, p, branch)
   const resistor = (r: number, a = 0, b = 1, suffix = '') => branch('RESISTOR', [r], a, b, suffix)
   const meter = (a: number, b: number, suffix: string) => resistor(1e6, a, b, suffix)
   const contact = (closed: boolean, a = 0, b = 1, suffix = '') =>
@@ -201,8 +205,14 @@ export function stepInstruments(
   const next: Record<string, State> = {}
   const sensors = sensorInputs(board)
   let fields: ReturnType<typeof sampleFields> | undefined
+  const motion = motionSensors(board, readings, dt, () => (fields ??= sampleFields(board, readings)))
   for (const p of board.parts) {
     const { id, model } = p
+    if (motionPins(model) || model === 'motion_29' || model === 'motion_42') {
+      const state = motion(p)
+      if (state) next[id] = state
+      continue
+    }
     if (model === 'ic' || soundModel(model)) {
       next[id] = stepFunctional(board, p, readings)
       continue

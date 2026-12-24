@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import motionKit from '../src/motionKit.json'
 import expansion from '../art/expansion-labels.json'
 import square from '../art/square-labels.json'
 import fibre from '../art/fibre-labels.json'
 import { anchorPoints, catalog, devices, released, snap, terminals, validPlacement } from '../src/board'
-import { collection, families, fibreEnds, physical } from '../src/kit'
+import { collection, families, fibreEnds, physical, physicsKit } from '../src/kit'
 import { collectionModels } from '../src/modules'
 import { createSolver } from '../src/sim/spice'
 import { exported, imported, validate, world } from '../src/worlds'
@@ -31,7 +32,10 @@ test('all 60 new designs are named 3D parts and survive saved hands and board ex
   const labels = new Map(catalog.map((c) => [c.model, c.label]))
   for (const [id, name] of Object.entries(designs)) assert.equal(labels.get(id), name)
   const saved = imported(JSON.parse(exported(world(collection()))))
-  assert.deepEqual(saved.board.parts.map((p) => p.model).sort(), [...physical].sort())
+  assert.deepEqual(
+    saved.board.parts.map((p) => p.model).sort(),
+    physical.filter((m) => !m.startsWith('motion_')).sort(),
+  )
 })
 
 test('panels group three axes per size and clear fibre lists only connectable ends', () => {
@@ -113,4 +117,15 @@ test('a generator drives the full potentiometer track and a meter reads the wipe
     assert.ok(Math.abs(values.generator.current + current) < 1e-8)
     assert.ok(Math.abs(values.varres_tee.current - current) < 1e-8)
   }
+})
+
+test('the Physics kit filter exposes all 60 designs once and only in 3D', () => {
+  const ids = Object.keys(motionKit)
+  assert.equal(ids.length, 54)
+  assert.deepEqual(
+    [...physicsKit].sort(),
+    [...ids, 'servo_compact', 'servo_heavy', 'color_sensor', 'rangefinder', 'anemometer', 'barometer'].sort(),
+  )
+  assert.deepEqual(collectionModels('3d', physicsKit), physicsKit)
+  assert.deepEqual(collectionModels('2d', physicsKit), [])
 })

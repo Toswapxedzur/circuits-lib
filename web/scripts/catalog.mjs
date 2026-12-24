@@ -222,3 +222,12 @@ for (const [id, base, label] of [
   }
   roles.NONE += ' ' + id
 }
+
+const kit = JSON.parse(readFileSync(new URL('../src/motionKit.json', import.meta.url)))
+Object.assign(art, read('motion-models'))
+Object.assign(pixels, read('motion-sprites'))
+for (const [id, { name, contacts }] of Object.entries(kit)) {
+  if (labels[id]) throw Error('Duplicate model ' + id)
+  labels[id] = name[0].toUpperCase() + name.slice(1)
+  roles[contacts.length ? 'EXPANSION' : 'NONE'] += ' ' + id
+}

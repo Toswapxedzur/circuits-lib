@@ -1,6 +1,8 @@
 import type { Board, Part, PhysicalState } from './types'
 import { mountIndex } from './mounts'
 import { insertFrame } from './opticalParts'
+import { clutchOutput, sliderTravel } from './driveKit'
+import { interfaces } from './interfaces'
 import { standSpec } from './stands'
 
 // The drawings have one illuminated lens per frame. Ties favour the more
@@ -82,9 +84,42 @@ export function renderedModel(p: Part, model: string) {
 // Positive tilt aims up. The head starts level and stays aimed without power.
 export const elevation = (p: Part) => (p.control ?? 25 / 65) * 65 - 25
 
-// These bindings take degrees. Unrelated shafts keep their own turn units.
-export function angleOf(board: Board, p: Part): number | undefined {
+// Fork steering is in radians. The tire's rolling angle is independent.
+export function casterAngle(board: Board | undefined, p: Part) {
+  return p.model === 'motion_29' ? (board?.runtime?.instruments?.[p.id]?.swivel ?? 0) : 0
+}
+
+// Resolve in each drawing's native units. An absent override delegates
+// to the rotor (turns) or the part's usual manual animation.
+export function angleOf(board: Board, p: Part, channel?: string): number | undefined {
   switch (p.model) {
+    case 'motion_slide': {
+      const travel = board.runtime?.rotors[p.id]?.angle
+      if (travel !== undefined) return travel
+      // Placement and clearance run before the first solver snapshot.
+      const link = interfaces(board.parts).kit?.slides.find(({ slide }) => slide.id === p.id)
+      return link ? link.sign * sliderTravel(board.runtime?.rotors[link.crank.id]?.angle ?? 0) : 0
+    }
+    case 'motion_29':
+      if (channel === 'swivel') return casterAngle(board, p) / (2 * Math.PI)
+      return
+    case 'motion_3':
+      // Linear drives store displacement directly in model pixels.
+      return board.runtime?.rotors[p.id]?.angle ?? 0
+    case 'motion_5':
+      if (channel === 'clutchOut') return clutchOutput(board, p) / (2 * Math.PI)
+      return
+    case 'motion_shaft2':
+      if (channel !== 'brake') return
+      return board.runtime?.instruments?.[p.id]?.pose ?? 0
+    case 'motion_27':
+    case 'motion_39':
+      return board.runtime?.instruments?.[p.id]?.pose ?? 0
+    case 'motion_34':
+      return Math.max(p.control ?? 0, board.runtime?.instruments?.[p.id]?.pose ?? 0)
+    case 'motion_42':
+      // An occupied turnout can stay locked despite a change of command.
+      return board.runtime?.instruments?.[p.id]?.pose ?? p.control ?? 0
     case 'electromagnet':
       return elevation(p)
     case 'gate':

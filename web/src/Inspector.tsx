@@ -23,6 +23,8 @@ import { validate, uid } from './worlds'
 import { measure } from './flat/symbol'
 import { neighbors } from './modules'
 import { focalLength, isLens, isOptic, isSplitter, opticYaw, splitRatio } from './opticalParts'
+import { MotionInspector } from './MotionInspector'
+import { kitRotor } from './driveKit'
 import { PhysicsInspector } from './PhysicsInspector'
 import { DeviceControls, PinMap, deviceAdjustment, toggleLabel } from './DeviceInspector'
 import { StandControls, FibreControls, InsertControls, focusText } from './OpticsInspector'
@@ -364,6 +366,7 @@ export function Inspector({
               {t('Sound monitor', '声音监听')} · {Math.round(state.tone)} Hz
             </p>
           )}
+          {p.model.startsWith('motion_') && <MotionInspector p={p} state={state} update={update} />}
           {pins && <DeviceControls scene={scene} p={p} update={update} notice={notice} tick={tick} />}
           <InsertControls scene={scene} p={p} edit={edit} notice={notice} remove={remove} />
           <StandControls scene={scene} p={p} edit={edit} notice={notice} />
@@ -372,12 +375,13 @@ export function Inspector({
       {board.mode === '3d' && p.model === 'generator' ? (
         <>
           <p>
-            {t('Hold the crank for 90 rpm, or tap to set the pace.', '按住摇柄保持 90 转/分，或连续点按控制转速。')}
+            {t(
+              'Hold the crank for 90 rpm, or tap to set the pace.',
+              '按住摇柄保持 90 转/分，或连续点按控制转速。',
+            )}
           </p>
           {!p.cranking && !!p.control && (
-            <button onClick={() => update({ control: 0 })}>
-              {t('Stop preset drive', '停止预设驱动')}
-            </button>
+            <button onClick={() => update({ control: 0 })}>{t('Stop preset drive', '停止预设驱动')}</button>
           )}
         </>
       ) : p.caseCells ? (
@@ -575,7 +579,10 @@ export function Inspector({
       ) : (
         spec?.kind === 'NONE' &&
         !guided(p.model) &&
-        !pins && <p>{t('This part has no electrical model.', '此元件没有电气模型。')}</p>
+        !pins &&
+        !p.model.startsWith('motion_') && (
+          <p>{t('This part has no electrical model.', '此元件没有电气模型。')}</p>
+        )
       )}
       {p.model === 'transistor_pnp' && (
         <p>{t('Uses the desktop NPN approximation.', '采用桌面版的 NPN 近似模型。')}</p>
@@ -604,7 +611,9 @@ export function Inspector({
                 />
               </label>
             )}
-            {!p.mount && <PhysicsInspector p={p} editor={editor} update={update} section="other" />}
+            {(!p.mount || kitRotor(p.model)) && (
+              <PhysicsInspector p={p} editor={editor} update={update} section="other" />
+            )}
           </details>
         </>
       )}

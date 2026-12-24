@@ -4,9 +4,10 @@ import { isExpansion, visualBounds } from './board'
 import { flexible } from './cables'
 import { adapterModel } from './mounts'
 import { colliders, skin } from './geometry/colliders'
+import { alignSlides, kitContact, sliderTravel } from './driveKit'
 import type { Rig, Train } from './interfaces'
 import { enabled, servo, stoppedTorques } from './mechanics'
-import { angleOf, modelOf } from './partState'
+import { casterAngle, angleOf, modelOf } from './partState'
 import { animate, bind, type Binding } from './render/models'
 import { bindStand, standBinding } from './stands'
 import type { Board, Part, RotorState, Readings } from './types'
@@ -42,7 +43,6 @@ const axis = (p: Part) =>
 export function poseBoxes(board: Board, p: Part, inset = 0.001) {
   const root = poseOf(board, p),
     builtin = builtIn(p)
-  const value = angleOf(board, p) ?? spinOf(board, p) ?? animate(0, p, undefined, 0)
   const transforms = new Map<Binding, Matrix4>()
   return colliders(adapterModel(board, p) ?? modelOf(board, p), p.empty, p.panel).map((piece) => {
     const m = piece.binding
@@ -50,9 +50,10 @@ export function poseBoxes(board: Board, p: Part, inset = 0.001) {
     if (m) {
       let head = transforms.get(m)
       if (!head) {
+        const value = angleOf(board, p, m.channel) ?? spinOf(board, p) ?? animate(0, p, undefined, 0)
         head = standBinding(m.channel)
           ? bindStand(new Matrix4(), root, m, p, board)
-          : bind(new Matrix4(), root, m, value)
+          : bind(new Matrix4(), root, m, value, casterAngle(board, p))
         transforms.set(m, head)
       }
       pose = head
@@ -61,13 +62,14 @@ export function poseBoxes(board: Board, p: Part, inset = 0.001) {
     box.halfSize.addScalar(-inset)
     box.center.applyMatrix4(pose)
     box.rotation.premultiply(new Matrix3().setFromMatrix4(new Matrix4().extractRotation(pose)))
-    if (m?.bindingType === 'scale') box.halfSize.multiplyScalar(1 + value)
-    const moving = builtin ? m?.channel === 'spin' : !!board.runtime?.rotors[p.id]
+    if (m) box.halfSize.multiply(new Vector3().setFromMatrixScale(pose))
+    const translate = m?.channel === 'travel'
+    const moving = builtin ? m?.channel === 'spin' || translate : !!board.runtime?.rotors[p.id]
     const pivot = builtin && m?.pivot ? new Vector3(...m.at).add(new Vector3(...m.pivot)) : new Vector3()
     pivot.applyMatrix4(root)
     const normal = (builtin && m?.axis ? new Vector3(...m.axis) : axis(p)).transformDirection(root)
-    const factor = builtin && m ? m.degPerUnit / (servo(p) ? 1 : 360) : 1
-    return { box, moving, pivot, normal, factor, stud: piece.stud }
+    const factor = builtin && m && !translate ? m.degPerUnit / (servo(p) ? 1 : 360) : 1
+    return { piece, pose, box, translate, moving, pivot, normal, factor, stud: piece.stud }
   })
 }
 type Shape = ReturnType<typeof poseBoxes>[number]
@@ -80,6 +82,12 @@ function envelope(shape: Shape) {
     v.set(i & 1 ? x : -x, i & 2 ? y : -y, i & 4 ? z : -z)
       .applyMatrix3(box.rotation)
       .add(box.center)
+    if (shape.translate) {
+      result
+        .expandByPoint(v.clone().addScaledVector(normal, 36))
+        .expandByPoint(v.addScaledVector(normal, -36))
+      continue
+    }
     if (!shape.moving) {
       result.expandByPoint(v)
       continue
@@ -98,8 +106,12 @@ function nearby(board: Board, rig: Rig) {
   const prev = candidates.get(rig)
   if (prev) return prev
   const pairs: Pair[] = []
+  // Jolt resolves the circular running surface. Sweeping the faceted artwork
+  // against its matched rail would incorrectly brake a rolling wheel.
   const active = (p: Part) => rig.members.has(p.id) || enabled(board, p)
-  const fixed = board.parts.filter((p) => !p.loose && !flexible(p))
+  const fixed = board.parts.filter(
+    (p) => !p.loose && !flexible(p) && !['motion_road', 'motion_rail', 'motion_29'].includes(p.model),
+  )
   if (fixed.some(active)) {
     const list = fixed.map((p) => {
       const shapes = poseBoxes(board, p),
@@ -118,6 +130,7 @@ function nearby(board: Board, rig: Rig) {
       for (const b of list) {
         if (a === b || !a.box.intersectsBox(b.box)) continue
         if (
+          kitContact(a.p, b.p, rig) ||
           rig.edges.some(
             (e) => e.kind !== 'link' && ((e.a === a.p && e.b === b.p) || (e.a === b.p && e.b === a.p)),
           )
@@ -141,9 +154,17 @@ function nearby(board: Board, rig: Rig) {
   return pairs
 }
 
-function sweep(a: Shape, b: Shape, da: number, db: number) {
-  const arc = (s: Shape, d: number) =>
-    Math.abs(d) * (s.box.center.distanceTo(s.pivot) + s.box.halfSize.length())
+// A crank can cross dead center within a single step. Sweeping along the
+// instantaneous slider velocity would miss the excursion in that case.
+type Sweep = number | { angle: number; turn: number; sign: number }
+function advance(d: Sweep, t: number) {
+  return typeof d === 'number' ? t * d : d.sign * (sliderTravel(d.angle + t * d.turn) - sliderTravel(d.angle))
+}
+function sweep(a: Shape, b: Shape, da: Sweep, db: Sweep) {
+  const arc = (s: Shape, d: Sweep) =>
+    typeof d === 'object'
+      ? 10 * Math.abs(d.turn)
+      : Math.abs(d) * (s.translate ? 1 : s.box.center.distanceTo(s.pivot) + s.box.halfSize.length())
   const n = Math.min(256, Math.max(1, Math.ceil((arc(a, da) + arc(b, db)) / 0.4)))
   const rotation = new Matrix4(),
     matrix = new Matrix3()
@@ -151,13 +172,18 @@ function sweep(a: Shape, b: Shape, da: number, db: number) {
     right = new OBB()
   function at(s: Shape, delta: number, target: OBB) {
     if (!delta) return s.box
+    if (s.translate) {
+      target.copy(s.box)
+      target.center.addScaledVector(s.normal, delta)
+      return target
+    }
     rotation.makeRotationAxis(s.normal, delta)
     target.copy(s.box)
     target.center.sub(s.pivot).applyMatrix4(rotation).add(s.pivot)
     target.rotation.premultiply(matrix.setFromMatrix4(rotation))
     return target
   }
-  const hit = (t: number) => at(a, t * da, left).intersectsOBB(at(b, t * db, right))
+  const hit = (t: number) => at(a, advance(da, t), left).intersectsOBB(at(b, advance(db, t), right))
   for (let k = 1; k <= n; k++)
     if (hit(k / n)) {
       let lo = (k - 1) / n,
@@ -188,17 +214,29 @@ export function stopAtContacts(
     return poses.get(p)!
   }
   const stops = new Map<Part | Train, { hit: Part; t: number }>()
+  const slides = new Map(rig.kit?.slides.map((pair) => [pair.slide, pair]))
+  function delta(p: Part, s: Shape): Sweep {
+    if (!s.moving) return 0
+    const pair = s.translate && slides.get(p)
+    if (pair) {
+      const id = pair.crank.id
+      const turn = next[id].speed * dt
+      return turn ? { angle: board.runtime?.rotors[id]?.angle ?? 0, turn, sign: pair.sign } : 0
+    }
+    return (next[p.id]?.speed ?? 0) * dt * s.factor
+  }
   function stop(p: Part, t: number) {
+    p = slides.get(p)?.crank ?? p
     const key = rig.members.get(p.id) ?? p
     if (t < (stops.get(key)?.t ?? 1)) stops.set(key, { hit: p, t })
   }
   for (const { a, b, i, j } of pairs) {
     const left = get(a)[i]
     if (!left) continue
-    const da = next[a.id].speed * dt * left.factor
+    const da = delta(a, left)
     for (const right of j < 0 ? get(b) : [get(b)[j]]) {
       if (!right) continue
-      const db = right.moving ? (next[b.id]?.speed ?? 0) * dt * right.factor : 0
+      const db = delta(b, right)
       if (!da && !db) continue
       const t = sweep(left, right, da, db)
       if (t >= 1) continue
@@ -215,4 +253,5 @@ export function stopAtContacts(
     if (train) stoppedTorques(board, train, hit, readings, loads, dt, next)
     else next[hit.id].speed = 0
   }
+  if (stops.size) alignSlides(rig, next)
 }
