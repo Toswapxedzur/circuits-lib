@@ -10,6 +10,8 @@ Click a plate with the cursor to edit it, or choose **Parts → Baseboard** to p
 
 ### Connect boards
 
+Drag the body of a part to pull at the point you grabbed. A free board can move or turn with it. Pulling hard can release a socket. Hold **M** before dragging to reposition a part directly. To reconnect a loose part, drag its socket near a stud and release, or use the terminal controls. Parts that drift past each other stay separate.
+
 Choose an ordinary part and drag its preview around the blue stud. Aim the other end toward a post on either board. A green marker shows a seated terminal. A hollow ring shows an open terminal. With one post connected the part can swing. A second post on the same board fixes its angle. On separate boards each post remains a pivot, so a free board can turn while a glued board stays put.
 
 Automatic alignment looks within **6 scene units** in 3D, half the spacing between studs. The distance is measured from the moving terminal, even when the pointer is farther away. The nearest fit that preserves existing connections wins. A movable board can turn around an earlier wire to accept a second one. Amber markers preview an adjustment. If the second end cannot fit, you can keep just the first pivot wherever the part clears its neighbors.
@@ -105,7 +107,7 @@ The first offline cache contains about 28 MB of raw files, including the embedde
 | --- | --- |
 | Inventory | **E** opens Parts. Search and press **Enter** to equip the first result. Hover over a part and press **1–9** to assign a slot. **0** returns to the cursor. Hold **Q** for a temporary cursor. |
 | Place | Click a stud. Scroll for fine rotation or press **R** for a quarter turn and use **[** or **]** to change the anchored terminal. While placing or dragging, **R** or the wheel turns the part, group or cable end. **Tab** cycles available depths and Alt-scroll changes layers. Hold **M** and drag a straight wire to draw a run. |
-| Edit | Drag a part to move it or a cable end to reconnect it. With an empty hand, Option/Alt-click picks a part and Option/Alt-drag copies it. With a part in hand, Option/Alt-click replaces a compatible part. |
+| Edit | Drag a part to pull it. Hold **M** and drag to reposition. Drag a cable end to reconnect it. With an empty hand, Option/Alt-click picks a part and Option/Alt-drag copies it. With a part in hand, Option/Alt-click replaces a compatible part. |
 | Select | Command/Ctrl-click toggles a part. Command/Ctrl-drag selects every part the box touches. Delete removes selected parts. Undo with Command/Ctrl + Z and redo with Command/Ctrl + Y. Group with Command/Ctrl + G and ungroup with Command/Ctrl + U. |
 | Navigate | Left-drag empty space to look around in place and Alt-drag empty space to pan. The editor has a 50° vertical field of view. **WASD** moves horizontally. **Space** rises and **Shift** descends. Hold **Z** for a fixed 2× view. Release to return without moving the camera. On touchscreens hold the zoom button in the Camera menu. **F** focuses the selection or fits the board. **T** switches to top view. |
 | Simulate | With board focus, **Enter** toggles playback in 3D. Legacy schematics use Space. Pause to step by 50 ms. Reset clears time, motion, trips and stored charge. |

@@ -97,11 +97,16 @@ final class Rooms implements AutoCloseable {
         }
 
         String state(String requestId) {
+            return state(requestId, false);
+        }
+
+        String state(String requestId, boolean released) {
             Snapshot s = snapshot;
             JsonObject state = JSON.toJsonTree(Map.of("type", "state", "room", id, "peers", peers.size(),
                     "shared", s.shared, "board", s.board, "revision", s.revision, "running", s.running,
                     "charges", s.charges, "tick", s.tick)).getAsJsonObject();
             state.addProperty("speed", speed);
+            if (released) state.addProperty("released", true);
             if (frozen) state.addProperty("frozen", true);
             if (s.runtime != null) state.add("runtime", s.runtime);
             Map<String, Reading> feedback = s.readings != null ? s.readings : seed;
@@ -440,15 +445,16 @@ final class Rooms implements AutoCloseable {
             // corrected solve is committed, and the physical world advances once.
             boolean corrected = next.circuit != room.circuit;
             if (corrected) readings = next.circuit.step(s.charges, previous);
-            if (needsSample(s.board, next.runtime, corrected)) {
-                var sample = worker.compute(room.id, s.board, next.runtime, null, readings, false, true);
+            JsonObject layout = next.circuit.board;
+            if (needsSample(layout, next.runtime, corrected)) {
+                var sample = worker.compute(room.id, layout, next.runtime, null, readings, false, true);
                 WebCircuit plan = sample.devices().equals(next.circuit.devices) ? next.circuit
-                        : WebCircuit.computed(s.board, sample.devices(), next.circuit.charges(), maxParts);
+                        : WebCircuit.computed(layout, sample.devices(), next.circuit.charges(), maxParts);
                 next = new Setup(plan, sample.runtime());
             }
             double ms = (System.nanoTime() - started) / 1e6;
-            Snapshot updated = new Snapshot(s.shared, s.revision + (single ? 1 : 0), s.tick + 1, s.running,
-                    s.board, next.runtime, next.circuit.devices, next.circuit.charges(), readings, ms);
+            Snapshot updated = new Snapshot(s.shared, s.revision + (single || layout != s.board ? 1 : 0), s.tick + 1, s.running,
+                    layout, next.runtime, next.circuit.devices, next.circuit.charges(), readings, ms);
             room.seed = null;
             room.settled = false;
             room.circuit = next.circuit;
@@ -479,18 +485,27 @@ final class Rooms implements AutoCloseable {
         Snapshot s = room.snapshot;
         if (s.runtime == null) return new Setup(room.circuit, null);
         var plan = worker.compute(room.id, s.board, s.runtime, null, readings, paused);
-        WebCircuit next = plan.devices().equals(s.devices) ? room.circuit
-                : WebCircuit.computed(s.board, plan.devices(), s.charges, maxParts);
+        JsonObject layout = plan.released() == null ? s.board : plan.released();
+        WebCircuit next = layout == s.board && plan.devices().equals(s.devices) ? room.circuit
+                : WebCircuit.computed(layout, plan.devices(), s.charges, maxParts);
         return new Setup(next, plan.runtime());
     }
 
     private void settle(Room room) {
         Snapshot s = room.snapshot;
-        if (room.settled || s.runtime == null || (s.runtime.getAsJsonObject("bodies").isEmpty() && !s.runtime.has("cords"))) return;
+        if (room.settled || s.runtime == null || (s.runtime.getAsJsonObject("bodies").isEmpty() && !s.runtime.has("cords") && !hasGrab(s.board))) return;
         if (room.frozen) return;
         Setup next = motion(room, s.readings, true);
         room.settled = next.runtime.get("bodies").equals(s.runtime.get("bodies"))
                 && java.util.Objects.equals(next.runtime.get("cords"), s.runtime.get("cords"));
+        if (next.circuit.board != s.board) {
+            room.circuit = next.circuit;
+            room.snapshot = new Snapshot(s.shared, s.revision + 1, s.tick, false, next.circuit.board, next.runtime,
+                    next.circuit.devices, s.charges, null, 0);
+            room.settled = false;
+            room.broadcast(room.state(null, true));
+            return;
+        }
         if (next.runtime.equals(s.runtime)) return;
         room.circuit = next.circuit;
         room.snapshot = new Snapshot(s.shared, s.revision, s.tick, false, s.board, next.runtime,
@@ -511,7 +526,9 @@ final class Rooms implements AutoCloseable {
                 room.stepsDue += room.speed;
                 while (room.stepsDue >= 1) {
                     room.stepsDue--;
+                    long revision = room.snapshot.revision;
                     advance(room, false);
+                    if (revision != room.snapshot.revision) room.broadcast(room.state(null, true));
                     room.broadcast(room.frame());
                 }
             } catch (RuntimeException failure) {

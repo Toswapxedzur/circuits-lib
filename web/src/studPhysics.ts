@@ -28,16 +28,21 @@ export function studPivots(board: Board) {
     if (part.ejected || !isPivotBody(part)) continue
     const pins = anchorPoints({ ...part, x: 0, z: 0, turn: 0, yaw: 0 })
     for (const joint of part.studs!) {
+      const support = joint.support ? mountIndex(board).byId.get(joint.support) : undefined
       const panel = joint.boardId ? mountIndex(board).byId.get(joint.boardId) : undefined
       const frame = panel
         ? poseOf(design, panel)
             .invert()
             .multiply(faceMatrix(design, panel, joint.under))
         : new Matrix4()
+      if (support) {
+        const base = panel ? faceMatrix(design, panel, joint.under) : new Matrix4()
+        frame.copy(poseOf(design, support)).invert().multiply(base)
+      }
       pivots.push({
         part,
         socket: new Vector3(pins[joint.pin * 2], 0, pins[joint.pin * 2 + 1]),
-        panel,
+        panel: support ?? panel,
         post: new Vector3(joint.x, joint.y, joint.z).applyMatrix4(frame),
         axis: new Vector3(0, 1, 0).transformDirection(frame),
       })

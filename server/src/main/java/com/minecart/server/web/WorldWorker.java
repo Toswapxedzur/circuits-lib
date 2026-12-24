@@ -40,7 +40,7 @@ final class WorldWorker implements AutoCloseable {
         }
     }
 
-    record Plan(JsonObject runtime, JsonArray devices) {}
+    record Plan(JsonObject runtime, JsonArray devices, JsonObject released) {}
 
     Plan compute(String room, JsonObject board, JsonObject runtime, JsonObject previous,
                  Map<String, WebCircuit.Reading> readings, boolean physics) {
@@ -63,7 +63,8 @@ final class WorldWorker implements AutoCloseable {
             if (!reply.has("error")) close();
             throw new Failed(new IOException("World simulation did not return a plan"));
         }
-        return new Plan(reply.getAsJsonObject("runtime"), reply.getAsJsonArray("devices"));
+        return new Plan(reply.getAsJsonObject("runtime"), reply.getAsJsonArray("devices"),
+                reply.getAsJsonObject("released"));
     }
 
     void dispose(String room) {

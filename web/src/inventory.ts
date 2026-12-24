@@ -55,6 +55,7 @@ export function configured(part: Part, source?: Part): Part {
     locked,
     loose,
     free,
+    releaseRotation,
     grab,
     cranking,
     mount,

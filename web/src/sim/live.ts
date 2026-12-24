@@ -39,19 +39,24 @@ export class Live {
 
   async physics() {
     const old = this.runtime!
-    const runtime = await this.world.advance(this.board!, old, this.readings, true)
+    const { runtime, board } = await this.world.step(this.board!, old, this.readings, true)
+    const changed = board !== this.board
+    this.board = board
     this.update(runtime)
     return {
       physics: true,
+      ...(changed && { released: board }),
       runtime,
       moving: runtime.cords !== old.cords || JSON.stringify(runtime.bodies) !== JSON.stringify(old.bodies),
     }
   }
 
   async solve(charges: Charges, lights?: LightLevels) {
+    const before = this.board
     let readings = await this.engine.solve(charges, lights)
     if (this.runtime) {
-      const runtime = await this.world.advance(this.board!, this.runtime, readings)
+      const { runtime, board } = await this.world.step(this.board!, this.runtime, readings)
+      this.board = board
       // Measure the final optical paths, reed contacts, overloads and back
       // EMF from the original capacitor state. Only one 50 ms interval elapses.
       if (this.prepare && runtime !== this.runtime) await this.prepare({ ...this.board!, runtime }, readings)
@@ -66,6 +71,6 @@ export class Live {
         this.update(finishSample(this.board!, runtime, readings))
     }
     this.readings = readings
-    return { readings, runtime: this.runtime }
+    return { readings, runtime: this.runtime, ...(before !== this.board && { released: this.board }) }
   }
 }

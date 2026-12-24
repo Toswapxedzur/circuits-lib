@@ -67,7 +67,7 @@ class SocketStub {
   receive(message: object) {
     this.onmessage?.({ data: JSON.stringify(message) })
   }
-  state(revision: number, requestId?: string, overrides: Partial<World> = {}) {
+  state(revision: number, requestId?: string, overrides: Partial<World> & { released?: boolean } = {}) {
     const data = JSON.stringify({
       type: 'state',
       board: demo(),
@@ -953,5 +953,35 @@ test('operating a new switch before cloud acknowledgment keeps its authored init
     assert.equal(working(p).board.parts[5].control, 1)
   } finally {
     session.stop()
+  }
+})
+
+import { overload } from './dynamicFixture'
+import { reconcile } from '../src/worldModel'
+test('cloud joint break retries an in-flight pointer-up on the released design', () => {
+  const board = overload()
+  const s = new Session({ ...world(board), mode: 'cloud', running: false })
+  try {
+    s.start()
+    const socket = SocketStub.last
+    socket.onopen!()
+    socket.state(0, undefined, { board, runtime: reconcile(board) })
+    s.change({ ...board, parts: board.parts.map((p) => ({ ...p, grab: undefined })) }, 'grab')
+    const stale = JSON.parse(socket.sent.at(-1)!)
+    const next = {
+      ...board,
+      parts: board.parts.map((p) => ({ ...p, studs: [{ pin: 0, x: 36, y: 0, z: 48 }] })),
+    }
+    socket.state(1, undefined, { board: next, runtime: reconcile(next), released: true })
+    const retry = JSON.parse(socket.sent.at(-1)!)
+    assert.equal(retry.revision, 1)
+    assert.deepEqual(retry.board.parts[0].studs, next.parts[0].studs)
+    assert.equal(retry.board.parts[0].grab, undefined)
+    socket.receive({ type: 'error', requestId: stale.requestId, message: 'stale' })
+    socket.state(2, retry.requestId, { board: retry.board, runtime: reconcile(retry.board) })
+    assert.equal(s.get().board.parts[0].grab, undefined)
+    assert.ok(!s.get().error)
+  } finally {
+    s.stop()
   }
 })

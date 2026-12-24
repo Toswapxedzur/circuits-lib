@@ -1,4 +1,5 @@
 import { Matrix4 } from 'three'
+import { heading } from './studTypes'
 import { panelOf } from './panels'
 import type { Board, Part } from './types'
 import { poseOf } from './worldModel'
@@ -14,4 +15,10 @@ export function faceMatrix(board: Board, host: Part, under = false) {
   return frame
     .multiply(new Matrix4().makeRotationY((-host.turn * Math.PI) / 2))
     .multiply(new Matrix4().makeTranslation(-host.x, 0, -host.z))
+}
+
+// Map a plate-space point on a component to its live, independently turning body.
+export function componentFrame(board: Board, host: Part) {
+  const rest = new Matrix4().makeRotationY(heading(host)).setPosition(host.x, host.y, host.z)
+  return poseOf(board, host).multiply(rest.invert())
 }

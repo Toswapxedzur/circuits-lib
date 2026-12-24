@@ -182,7 +182,7 @@ final class WebCircuit {
                 if (p.has("under")) require(integer(object(host, "panel"), "faces", 1, 2) == 2);
             }
             if (p.has("studs")) validateStuds(board, byId, p);
-            if (p.has("grab")) require(hasBody(p));
+            if (p.has("grab")) require(hasBody(p) || !p.has("panel") && !p.has("lead"));
             if (p.has("lead")) {
                 JsonObject lead = object(p, "lead");
                 boolean bent = lead.has("bends") && lead.get("bends").isJsonArray()
@@ -279,17 +279,26 @@ final class WebCircuit {
         require(!p.has("panel") && !p.has("mount") && !p.has("lead") && !loose(p));
         int count = Math.max(1, CATALOG.get(string(p, "model")).pins.length / 2);
         JsonArray studs = p.getAsJsonArray("studs");
-        require(!studs.isEmpty() && studs.size() <= count);
+        require((!studs.isEmpty() || p.has("releaseRotation")) && studs.size() <= count);
         Set<Long> pins = new HashSet<>();
         for (JsonElement item : studs) {
             require(item.isJsonObject());
             JsonObject post = item.getAsJsonObject();
-            require(Set.of("pin", "boardId", "under", "x", "y", "z").containsAll(post.keySet()));
-            validatePost(board, parts, post);
+            require(Set.of("pin", "boardId", "under", "x", "y", "z", "support", "post").containsAll(post.keySet()));
+            if (post.has("support")) {
+                JsonObject support = parts.get(string(post, "support"));
+                require(support != null && support != p && pivotBody(support)
+                        && planeOf(post).equals(planeOf(support)));
+                integer(post, "post", 0, 63);
+                for (String k : List.of("x", "z")) number(post.get(k), -COORD_LIMIT, COORD_LIMIT);
+            } else {
+                require(!post.has("post"));
+                validatePost(board, parts, post);
+            }
             number(post.get("y"), 0, 100000);
             require(pins.add(integer(post, "pin", 0, count - 1)));
         }
-        require(planeOf(p).equals(planeOf(studs.get(0).getAsJsonObject())));
+        if (!studs.isEmpty()) require(planeOf(p).equals(planeOf(studs.get(0).getAsJsonObject())));
         // One part id cannot represent both a swinging case and an ejected cell.
         if (p.has("ejected") && bool(p, "ejected")) require(!pivotBody(p));
     }
@@ -297,9 +306,10 @@ final class WebCircuit {
     private static boolean pivotBody(JsonObject p) {
         if (!p.has("studs")) return false;
         JsonArray studs = p.getAsJsonArray("studs");
-        if (studs.size() == 1) return true;
+        if (studs.size() <= 1) return true;
         for (JsonElement item : studs)
-            if (!Objects.equals(item.getAsJsonObject().get("boardId"), p.get("boardId"))) return true;
+            if (item.getAsJsonObject().has("support")
+                    || !Objects.equals(item.getAsJsonObject().get("boardId"), p.get("boardId"))) return true;
         return false;
     }
 
@@ -362,7 +372,8 @@ final class WebCircuit {
             case "caseCells" -> require(bool(part, key)
                     && Set.of("battery", "battery_3v").contains(string(part, "model")));
             case "releaseRotation" -> {
-                require(bool(part, "free"));
+                require((part.has("free") && bool(part, "free"))
+                        || (part.has("studs") && part.getAsJsonArray("studs").isEmpty()));
                 double norm = 0;
                 for (double v : vector(part, key, 4, 1.001)) norm += v * v;
                 require(Math.abs(Math.sqrt(norm) - 1) <= 0.0001);

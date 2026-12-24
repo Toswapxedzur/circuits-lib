@@ -1,4 +1,5 @@
 import { contacts } from './board'
+import { carrier } from './bodyLoads'
 import { isPivotBody } from './studTypes'
 import { ledModels } from './ledColors'
 import { Matrix4, Ray, Vector3 } from 'three'
@@ -290,7 +291,11 @@ export function validateMounts(board: Board) {
       throw Error('Invalid free body')
     if (
       g !== undefined &&
-      ((!p.loose && !p.ejected && !isPivotBody(p)) ||
+      ((!p.loose &&
+        !p.ejected &&
+        !isPivotBody(p) &&
+        carrier(board, p) === p &&
+        (p.panel || p.mount || p.lead || !contacts(p, false).length)) ||
         !g ||
         typeof g !== 'object' ||
         Object.keys(g).length !== 3 ||

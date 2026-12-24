@@ -151,7 +151,7 @@ export function moduleParts(board: Board, ids: Set<string>) {
         if (s.boardId !== p.boardId) return []
         return [{ pin: s.pin, x: s.x, y: s.y, z: s.z }]
       })
-      p = { ...p, studs: studs.length ? studs : undefined }
+      p = { ...p, studs: studs.length || !p.studs.length ? studs : undefined }
     }
     if (p.boardId && !ids.has(p.boardId)) {
       detachedFromPlate = true
@@ -224,7 +224,10 @@ export function insertModule(board: Board, item: Extract<SavedItem, { kind: 'mod
     if (p.lead) p.lead = relink(p, parts, ids)
     p.id = ids.get(p.id)!
     if (p.boardId) p.boardId = ids.get(p.boardId)
-    for (const s of p.studs ?? []) if (s.boardId) s.boardId = ids.get(s.boardId)
+    for (const s of p.studs ?? []) {
+      if (s.boardId) s.boardId = ids.get(s.boardId)
+      if (s.support) s.support = ids.get(s.support)
+    }
     if (p.driver) p.driver = ids.get(p.driver)
     if (p.mount) p.mount.host = ids.get(p.mount.host)!
     if (p.fibre) p.fibre.target = ids.get(p.fibre.target)!

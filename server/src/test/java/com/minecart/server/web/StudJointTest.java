@@ -127,7 +127,10 @@ class StudJointTest {
         posts.remove(0);
         reject();
         left.remove("studs");
-        reject(); // Fixed parts cannot issue body grabs.
+        WebCircuit.validateBoard(board, 10); // A hand can load a socket on a fixed plate.
+        part(0).add("grab", left.get("grab"));
+        reject(); // Glue itself is permanent.
+        part(0).remove("grab");
         left.remove("grab");
         part(0).add("panelOffset", JsonParser.parseString("[-1.2,0.1]"));
         WebCircuit.validateBoard(board, 10);

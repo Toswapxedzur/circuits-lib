@@ -58,16 +58,21 @@ async function compute(request: Request) {
   }
   let runtime = reconcile(board, request.runtime, previous)
   if (request.sample && readings) runtime = finishSample(board, runtime, readings)
-  else if (readings || physics) runtime = await world.advance(board, runtime, readings ?? {}, physics)
-  validateRuntime(board, runtime)
-  const scene = { ...board, runtime }
+  let resolved = board
+  if (!request.sample && (readings || physics)) {
+    const next = await world.step(board, runtime, readings ?? {}, physics)
+    resolved = next.board
+    runtime = next.runtime
+  }
+  validateRuntime(resolved, runtime)
+  const scene = { ...resolved, runtime }
   const key = JSON.stringify(scene)
   let plan = plans.get(world)
   if (plan?.key !== key) {
     plan = { key, devices: devices(scene) }
     plans.set(world, plan)
   }
-  return { runtime, devices: plan.devices }
+  return { runtime, devices: plan.devices, ...(resolved !== board && { released: resolved }) }
 }
 for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
   try {

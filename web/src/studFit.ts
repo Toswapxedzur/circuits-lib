@@ -1,11 +1,11 @@
-import { trialStuds, type Fit } from './studTrial'
+import { studFrame, trialStuds, type Fit } from './studTrial'
 import { Matrix4, Vector3 as V } from 'three'
 import { topSeat, planeOf } from './contactPlane'
-import { anchorPoints, contacts } from './board'
+import { anchorPoints, contacts, mountHeight } from './board'
 import { faceMatrix } from './panelPose'
 import { mountIndex } from './mounts'
 import { hasPost } from './panels'
-import { captureRadius, placementEpsilon as epsilon } from './studTypes'
+import { isPivotBody, captureRadius, placementEpsilon as epsilon } from './studTypes'
 import type { Board, Part, StudJoint } from './types'
 
 export type Aim = {
@@ -19,7 +19,26 @@ const pitch = 12
 const up = new V(0, 1, 0)
 const plane = (a: Address, b: Address) => a.boardId === b.boardId && a.under === b.under
 const nearest = (n: number) => Math.round(n / pitch) * pitch
-export function hasAnchor(board: Board, a: Address, x: number, z: number) {
+export function hasAnchor(board: Board, a: Address & Partial<StudJoint>, x: number, z: number) {
+  if (a.support !== undefined || a.post !== undefined) {
+    const parent = a.support && mountIndex(board).byId.get(a.support)
+    if (
+      !parent ||
+      !isPivotBody(parent) ||
+      parent.loose ||
+      !Number.isInteger(a.post) ||
+      a.post! < 0 ||
+      a.post! * 2 >= contacts(parent, true).length ||
+      !plane(a, parent)
+    )
+      return false
+    const pts = contacts(parent, true)
+    return (
+      parent.y < a.y! &&
+      Math.hypot(x - pts[a.post! * 2], z - pts[a.post! * 2 + 1], a.y! - parent.y - mountHeight(parent)) <=
+        epsilon
+    )
+  }
   if (x % pitch || z % pitch || !Number.isFinite(x + z)) return false
   if (!a.boardId)
     return !a.under && !board.noBase && x >= 0 && z >= 0 && x < board.cols * pitch && z < board.rows * pitch
@@ -35,7 +54,15 @@ function frame(board: Board, a: Address) {
 // Validate in design space. A free panel may have moved since construction.
 export function validJoints(b: Board, p: Part) {
   const joints = p.studs
-  if (!Array.isArray(joints) || !joints.length || p.loose || p.free || p.mount || p.panel || p.lead)
+  if (
+    !Array.isArray(joints) ||
+    (!joints.length && !p.releaseRotation) ||
+    p.loose ||
+    p.free ||
+    p.mount ||
+    p.panel ||
+    p.lead
+  )
     return false
   const pins = anchorPoints(p),
     seen = new Set<number>()
@@ -45,7 +72,9 @@ export function validJoints(b: Board, p: Part) {
   for (const s of joints) {
     if (
       !s ||
-      Object.keys(s).some((k) => !['pin', 'x', 'y', 'z', 'boardId', 'under'].includes(k)) ||
+      Object.keys(s).some(
+        (k) => !['pin', 'x', 'y', 'z', 'boardId', 'under', 'support', 'post'].includes(k),
+      ) ||
       !Number.isInteger(s.pin) ||
       s.pin < 0 ||
       s.pin * 2 >= pins.length ||
@@ -55,6 +84,7 @@ export function validJoints(b: Board, p: Part) {
       !Number.isFinite(s.y) ||
       s.y < 0 ||
       s.y > 100000 ||
+      (s.support !== undefined && (typeof s.support !== 'string' || s.support === p.id)) ||
       !hasAnchor(b, s, s.x, s.z)
     )
       return false
@@ -86,7 +116,7 @@ function stackLevels(board: Board, face: Address, x: number, z: number) {
       const pts = contacts(q, true)
       for (let i = 0; i < pts.length; i += 2) {
         const s = topSeat(board, q, i / 2, 0)
-        if (!s) continue
+        if (!s || s.support) continue
         const key = planeOf(s) + '|' + s.x + ',' + s.z
         if (!levels.has(key)) levels.set(key, new Set())
         levels.get(key)!.add(s.y)
@@ -103,11 +133,12 @@ type Seat = { joint: StudJoint; distance: number; pointerGap: number }
 export function* studFits(board: Board, part: Part, first: StudJoint, aim: Aim): Generator<Fit, void> {
   const points = anchorPoints(part),
     candidates: Seat[] = []
-  const inverse = frame(board, first).invert()
+  const inverse = studFrame(board, first).invert()
   const origin = new V(first.x, first.y, first.z)
   const reach = captureRadius + epsilon
   function visit(host?: Part, under?: true) {
     const a = { boardId: host?.id, under }
+    if (first.support) return
     const same = plane(first, a)
     if (!same && a.boardId === first.boardId) return
     const local = same ? new Matrix4() : inverse.clone().multiply(frame(board, a))
@@ -119,7 +150,7 @@ export function* studFits(board: Board, part: Part, first: StudJoint, aim: Aim):
       for (let x = nearest(target.x - reach); x <= target.x + reach; x += pitch)
         for (let z = nearest(target.z - reach); z <= target.z + reach; z += pitch) {
           if (!hasAnchor(board, a, x, z)) continue
-          for (const y of same ? [first.y] : new Set([first.y, 0, ...stackLevels(board, a, x, z)])) {
+          for (const y of new Set([0, ...stackLevels(board, a, x, z)])) {
             const post = new V(x, y, z).applyMatrix4(local)
             const distance = post.distanceTo(at)
             if (distance > reach || (aim.suppress && distance > epsilon)) continue
@@ -143,6 +174,25 @@ export function* studFits(board: Board, part: Part, first: StudJoint, aim: Aim):
       visit(h)
       if (h.panel.faces === 2) visit(h, true)
     }
+  for (const parent of board.parts) {
+    if (parent.id === part.id || !isPivotBody(parent)) continue
+    const pins = contacts(parent, true)
+    for (let k = 0; k < pins.length; k += 2) {
+      const seat = topSeat(board, parent, k / 2, 0)
+      if (!seat?.support) continue
+      const pos = new V(seat.x, seat.y, seat.z).applyMatrix4(studFrame(board, seat)).applyMatrix4(inverse)
+      for (let i = 0; i < points.length; i += 2) {
+        if (i === first.pin * 2) continue
+        const distance = pos.distanceTo(new V(points[i], first.y, points[i + 1]))
+        if (distance > reach || (aim.suppress && distance > epsilon)) continue
+        candidates.push({
+          joint: { ...seat, pin: i / 2 },
+          distance,
+          pointerGap: aim.pointer ? pos.clone().sub(origin).distanceTo(aim.pointer) : distance,
+        })
+      }
+    }
+  }
   candidates.sort(
     (a, b) =>
       a.distance - b.distance ||
@@ -164,13 +214,18 @@ export function* studFits(board: Board, part: Part, first: StudJoint, aim: Aim):
         if (validJoints(scene, { ...next, studs: [...joints, joint] })) joints.push(joint)
       }
     }
-    if (!next.yaw && joints.length * 2 === points.length && joints.every((s) => plane(s, first)))
+    if (
+      !joints.some((s) => s.support) &&
+      !next.yaw &&
+      joints.length * 2 === points.length &&
+      joints.every((s) => plane(s, first))
+    )
       delete next.studs
     yield fit
   }
   // A failed additional constraint never changes the held pivot.
   const next = { ...part, studs: [first] }
-  if (points.length === 2 && !part.yaw) yield { part, shifts: [] }
+  if (!first.support && points.length === 2 && !part.yaw) yield { part, shifts: [] }
   else yield { part: next, shifts: [] }
 }
 

@@ -1,10 +1,13 @@
+import { poseOf } from './worldModel'
+import { captureRadius, placementEpsilon, type StudJoint } from './studTypes'
+import { studFrame, trialStuds, stackedEdits } from './studTrial'
 import { studFits, hasAnchor, type Aim } from './studFit'
 import { topSeat } from './contactPlane'
 import { obstruction } from './clearance'
 import { previewScene } from './pivotDrag'
 import { shaftSeat } from './interfaces'
 import { Matrix3, Ray, Vector3 } from 'three'
-import { faceMatrix } from './panelPose'
+import { componentFrame, faceMatrix } from './panelPose'
 import { panelOf } from './panels'
 import { mountIndex, needsMount } from './mounts'
 import { anchorPoints, contacts, mountHeight, validPlacement } from './board'
@@ -41,6 +44,9 @@ const up = new Vector3(0, 1, 0)
 const round = (n: number) => Math.round(n / pitch) * pitch
 
 export function attachmentFrame(board: Board, p: Part) {
+  const support = p.studs?.[0]?.support
+  const parent = support && mountIndex(board).byId.get(support)
+  if (parent) return componentFrame(board, parent)
   if (!p.boardId && !p.mount) return
   const index = mountIndex(board)
   while (p.mount) {
@@ -135,6 +141,34 @@ export function placeAlongRay(
     visit(host)
     if (panelOf(host).faces === 2) visit(host, true)
   }
+  // A moving post need not occupy any cell of the board below it.
+  if (rotate && !cable)
+    for (const host of board.parts) {
+      if (!host.studs || moving.has(host.id)) continue
+      const pins = contacts(host, true)
+      const frame = componentFrame(board, host)
+      const local = ray.clone().applyMatrix4(frame.clone().invert())
+      for (let k = 0; k < pins.length; k += 2) {
+        const part = template[0]
+        const bottom = anchorPoints(part)
+        for (let i = 0; i < bottom.length; i += 2) {
+          const seat = topSeat(board, host, k / 2, i / 2)
+          if (!seat?.support || (options.layer !== undefined && seat.y !== options.layer)) continue
+          const dx = seat.x - bottom[i],
+            dz = seat.z - bottom[i + 1]
+          const at = new Vector3(dx, seat.y, dz).add(offset)
+          const error = local.distanceToPoint(at)
+          const depth = at.sub(local.origin).dot(local.direction)
+          if (error > 6 || depth < 0.25) continue
+          const group = template.map((p) =>
+            onFace({ ...p, x: p.x + dx, z: p.z + dz, y: p.y + seat.y }, seat.boardId, seat.under),
+          )
+          const result = seatPlacement(board, group, seat, options)
+          result.level = seat.y
+          ;(result.valid ? valid : failed).push({ result, depth, error })
+        }
+      }
+    }
   valid.sort(rank)
   return valid.length ? valid[(options.cycle ?? 0) % valid.length].result : failed.sort(rank)[0]?.result
 }
@@ -206,7 +240,7 @@ function placeOnFace(
         const top = contacts(host, true)
         for (let i = 0; i < top.length; i += 2) {
           const seat = topSeat(board, host, i / 2, 0)
-          if (!seat || seat.boardId !== boardId || seat.under !== under) continue
+          if (!seat || seat.support || seat.boardId !== boardId || seat.under !== under) continue
           for (const f of feet) {
             const y = seat.y - f.y
             if (!f.bottom || (options.layer !== undefined && y !== options.layer)) continue
@@ -252,6 +286,7 @@ function placeOnFace(
       if (p.studs)
         next.studs = p.studs.map((s) => ({
           pin: s.pin,
+          ...(s.support && { support: s.support, post: s.post }),
           x: s.x + x,
           y: next.y,
           z: s.z + z,
@@ -332,8 +367,8 @@ function seatPlacement(
   }
   return blocked!
   function check(part: Part, shifts: Part[]): Placement {
-    const group = [part, ...placed.slice(1)]
-    group.push(...shifts)
+    const group = stackedEdits(b, [part, ...placed.slice(1), ...shifts])
+    if (!group) return { part, valid: false, reason: 'Cannot align without breaking a connection' }
     const board = previewScene(b, group)
     if (group.length > 1) return groupPlacement(board, group)
     const fits = validPlacement(board, part)
@@ -413,4 +448,52 @@ export function clipAlongRay(
     return { part, level, valid: false, reason: 'Align all terminals with board posts' }
   const valid = validLeads(board, [part]) < 0
   return { part, level, valid, reason: valid ? undefined : 'Beyond cable length' }
+}
+
+// Only the hand invokes this search. Passive bodies can pass a post
+// without changing either their constraints or their circuit.
+export function heldPlacement(board: Board, p: Part): Placement | undefined {
+  if ((!p.loose && p.studs?.length !== 0) || p.panel || p.locked || p.mount || flexible(p)) return
+  const pins = contacts({ ...p, x: 0, z: 0, yaw: 0, turn: 0 }, false)
+  const root = poseOf(board, p)
+  const sockets: Vector3[] = []
+  for (let i = 0; i < pins.length; i += 2)
+    sockets.push(new Vector3(pins[i], 0, pins[i + 1]).applyMatrix4(root))
+  const candidates: { joint: StudJoint; distance: number }[] = []
+  function visit(face: Pick<StudJoint, 'boardId' | 'under'>, post?: StudJoint) {
+    const frame = studFrame(board, post ?? { ...face, pin: 0, x: 0, y: 0, z: 0 })
+    const inverse = frame.invert()
+    for (const [pin, socket] of sockets.entries()) {
+      const local = socket.clone().applyMatrix4(inverse)
+      const x = Math.round(local.x / 12) * 12,
+        z = Math.round(local.z / 12) * 12
+      if (!post && !hasAnchor(board, face, x, z)) continue
+      const joint = post ? { ...post, pin } : { ...face, x, z, y: 0, pin }
+      const distance = local.distanceTo(new Vector3(joint.x, joint.y, joint.z))
+      if (distance <= captureRadius + placementEpsilon) candidates.push({ joint, distance })
+    }
+  }
+  if (!board.noBase) visit({})
+  for (const host of board.parts) {
+    if (host.id === p.id) continue
+    if (host.panel) {
+      visit({ boardId: host.id })
+      if (host.panel.faces === 2) visit({ boardId: host.id, under: true })
+    } else if (!host.mount && !host.loose && !host.lead) {
+      const ports = contacts(host, true)
+      for (let i = 0; i < ports.length; i += 2) {
+        const post = topSeat(board, host, i / 2, 0)
+        if (post) visit(post, post)
+      }
+    }
+  }
+  let blocked: Placement | undefined
+  for (const { joint } of candidates.sort((a, b) => a.distance - b.distance)) {
+    const fit = trialStuds(board, p, [joint], true)
+    if (!fit) continue
+    const result = seatPlacement(board, [fit.part], joint, {})
+    if (result.valid) return result
+    blocked ??= result
+  }
+  return blocked
 }

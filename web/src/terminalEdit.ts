@@ -5,7 +5,7 @@ import { obstruction } from './clearance'
 import { drop, groupPlacement, type Placement } from './construction'
 import { previewScene } from './pivotDrag'
 import { hasAnchor } from './studFit'
-import { studFrame, trialStuds, type Fit } from './studTrial'
+import { studFrame, trialStuds, stackedEdits, type Fit } from './studTrial'
 import { placementEpsilon, wrapYaw } from './studTypes'
 import type { Board, Part, StudJoint } from './types'
 import { poseOf } from './worldModel'
@@ -33,7 +33,8 @@ export function terminalSeats(board: Board, p: Part): StudJoint[] {
 
 function check(board: Board, p: Part, fit?: Fit): Placement {
   if (!fit) return { part: p, valid: false, reason: 'Cannot align without breaking a connection' }
-  const edits = [fit.part, ...fit.shifts]
+  const edits = stackedEdits(board, [fit.part, ...fit.shifts])
+  if (!edits) return { part: p, valid: false, reason: 'Cannot align without breaking a connection' }
   const scene = previewScene(board, edits)
   const result = groupPlacement(scene, edits)
   result.adjusted = fit.shifts.length > 0

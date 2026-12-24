@@ -1,10 +1,11 @@
+import { StudLoads } from '../studRelease'
 import { constrainCables } from '../cableLimits'
 import { isExpansion } from '../board'
 import { stepInstruments } from '../expansion'
 import { constrainBodies, reactToContacts, solveBelts } from '../constraints'
 import { interfaces } from '../interfaces'
 import { stopAtContacts } from '../shaftContacts'
-import { fields } from '../fields'
+import { fields, coilTurns } from '../fields'
 import { grabForces } from '../grab'
 import { mechanicalForces, stepRotors } from '../mechanics'
 import { BoardPhysics, loadBullet } from '../render/physics'
@@ -21,7 +22,12 @@ export class PhysicalWorld {
   private joints?: string
   constructor(private readonly bullet: () => ReturnType<typeof loadBullet> = loadBullet) {}
 
-  async advance(board: Board, state: PhysicalState, readings: Readings, paused = false) {
+  async step(board: Board, state: PhysicalState, readings: Readings, paused = false) {
+    const loads = new StudLoads()
+    const runtime = await this.advance(board, state, readings, paused, loads)
+    return loads.release(board, runtime, 3 * dt)
+  }
+  async advance(board: Board, state: PhysicalState, readings: Readings, paused = false, stress?: StudLoads) {
     if (state.cords && Object.values(state.cords).some((n) => n < 48))
       state = {
         ...state,
@@ -51,7 +57,16 @@ export class PhysicalWorld {
     }
     const rotary = Object.keys(state.rotors).length > 0
     const switches = board.parts.some((p) => p.model === 'reed')
-    if (!mobile && (paused || (!rotary && !switches))) return state
+    const pulling = board.parts.some((p) => p.grab)
+    if (
+      !mobile &&
+      !pulling &&
+      (paused ||
+        (!rotary &&
+          !switches &&
+          !board.parts.some((p) => p.magnetic || p.model === 'magnet' || coilTurns(p))))
+    )
+      return state
     if (mobile && this.layout !== board.parts) {
       // Bullet keeps contact manifolds and hinge impulses between steps.
       // A released wire must not inherit the old hinge's collision history.
@@ -74,7 +89,7 @@ export class PhysicalWorld {
         stopAtContacts(scene, rig, rotors, dt, readings, loads)
       }
       const driven = { ...scene, runtime: { ...runtime, rotors, reeds } }
-      if (mobile) {
+      if (mobile || pulling || rotary) {
         mechanicalForces(driven, forces)
         grabForces(driven, forces)
       }
@@ -85,6 +100,7 @@ export class PhysicalWorld {
           constrainBodies(rig, bodies, rotors, board.gravity ?? 1, paused ? 0 : dt, board)
           constrainCables(driven, bodies)
         }) ?? runtime.bodies
+      stress?.sample(driven, bodies, forces, dt)
       runtime = { ...driven.runtime, bodies }
     }
     if (switches) runtime = { ...runtime, reeds: fields({ ...board, runtime }, readings).reeds }

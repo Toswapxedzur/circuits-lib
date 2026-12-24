@@ -255,7 +255,7 @@ export function PhysicsInspector({ p, editor, update, section }: Props) {
                 type="checkbox"
                 checked={!!rotating}
                 disabled={linked}
-                onChange={(e) => update({ motor: e.target.checked || undefined })}
+                onChange={(e) => update({ motor: e.target.checked })}
               />
             </label>
           )}

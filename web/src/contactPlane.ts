@@ -1,4 +1,4 @@
-import { placementEpsilon } from './studTypes'
+import { isPivotBody, placementEpsilon } from './studTypes'
 import { Vector3 } from 'three'
 import { contacts, mountHeight } from './board'
 import { studPins } from './cables'
@@ -47,6 +47,24 @@ function at(xz: number[], x: number, z: number) {
 
 // Joint pin indices count bottom sockets, while instruments and cables
 // address the top contacts. Never round an unseated end onto a nearby post.
+export function jointNode(s: StudJoint, board?: Board) {
+  // A post's mechanical parent is immediate. Its conductor may reach
+  // through several layers of sockets before ending at a free post.
+  if (board && s.support) {
+    const hosts = mountIndex(board).byId
+    for (let depth = 0; s.support && depth < hosts.size; depth++) {
+      const host = hosts.get(s.support)
+      if (!host?.studs) break
+      const top = contacts(host, true),
+        index = s.post! * 2
+      const pin = at(contacts(host, false), top[index], top[index + 1])
+      const below = host.studs.find((q) => q.pin === pin)
+      if (!below) break
+      s = below
+    }
+  }
+  return s.support ? '@' + s.support + ':' + s.post : pinKey([s.x, s.z], 0, planeOf(s))
+}
 function keysFor(p: Part, board: Board | undefined, top: number[]) {
   const bottom = p.studs && contacts(p, false)
   const keys: string[] = []
@@ -58,7 +76,7 @@ function keysFor(p: Part, board: Board | undefined, top: number[]) {
     const pin = at(bottom, top[i], top[i + 1])
     const joint = p.studs!.find((s) => s.pin === pin)
     const key = joint
-      ? pinKey([joint.x, joint.z], 0, planeOf(joint))
+      ? jointNode(joint, board)
       : pin < 0 && board && p.studs!.length > 1
         ? intermediate(board, p, top[i], top[i + 1])
         : undefined
@@ -76,7 +94,20 @@ export function topPinKey(p: Part, pin: number, board?: Board) {
 export function topSeat(board: Board, host: Part, top: number, pin: number): StudJoint | undefined {
   const key = topPinKey(host, top, board)
   const split = key.lastIndexOf('|')
-  if (split < 0 && key.startsWith('@')) return
+  if (split < 0 && key.startsWith('@')) {
+    if (!isPivotBody(host)) return
+    const pts = contacts(host, true)
+    return {
+      pin,
+      x: pts[2 * top],
+      z: pts[2 * top + 1],
+      y: host.y + mountHeight(host),
+      support: host.id,
+      post: top,
+      boardId: host.boardId,
+      under: host.under,
+    }
+  }
   const plane = split < 0 ? '' : key.slice(0, split)
   const face = (host.studs ?? [host]).find((s) => planeOf(s) === plane)
   const [x, z] = key
@@ -91,6 +122,7 @@ export function topSeat(board: Board, host: Part, top: number, pin: number): Stu
 // A socket deliberately left open (e.g. dragging past the second post)
 // has no mating clearance, even if it passes exactly over a stud.
 export function seatKey(s: StudJoint) {
+  if (s.support) return '@' + s.support + ':' + s.post
   return [planeOf(s), s.x, s.y, s.z].join('|')
 }
 export function socketKey(p: Part, pin: number, pts?: number[]) {

@@ -1,8 +1,6 @@
 import { isPivotBody } from './studTypes'
 import { Matrix3, Quaternion, Ray, Vector3 } from 'three'
-import { massProp } from './geometry/colliders'
-import { panelMass } from './panelPayload'
-import { modelOf } from './partState'
+import { carrier, properties, applyLoad } from './bodyLoads'
 import type { Board, Part, Wrench } from './types'
 import { cellPose, massOf, poseOf } from './worldModel'
 
@@ -34,24 +32,30 @@ export function aimGrab(hand: Hand, ray: Ray, wheelPixels = 0, quarterTurns = 0)
 export function grabForces(board: Board, forces: Record<string, Wrench>) {
   for (const p of board.parts) {
     const grab = p.grab
-    const body = board.runtime?.bodies[p.id]
-    if (!grab || !body) continue
-    const pose = cellPose(board, p) ?? poseOf(board, p)
-    const model = p.ejected ? 'battery_cell' : modelOf(board, p)
-    const props = p.panel ? panelMass(board, p) : massProp(model, p.empty)
-    const mass = p.panel ? props.mass : massOf(p.ejected ? { ...p, model, mass: undefined } : p)
+    if (!grab) continue
+    const root = carrier(board, p)
+    const body = board.runtime?.bodies[root.id]
+    const point = new Vector3(...grab.local).applyMatrix4(cellPose(board, p) ?? poseOf(board, p))
+    const pose = cellPose(board, root) ?? poseOf(board, root)
+    const props = properties(board, root)
+    const mass =
+      root.panel || isPivotBody(root)
+        ? props.mass
+        : massOf(root.ejected ? { ...root, model: 'battery_cell', mass: undefined } : root)
     const inertia = new Vector3(...props.inertia).multiplyScalar(mass / props.mass)
     const q = new Quaternion().setFromRotationMatrix(pose)
     const inv = q.clone().invert()
-    const arm = new Vector3(...grab.local).sub(new Vector3(...props.center))
-    const spin = new Vector3(...body.angular).applyQuaternion(inv)
-    const velocity = new Vector3(...body.velocity).applyQuaternion(inv).add(spin.clone().cross(arm))
-    const point = new Vector3(...grab.local).applyMatrix4(pose)
+    const arm = point
+      .clone()
+      .applyMatrix4(pose.clone().invert())
+      .sub(new Vector3(...props.center))
+    const spin = new Vector3(...(body?.angular ?? [])).applyQuaternion(inv)
+    const velocity = new Vector3(...(body?.velocity ?? [])).applyQuaternion(inv).add(spin.clone().cross(arm))
     const acceleration = new Vector3(...grab.target)
       .sub(point)
       .applyQuaternion(inv)
       .multiplyScalar(18)
-      .clampLength(0, 120)
+      .clampLength(0, body && !isPivotBody(root) ? 120 : 900)
       .sub(velocity)
       .multiplyScalar(28)
     const { x, y, z } = arm
@@ -69,20 +73,11 @@ export function grabForces(board: Board, forces: Record<string, Wrench>) {
     const error = new Quaternion()
       .setFromAxisAngle(up, (grab.turn * Math.PI) / 2 + (p.yaw ?? 0))
       .premultiply(inv)
-    if (isPivotBody(p)) error.identity()
+    if (isPivotBody(root) || root !== p || !body) error.identity()
     const torque = new Vector3(error.x, error.y, error.z)
       .multiplyScalar(error.w < 0 ? -540 : 540)
-      .addScaledVector(spin, -23)
+      .addScaledVector(spin, root === p && !isPivotBody(root) ? -23 : 0)
       .multiply(inertia)
-      .add(arm.cross(force))
-    const wrench = (forces[p.id] ??= { force: [0, 0, 0], torque: [0, 0, 0] })
-    force
-      .applyQuaternion(q)
-      .add(new Vector3(...wrench.force))
-      .toArray(wrench.force)
-    torque
-      .applyQuaternion(q)
-      .add(new Vector3(...wrench.torque))
-      .toArray(wrench.torque)
+    applyLoad(board, forces, p, force.applyQuaternion(q), torque.applyQuaternion(q), point)
   }
 }

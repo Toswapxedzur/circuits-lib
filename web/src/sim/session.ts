@@ -18,7 +18,7 @@ import {
   type Mode,
   type World,
 } from '../worlds'
-import type { Board, Charges, Frame, PhysicalState } from '../types'
+import type { Board, Charges, Frame, PhysicalState, Part } from '../types'
 
 export const speeds = [0.25, 0.5, 1, 2, 4]
 const colors = ['#62d9ee', '#ffc36e', '#fd94bb', '#86e4a3', '#b2a1ff', '#8abaff']
@@ -104,6 +104,7 @@ const hasBodies = (board: Board, runtime?: PhysicalState) =>
   board.parts.some(
     (p) =>
       p.loose ||
+      p.grab ||
       p.ejected ||
       isPivotBody(p) ||
       (['wire', 'audio', 'jumper'].includes(p.model) && (runtime?.cords?.[p.id] ?? 0) < 48),
@@ -284,6 +285,21 @@ export class Session {
       if (data.error) {
         this.fail(data.error)
         return
+      }
+      if (data.released && (data.physics || this.s.running || this.stepping)) {
+        // During a solve only hand targets can advance without invalidating
+        // its version. Keep the latest pointer (including a pointer-up).
+        const current = new Map(this.s.board.parts.map((p) => [p.id, p]))
+        const board: Board = {
+          ...data.released,
+          parts: data.released.parts.map((p: Part) => ({ ...p, grab: current.get(p.id)?.grab })),
+        }
+        this.past.push(this.historySnapshot())
+        if (this.past.length > 100) this.past.shift()
+        this.future = []
+        this.group = ''
+        this.set({ board, runtime: data.runtime })
+        if (this.storage) this.persist()
       }
       if (data.cables?.length) receiveCables(this.s.board, data.cables)
       if (data.physics) {
@@ -506,6 +522,7 @@ export class Session {
         this.retry = window.setTimeout(this.retryConnection, 3500)
       }
     }
+    const supersededGrabs = new Set<string>()
     socket.onmessage = (event) => {
       if (this.socket !== socket) return
       const msg = JSON.parse(event.data)
@@ -537,6 +554,7 @@ export class Session {
         }
         this.set({ collaborators })
       } else if (msg.type === 'error') {
+        if (supersededGrabs.delete(msg.requestId)) return
         if (msg.requestId && this.sent !== msg.requestId) {
           this.set({ error: msg.message })
           return
@@ -602,7 +620,34 @@ export class Session {
         const joining = first && !!this.tentative && !!this.s.room
         const changedWhileAway =
           first && this.s.room && JSON.stringify(this.s.board) !== JSON.stringify(board)
-        if (!own && (joining || changedWhileAway || (!first && !sameRevision))) {
+        let retry: Board | undefined
+        // The server can break a joint while a drag is in flight. Rebase
+        // only our changed hands (including pointer-up) on its new layout.
+        if (
+          msg.released &&
+          !own &&
+          !first &&
+          !sameRevision &&
+          this.sent &&
+          this.s.board === this.lastGrab &&
+          !this.pendingDesign &&
+          this.acknowledged &&
+          this.pending.every((c) => c.type === 'edit' && !!c.board && !c.restore)
+        ) {
+          const priorHands = new Map(this.acknowledged.board.parts.map((p) => [p.id, p.grab]))
+          const hands = new Map(
+            this.s.board.parts
+              .filter((p) => JSON.stringify(p.grab) !== JSON.stringify(priorHands.get(p.id)))
+              .map((p) => [p.id, p.grab]),
+          )
+          supersededGrabs.add(this.sent)
+          this.pending = []
+          retry = {
+            ...board,
+            parts: board.parts.map((p) => (hands.has(p.id) ? { ...p, grab: hands.get(p.id) } : p)),
+          }
+        }
+        if (!own && !retry && (joining || changedWhileAway || (!first && !sameRevision))) {
           this.recover()
           this.pending = []
           this.clearHistory()
@@ -660,6 +705,7 @@ export class Session {
         this.flush()
         if (first && this.s.mode === 'shared') this.presence(null, null)
         if (first || (!this.sent && (!sameRevision || this.pendingDesign))) this.persist()
+        if (retry) this.change(retry, 'grab')
       }
     }
   }

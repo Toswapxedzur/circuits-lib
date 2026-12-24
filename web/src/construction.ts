@@ -74,14 +74,24 @@ export function carryParts(parts: Part[], move: boolean, all = parts): Carry {
     parts: parts.map((p) => {
       const target = p.fibre && ids.get(p.fibre.target)
       const studs = p.studs
-        ?.filter((s) => (s.boardId ? ids.has(s.boardId) : !p.boardId))
-        .map((s) => ({ ...s, boardId: s.boardId && ids.get(s.boardId) }))
+        ?.filter((s) => !s.support || ids.has(s.support))
+        .filter((s) => (s.boardId ? ids.has(s.boardId) : !p.boardId))
+        .map((s) => ({
+          ...s,
+          support: s.support && ids.get(s.support),
+          boardId: s.boardId && ids.get(s.boardId),
+        }))
       return {
         ...p,
         id: ids.get(p.id)!,
         locked: false,
         boardId: p.boardId && ids.get(p.boardId),
-        studs: studs?.length && (!p.boardId || ids.has(p.boardId)) ? studs : undefined,
+        studs:
+          p.studs?.length === 0
+            ? []
+            : studs?.length && (!p.boardId || ids.has(p.boardId))
+              ? studs
+              : undefined,
         under: p.boardId && ids.has(p.boardId) ? p.under : undefined,
         grab: undefined,
         ...(p.cranking && { control: 0, cranking: undefined }),
@@ -105,6 +115,7 @@ export function placement(
 ): Placement {
   const result = snap(board, model, x, z, turn, pin)
   result.part = configured(result.part, source)
+  if (board.mode === '3d' && ['motor', 'slowmotor', 'fan'].includes(model)) result.part.motor ??= true
   if (board.mode === '3d' && isHolder(model))
     result.part = { ...result.part, caseCells: true, params: undefined, ejected: undefined }
   if (flexible(result.part)) {

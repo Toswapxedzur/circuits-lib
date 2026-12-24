@@ -1,6 +1,6 @@
 import { validJoints } from './studFit'
 import { isPivotBody } from './studTypes'
-import { faceMatrix } from './panelPose'
+import { componentFrame, faceMatrix } from './panelPose'
 import { validPanel } from './panels'
 import { mountIndex, mountedPose, validateMounts } from './mounts'
 import { interfaces } from './interfaces'
@@ -62,7 +62,11 @@ export function poseOf(board: Board, p: Part) {
         : new Matrix4()
             .makeRotationY((p.turn * Math.PI) / 2 + (p.yaw ?? 0))
             .setPosition(p.x + (p.panelOffset?.[0] ?? 0), p.y, p.z + (p.panelOffset?.[1] ?? 0))))
-  if (!jointBody && p.boardId && !p.mount && !p.loose) {
+  const support = p.studs?.[0]?.support
+  const parent = support && mountIndex(board).byId.get(support)
+  if (!jointBody && parent && board.runtime?.bodies[parent.id])
+    root.premultiply(componentFrame(board, parent))
+  else if (!jointBody && p.boardId && !p.mount && !p.loose) {
     const host = mountIndex(board).byId.get(p.boardId)
     if (host?.model === 'baseboard' && !host.boardId && !host.mount)
       root.premultiply(faceMatrix(board, host, p.under))
@@ -176,7 +180,16 @@ export function reconcile(board: Board, runtime?: PhysicalState, previous?: Boar
             (hinged ? !shifted && JSON.stringify(q?.studs) === JSON.stringify(p.studs) : q?.loose))
       const body = (next.bodies[p.id] = (keep && runtime?.bodies[p.id]) || initialBody(board, p))
       // Detached parts reserve their original post but launch from its current frame.
-      if (p.boardId && (!keep || !runtime?.bodies[p.id])) {
+      if (p.studs?.[0]?.support && !keep && runtime?.bodies[p.studs[0].support]) {
+        const pose = componentFrame(
+          { ...board, runtime },
+          mountIndex(board).byId.get(p.studs[0].support)!,
+        ).multiply(
+          new Matrix4().makeRotationY((p.turn * Math.PI) / 2 + (p.yaw ?? 0)).setPosition(p.x, p.y, p.z),
+        )
+        body.position = new Vector3().setFromMatrixPosition(pose).toArray()
+        body.rotation = new Quaternion().setFromRotationMatrix(pose).toArray()
+      } else if (p.boardId && (!keep || !runtime?.bodies[p.id])) {
         if (host?.panel) {
           const frame = faceMatrix(
             { ...board, runtime: shifted || seated.has(host.id) ? undefined : runtime },
@@ -283,7 +296,7 @@ export function validateDynamics(board: Board) {
     if (p.releaseRotation !== undefined)
       check(
         snap &&
-          !!p.free &&
+          (!!p.free || p.studs?.length === 0) &&
           vector(p.releaseRotation, [-1.001, 1.001], 4) &&
           Math.abs(Math.hypot(...p.releaseRotation) - 1) <= 0.0001,
         'release rotation',
@@ -297,7 +310,6 @@ export function validateDynamics(board: Board) {
       check(
         snap &&
           Array.isArray(p.studs) &&
-          p.studs.length > 0 &&
           !p.mount &&
           !p.panel &&
           !p.loose &&

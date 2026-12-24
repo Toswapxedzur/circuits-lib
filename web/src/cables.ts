@@ -130,7 +130,7 @@ function faceFrame(board: Board, p: Pick<Part, 'boardId' | 'under'>) {
   return host && host.panel ? faceMatrix(board, host, p.under) : new Matrix4()
 }
 function targetFrame(board: Board, host: Part) {
-  if (host.studs?.length) return poseOf(board, host).multiply(matrix(host).invert())
+  if (host.studs) return poseOf(board, host).multiply(matrix(host).invert())
   return faceFrame(board, host)
 }
 export function crossLead(board: Board, p: Part) {
@@ -138,7 +138,7 @@ export function crossLead(board: Board, p: Part) {
     p.lead?.ends.some((e) => {
       if (e.face) return true
       const host = e.target && index(board.parts).parts.get(e.target)
-      return !!host && (!!host.studs?.length || planeOf(host) !== planeOf(p))
+      return !!host && (!!host.studs || planeOf(host) !== planeOf(p))
     }) ?? false
   )
 }
@@ -277,7 +277,7 @@ export function relink(p: Part, parts: Part[], ids: Map<string, string>, unplug 
 function endPose(board: Board, p: Part, e: End) {
   const m = new Matrix4().makeRotationY(endAngle(p, e)).setPosition(resolve(p, e, board.parts)!)
   const host = e.target && index(board.parts).parts.get(e.target)
-  if (!e.face && (!host || (!host.studs?.length && planeOf(host) === planeOf(p)))) return m
+  if (!e.face && (!host || (!host.studs && planeOf(host) === planeOf(p)))) return m
   const destination = host ? targetFrame(board, host) : faceFrame(board, e.face!)
   return m.premultiply(destination).premultiply(faceFrame(board, p).invert())
 }
@@ -479,7 +479,7 @@ class LayoutIndex {
       )
         continue
       const pins = contacts(p, true)
-      if (p.studs?.length) this.hinged.push(p)
+      if (p.studs) this.hinged.push(p)
       else
         for (let i = 0; i < pins.length; i += 2) {
           const key = planeOf(p) + '|' + pins[i] + ',' + pins[i + 1]

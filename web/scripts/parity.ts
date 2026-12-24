@@ -1,5 +1,6 @@
 import { connectTerminal, disconnectTerminal } from '../src/terminalEdit'
 import { drop } from '../src/construction'
+import { movingPost, overload, dynamicFixture } from '../tests/dynamicFixture'
 import { twoPanels } from '../tests/studFixture'
 import { readFileSync } from 'node:fs'
 import { PhysicalWorld } from '../src/sim/physicalWorld'
@@ -144,7 +145,19 @@ const stacked: Board = {
     },
   ],
 }
+const stackPull = movingPost()
+stackPull.title = 'Release with passenger'
+stackPull.parts[0].grab = { local: [-12, 0, 0], target: [36, 100, 48], turn: 0 }
+const magnets = dynamicFixture(
+  { model: 'wire_1', id: 'north', x: 48, y: 0, z: 48, turn: 0, magnetic: 5 },
+  { model: 'wire_1', id: 'south', x: 60, y: 0, z: 48, turn: 0, magnetic: 5 },
+)
+magnets.title = 'Magnetic retention'
 const cases: [Board, number][] = [
+  [stackPull, 3],
+  [magnets, 3],
+  [movingPost(), 8],
+  [overload(), 1],
   [stacked, 8],
   [solved, 12],
   [{ ...drop(paired, [released.part]), title: 'Detached wire' }, 4],
@@ -273,10 +286,17 @@ try {
         )
         await receive('state', ++revision, tick - 1)
       }
-      const { readings: local, runtime } = await live.solve(charges, lights)
+      const { readings: local, runtime, released: layout } = await live.solve(charges, lights)
       if (board !== impact) {
         socket.send(JSON.stringify({ type: 'step', revision }))
-        await receive('state', ++revision, tick)
+        const result = await receive('state', ++revision, tick)
+        if (board === stackPull && tick === 1) assert.equal(layout?.parts[0].studs?.length, 0)
+        if (board === magnets && tick === 1) assert.ok(layout?.parts.some((p) => p.free))
+        if (layout) assert.deepEqual(result.board.parts, JSON.parse(JSON.stringify(layout.parts)))
+        if (board.title === 'Stud overload') {
+          assert.equal(layout?.parts[0].studs?.length, 1)
+          assert.deepEqual(result.board.parts[0].studs, layout.parts[0].studs)
+        }
       }
       const frame = await receive('frame', revision, tick)
       const remote: Readings = frame.readings

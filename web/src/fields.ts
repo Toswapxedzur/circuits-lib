@@ -1,3 +1,4 @@
+import { carrier, motionAt, properties } from './bodyLoads'
 import { isPivotBody } from './studTypes'
 import { interfaces } from './interfaces'
 import { Matrix4, Vector3 } from 'three'
@@ -238,18 +239,18 @@ function fluidForces(
   spin: number | undefined,
   apply: Apply,
 ) {
-  const state = board.runtime?.bodies[p.id]
   const model = p.ejected ? 'battery_cell' : p.model
-  const props = p.panel ? panelMass(board, p) : massProp(model, p.empty)
-  const mass = p.panel ? props.mass : massOf(p.ejected ? { ...p, model, mass: undefined } : p)
+  const props = properties(board, p)
+  const mass =
+    p.panel || isPivotBody(p) ? props.mass : massOf(p.ejected ? { ...p, model, mass: undefined } : p)
   const center = vec(props.center).applyMatrix4(pose)
-  const velocity = vec(state?.velocity ?? origin)
+  const { velocity, angular } = motionAt(board, p, center)
   const axis = axisOf(pose, p.axis)
   const rotation = axis.clone().multiplyScalar(spin ?? 0)
   const pivot = new Vector3().setFromMatrixPosition(pose)
   const moment = spin !== undefined ? inertia(p) / inertiaScale : undefined
   if (spin) velocity.add(rotation.clone().cross(center.clone().sub(pivot)))
-  const angular = vec(state?.angular ?? origin).add(rotation)
+  angular.add(rotation)
   const axes = [axisOf(pose, 'x'), axisOf(pose), axisOf(pose, 'z')]
   // Equivalent box with the same three second moments as the compound.
   // One sample per octant catches changes across a jet or the waterline.
@@ -303,10 +304,8 @@ function fanForces(board: Board, p: Part, pose: Matrix4, samples: Samples, speed
   const at = new Vector3(0, 18.5, 0).applyMatrix4(pose)
   const axis = axisOf(pose)
   const arm = at.clone().sub(centerOf(pose, p.model))
-  const state = board.runtime?.bodies[p.id]
-  const velocity = vec(state?.angular ?? origin)
-    .cross(arm)
-    .add(vec(state?.velocity ?? origin))
+  const { velocity } = motionAt(board, p, at)
+  const root = carrier(board, p)
   const axial = vec(samples.flow(at.toArray(), p.id)).sub(velocity).dot(axis)
   // Signed slip permits windmilling. Calibration at 28 rad/s in still air
   // leaves about 1.5 mN m of nominal motor torque for bearing friction.
@@ -316,7 +315,11 @@ function fanForces(board: Board, p: Part, pose: Matrix4, samples: Samples, speed
   // Thrust accelerates a free housing as the load slows the rotor. Bound
   // their combined impulse by the current slip so a light submerged fan
   // cannot reverse its slip and gain energy in a single explicit step.
-  const response = (p.loose || isPivotBody(p) ? 160 / massOf(p) : 0) + (3 * 0.005) / inertia(p)
+  const response =
+    (root.loose || isPivotBody(root)
+      ? 160 / (root.panel || isPivotBody(root) ? properties(board, root).mass : massOf(root))
+      : 0) +
+    (3 * 0.005) / inertia(p)
   const maxScale = (0.8 * 60 * 84 * Math.abs(slip)) / response
   const scale = Math.sign(slip) * Math.min((slip ** 2 * density) / air, maxScale)
   const thrust = axis.multiplyScalar(-160 * scale)
@@ -375,19 +378,12 @@ export function fields(board: Board, readings: Readings) {
     apply(jet.id, thrust, jet.arm.cross(thrust))
   }
 
-  // Fixed magnets can pull movable steel and vice versa. Two anchored
-  // sources need no constraint reaction in the rigid-body solver.
+  // Loads between parts on the same carrier cancel on the carrier,
+  // but each stud still has to resist its own force.
   const { host } = carriedParts(board)
-  const active = samples.magnets.filter((m) => moving.has(m.id) || host.has(m.id))
-  const fixed = samples.magnets.filter((m) => !moving.has(m.id) && !host.has(m.id))
-  for (const [i, m] of active.entries()) {
-    for (let j = 0; j < i; j++)
-      if (!host.has(m.id) || host.get(m.id) !== host.get(active[j].id)) interact(m, active[j], apply)
-    for (const other of fixed) interact(m, other, apply)
-  }
-  for (const target of steel) {
-    for (const m of moving.has(target.id) || host.has(target.id) ? samples.magnets : active)
-      if (!host.has(m.id) || host.get(m.id) !== host.get(target.id)) interact(m, target, apply)
+  for (const [i, m] of samples.magnets.entries()) {
+    for (let j = 0; j < i; j++) interact(m, samples.magnets[j], apply)
+    for (const target of steel) interact(m, target, apply)
   }
 
   // Shaft loads are in N m. A body supported off-center also transfers

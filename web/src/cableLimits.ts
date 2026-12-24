@@ -42,7 +42,7 @@ export function constrainCables(board: Board, bodies: PhysicalState['bodies']) {
     if (e.face) return e.face.boardId
     const target = e.target && parts.get(e.target)
     if (!target) return p.boardId
-    if (target.studs?.length && bodies[target.id]) return target.id
+    if (target.studs && bodies[target.id]) return target.id
     return target.boardId
   }
   const cables = board.parts.filter((p) => flexible(p) && crossLead(board, p))
@@ -65,6 +65,7 @@ export function constrainCables(board: Board, bodies: PhysicalState['bodies']) {
         const gradients = new Map<string | undefined, V>()
         // A single stud removes translation relative to its host. Split
         // tension into a force on that host and a torque on the free arm.
+        const moments = new Map<string, V>()
         const torques = new Map<string, { axis: V; pivot: V; slope: number; inertia: number }>()
         function add(point: Pair, axis: V) {
           let id = point.body
@@ -87,6 +88,15 @@ export function constrainCables(board: Board, bodies: PhysicalState['bodies']) {
             torque.inertia = Math.max(torque.inertia, arm.lengthSq(), 1)
             torques.set(id, torque)
             id = h.panel?.id
+          }
+          if (id && bodies[id] && parts.get(id)?.panel) {
+            // A taut line acts at the clip, not at the center of the panel.
+            const state = bodies[id]
+            const center = new V(...panelMass(board, parts.get(id)!).center)
+              .applyQuaternion(new Quaternion(...state.rotation))
+              .add(new V(...state.position))
+            const arm = point.at.clone().sub(center)
+            moments.set(id, (moments.get(id) ?? new V()).add(arm.cross(axis)))
           }
           gradients.set(id, (gradients.get(id) ?? new V()).add(axis))
         }
@@ -119,6 +129,26 @@ export function constrainCables(board: Board, bodies: PhysicalState['bodies']) {
           t.slope = 1
           total = weight(id) / t.inertia
         }
+        // Position projection removes accumulated stretch. For the impulse,
+        // include the clips' angular velocity and world inverse inertia.
+        let response = total
+        for (const [id, moment] of moments) {
+          const state = bodies[id]
+          const q = new Quaternion(...state.rotation)
+          const inv = moment
+            .clone()
+            .applyQuaternion(q.clone().invert())
+            .divide(new V(...panelMass(board, parts.get(id)!).inertia).max(new V(1e-8, 1e-8, 1e-8)))
+            .applyQuaternion(q)
+          response += inv.dot(moment)
+          speed += moment.dot(new V(...state.angular))
+          moments.set(id, inv)
+        }
+        const impulse = Math.max(0, speed) / response
+        for (const [id, inv] of moments) {
+          const state = bodies[id]
+          bodies[id] = { ...state, angular: new V(...state.angular).addScaledVector(inv, -impulse).toArray() }
+        }
         for (const [id, t] of torques) {
           const state = bodies[id]
           const factor = (-weight(id) * t.slope) / (t.inertia * total)
@@ -127,7 +157,7 @@ export function constrainCables(board: Board, bodies: PhysicalState['bodies']) {
             Math.max(-0.25, Math.min(0.25, excess * factor)),
           )
           const lever = new V(...state.position).sub(t.pivot).applyQuaternion(turn)
-          const spin = t.axis.clone().multiplyScalar(Math.max(0, speed) * factor)
+          const spin = t.axis.clone().multiplyScalar(impulse * total * factor)
           bodies[id] = {
             ...state,
             position: lever.clone().add(t.pivot).toArray(),
@@ -140,7 +170,7 @@ export function constrainCables(board: Board, bodies: PhysicalState['bodies']) {
           }
         }
         for (const [id, g] of gradients)
-          shift(id, g.multiplyScalar(-weight(id) / total), excess, Math.max(0, speed))
+          shift(id, g.multiplyScalar(-weight(id) / total), excess, impulse * total)
         corrected = true
       }
     }

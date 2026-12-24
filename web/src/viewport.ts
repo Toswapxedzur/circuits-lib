@@ -17,7 +17,8 @@ import { blockedEdit } from './clearance'
 import { initialPlate, defaultPanel } from './panels'
 import { panelAlongRay, reshape } from './panelPlacement'
 import { uid } from './worlds'
-import { placeAlongRay, clipAlongRay, attachmentFrame } from './placementRay'
+import { heldPlacement, placeAlongRay, clipAlongRay, attachmentFrame } from './placementRay'
+import { carrier } from './bodyLoads'
 import { aimGrab, beginGrab } from './grab'
 import {
   coverOn,
@@ -34,7 +35,7 @@ import {
   type Guidance,
 } from './mounts'
 import { carryParts } from './construction'
-import { contactKeys, pinKey, planeOf, topPinKey } from './contactPlane'
+import { contactKeys, jointNode, topPinKey } from './contactPlane'
 import { studAtRay } from './studRay'
 import { connectTerminal, disconnectTerminal, terminalSeats } from './terminalEdit'
 import { faceMatrix } from './panelPose'
@@ -356,7 +357,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       highlight = hover && !s.tool && !gesture && !s.blocked ? r.pick(project(hover), undefined, stack) : null
     net = []
     function related(stud: StudJoint) {
-      const key = pinKey([stud.x, stud.z], 0, planeOf(stud))
+      const key = jointNode(stud, s.board)
       for (const q of s.board.parts)
         if (!q.loose && !q.panel && contactKeys(s.board, q).includes(key)) net.push(q.id)
     }
@@ -867,7 +868,18 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       // Show the actual release pose even for a single joint or blocked sweep.
       return candidate
     }
-    if (g?.kind === 'grab' && g.moved && g.part && guided(g.part.model)) {
+    if (
+      g?.kind === 'grab' &&
+      g.moved &&
+      (g.part?.loose || g.part?.studs?.length === 0) &&
+      !g.part.panel &&
+      !guided(g.part.model) &&
+      !rotation.suppress
+    ) {
+      const item = mountIndex(live).byId.get(g.part.id)
+      if (item?.loose || item?.studs?.length === 0) return heldPlacement(live, item)
+    }
+    if (g?.kind === 'grab' && g.moved && g.part?.loose && guided(g.part.model)) {
       project(pos)
       return accessory([g.part], g.hand!.grab.turn)
     }
@@ -1118,7 +1130,7 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       now = performance.now()
     if (g.sent !== undefined && !step && !pixels && now - g.sent < 65) return
     const p = mountIndex(s.board).byId.get(g.part.id)
-    if (!p || p.locked || (!p.loose && !p.ejected && !isPivotBody(p))) return
+    if (!p || p.locked) return
     s.change(drop(s.board, [{ ...p, grab: g.hand.grab }]), 'grab')
     g.sent = now
   }
@@ -1287,11 +1299,20 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
             g.kind = 'cell'
         }
         if (!e.altKey && !p.locked) {
-          const hinge = isPivotBody(p) && g.kind === 'move' && !hit.channel && !keys.has('KeyM')
+          const pull =
+            g.kind === 'move' &&
+            (!hit.channel || hit.channel === 'raised') &&
+            !keys.has('KeyM') &&
+            !flexible(p) &&
+            !p.ejected &&
+            !p.panel &&
+            !carrier(live, p).locked &&
+            (carrier(live, p) !== p || (!p.mount && contacts(p, false).length > 0))
+          const hinge = isPivotBody(p) && pull
           if (p.panel && p.loose && keys.has('KeyM')) {
             // Explicit edit instead of applying a force to the board.
             g.kind = 'move'
-          } else if (p.loose || hit.channel === 'ejected' || hinge) {
+          } else if (p.loose || hit.channel === 'ejected' || pull) {
             g.kind = 'grab'
             g.hand = beginGrab(live, p, hit.point, ray.ray, hit.local)
             if (hinge && p.studs!.length === 1) {
@@ -1573,7 +1594,11 @@ export function viewport(canvas: HTMLCanvasElement, r: Renderer, props: () => Sc
       if (!g.moved) select(null)
     } else if (g.kind === 'grab' && g.moved) {
       const result = previewAt(at(e))
-      if (g.pivot && result?.valid && !board.parts.find((q) => q.id === p!.id)?.locked) {
+      if (
+        (g.pivot || ((p?.loose || p?.studs?.length === 0) && !result?.part.mount && !guided(p.model))) &&
+        result?.valid &&
+        !board.parts.find((q) => q.id === p!.id)?.locked
+      ) {
         release = result.group ?? [result.part]
         change(drop(board, release))
       } else releaseBody(g, result?.valid ? result.part : undefined)

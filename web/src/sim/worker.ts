@@ -47,6 +47,7 @@ self.onmessage = async ({ data }: { data: Step }) => {
         ? await live.physics()
         : await live.solve(data.charges, data.lights)
       : { readings: await engine.solve(data.charges, data.lights) }
+    if ('released' in result && result.released) board = result.released
     const runtime = 'runtime' in result ? result.runtime : undefined
     const cables = board && runtime ? cableUpdates({ ...board, runtime }, clocks) : []
     clocks = runtime?.cords

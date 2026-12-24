@@ -1,6 +1,7 @@
+import { applyLoad, carrier, center, motionAt, properties } from './bodyLoads'
 import { interfaces, type Train } from './interfaces'
 import { Vector3 } from 'three'
-import { initialBody, massProp } from './geometry/colliders'
+import { massProp } from './geometry/colliders'
 import { builtIn, massOf, poseOf } from './worldModel'
 import type { Board, Part, Readings, RotorState, V3, Wrench } from './types'
 
@@ -301,22 +302,22 @@ export function stoppedTorques(
 
 export function mechanicalForces(board: Board, forces: Record<string, Wrench>) {
   let parts: Map<string, Part> | undefined
-  const wrench = (id: string) => (forces[id] ??= { force: [0, 0, 0], torque: [0, 0, 0] })
-  function displacement(p: Part) {
-    const state = board.runtime?.bodies[p.id]
-    if (!state) return new Vector3()
-    return new Vector3(...state.position).sub(new Vector3(...initialBody(board, p).position))
+  const design = { ...board, runtime: undefined }
+  const displacement = (p: Part) => center(board, p).sub(center(design, p))
+  const velocity = (p: Part) => motionAt(board, p, center(board, p)).velocity
+  function inverse(p: Part) {
+    const root = carrier(board, p)
+    if (!board.runtime?.bodies[root.id]) return 0
+    return 1 / (root.panel || root.studs ? properties(board, root).mass : massOf(root))
   }
-  const velocity = (p: Part) => new Vector3(...(board.runtime?.bodies[p.id]?.velocity ?? []))
   for (const p of board.parts) {
     const spin = board.runtime?.rotors[p.id]
-    if (spin && enabled(board, p) && p.loose) {
+    if (spin && enabled(board, p) && !p.ejected) {
       const axis = new Vector3(...driveAxis(p)).transformDirection(poseOf(board, p))
-      const target = wrench(p.id).torque
       // Equal and opposite motor torque on the housing. Bearing friction
       // acts between rotor and casing and returns a portion of it.
       const reaction = (bearing(p) * spin.speed - spin.torque) / inertiaScale
-      new Vector3(...target).addScaledVector(axis, reaction).toArray(target)
+      applyLoad(board, forces, p, new Vector3(), axis.multiplyScalar(reaction))
     }
     if (p.joint !== 'spring') continue
     if (p.driver) parts ??= new Map(board.parts.map((q) => [q.id, q]))
@@ -328,11 +329,10 @@ export function mechanicalForces(board: Board, forces: Record<string, Wrench>) {
       offset.sub(displacement(anchor))
       relative.sub(velocity(anchor))
     }
-    const invMass = (p.loose ? 1 / massOf(p) : 0) + (anchor && anchor.loose ? 1 / massOf(anchor) : 0)
+    const invMass = inverse(p) + (anchor ? inverse(anchor) : 0)
     if (!invMass) continue
     const spring = offset.multiplyScalar(-k).addScaledVector(relative, -0.65 * Math.sqrt(k / invMass))
-    const add = (v: V3, sign: number) => new Vector3(...v).addScaledVector(spring, sign).toArray(v)
-    add(wrench(p.id).force, 1)
-    if (anchor) add(wrench(anchor.id).force, -1)
+    applyLoad(board, forces, p, spring, new Vector3())
+    if (anchor) applyLoad(board, forces, anchor, spring.negate(), new Vector3())
   }
 }

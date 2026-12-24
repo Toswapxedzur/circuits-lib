@@ -1,7 +1,8 @@
 import { Matrix4, Vector3 as V } from 'three'
+import { topSeat } from './contactPlane'
 import { anchorPoints } from './board'
 import { mountIndex } from './mounts'
-import { faceMatrix } from './panelPose'
+import { componentFrame, faceMatrix } from './panelPose'
 import { spin } from './panels'
 import { heading, placementEpsilon as eps, wrapYaw } from './studTypes'
 import type { Board, Part, StudJoint } from './types'
@@ -17,6 +18,8 @@ const clean = (n: number) => (Math.abs(n - Math.round(n)) < 1e-10 ? Math.round(n
 const side = (s: StudJoint) => (s.under ? -1 : 1)
 
 export function studFrame(board: Board, s: StudJoint) {
+  const parent = s.support && mountIndex(board).byId.get(s.support)
+  if (parent) return componentFrame(board, parent)
   const h = s.boardId && mountIndex(board).byId.get(s.boardId)
   return h ? faceMatrix(board, h, s.under) : new Matrix4()
 }
@@ -268,4 +271,28 @@ export function trialStuds(board: Board, p: Part, studs: StudJoint[], manual = f
       }
     for (const l of bodies) l.angle += d[l.i] / scale
   }
+}
+
+// Re-seat from the bottom up. A moving post can regain a grid address
+// when its host snaps back. Every socket above it must change with it.
+export function stackedEdits(board: Board, edits: Part[]): Part[] | undefined {
+  if (!board.parts.some((p) => p.studs?.some((s) => s.support === edits[0].id))) return edits
+  const moved = new Map(edits.map((p) => [p.id, p]))
+  const dependents = board.parts.filter((p) => p.studs?.some((s) => s.support)).sort((a, b) => a.y - b.y)
+  for (const p of dependents) {
+    if (!p.studs!.some((s) => s.support && moved.has(s.support))) continue
+    if (p.locked || moved.has(p.id)) return
+    const scene = { ...board, runtime: undefined, parts: board.parts.map((q) => moved.get(q.id) ?? q) }
+    const joints: StudJoint[] = []
+    for (const s of p.studs!) {
+      const host = s.support && moved.get(s.support)
+      const replacement = host ? topSeat(scene, host, s.post!, s.pin) : s
+      if (!replacement) return
+      joints.push(replacement)
+    }
+    const fit = trialStuds(scene, p, joints)
+    if (!fit || fit.shifts.length) return
+    moved.set(p.id, fit.part)
+  }
+  return [...moved.values()]
 }

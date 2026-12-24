@@ -102,6 +102,7 @@ test('world clips follow each moving panel, with slack until the two clips reach
   constrainCables(live, bodies)
   const [x, y] = worldNodes(moved, part)
   assert.ok(Math.abs(x.distanceTo(y) - 46) < 1e-6)
+  assert.ok(Math.hypot(...bodies.b.angular) > 0, 'off-center cable impulse rotates the board')
   assert.ok(bodies.a.position[0] > 0 && bodies.b.position[0] < 72)
   assert.deepEqual(runtime.bodies.a.position, [0, 0, 0])
   assert.equal(validLeads(moved, [part]), -1)
